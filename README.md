@@ -66,7 +66,7 @@ Everything else is in the [changelog](CHANGELOG.md).
 
 | | |
 |:---:|---|
-| <img src="docs/images/tile-framerate.svg" width="36" alt=""><br>**Frame&nbsp;rate** | 60 fps; up to 240 fps on a fast monitor, with in-between frames (experimental)<br><sub>PlayStation 2: 60 fps in the field, less in busy towns</sub> |
+| <img src="docs/images/tile-framerate.svg" width="36" alt=""><br>**Frame&nbsp;rate** | 60 fps; up to 240 fps on a fast monitor, with in-between frames (experimental)<br><sub>PlayStation 2: 30 fps in towns, dungeons and on the world map, 60 fps in battle</sub> |
 | <img src="docs/images/tile-sound.svg" width="36" alt=""><br>**Sound** | HD audio for voices and music<br><sub>PlayStation 2: SPU2 at 48 kHz</sub> |
 | <img src="docs/images/tile-controllers.svg" width="36" alt=""><br>**Controllers** | Xbox, DualSense, DualShock 4 and more, or the keyboard; button prompts in PlayStation, Xbox or keyboard style<br><sub>PlayStation 2: DualShock 2</sub> |
 
