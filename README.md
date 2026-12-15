@@ -29,12 +29,13 @@ C++ ahead of time and runs on native code in place of the console's hardware: no
 
 | | In this port |
 |:---:|---|
-| <img src="docs/images/tile-picture.svg" width="36" alt=""><br>**Picture** | 1x to 8x internal resolution, or matched to your monitor; 4:3, 16:9 or fill the window; the port's own Vulkan renderer, or PCSX2's GS renderer<br><sub>PlayStation 2: 640×448, 4:3</sub> |
+| <img src="docs/images/tile-picture.svg" width="36" alt=""><br>**Picture** | 1x to 8x internal resolution, or matched to your monitor; 4:3, 16:9 or fill the window; widescreen that shows more of the world at 16:9, 21:9 or 32:9 (experimental; Japanese disc: 16:9 only); the port's own Vulkan renderer, or PCSX2's GS renderer (Windows); texture upscaling (AI upscaling on Windows) and texture packs in PCSX2's format (Windows and Linux)<br><sub>PlayStation 2: 640×448, 4:3</sub> |
 | <img src="docs/images/tile-framerate.svg" width="36" alt=""><br>**Frame&nbsp;rate** | 60 fps; up to 120 or 144 fps on a fast monitor, with in-between frames (experimental)<br><sub>PlayStation 2: 60 fps in the field, less in busy towns</sub> |
 | <img src="docs/images/tile-sound.svg" width="36" alt=""><br>**Sound** | HD audio for voices and music<br><sub>PlayStation 2: SPU2 at 48 kHz</sub> |
 | <img src="docs/images/tile-controllers.svg" width="36" alt=""><br>**Controllers** | Xbox, DualSense, DualShock 4 and more, or the keyboard; button prompts in PlayStation, Xbox or keyboard style<br><sub>PlayStation 2: DualShock 2</sub> |
 | <img src="docs/images/tile-saves.svg" width="36" alt=""><br>**Saves** | One file per save, next to the game; quick save states<br><sub>PlayStation 2: 8 MB memory card</sub> |
 | <img src="docs/images/tile-launcher.svg" width="36" alt=""><br>**Launcher** | Disc check and first-start copy of the game's files, picture, sound and control settings, save backups, patch notes, cheats (a built-in list and your own .pnach files) |
+| <img src="docs/images/tile-launcher.svg" width="36" alt=""><br>**In-game settings** | Press F1, or hold SELECT + START for a second, to change settings without leaving the game |
 | <img src="docs/images/tile-intro.svg" width="36" alt=""><br>**Intro** | Skip the publisher logos and the opening movie |
 
 ## Getting started
