@@ -8,34 +8,75 @@
 
 <p align="center">
   <a href="#getting-started">Getting started</a> ·
+  <a href="#questions">Questions</a> ·
   <a href="docs/PLAYING.md">Playing</a> ·
   <a href="docs/BUILDING.md">Building</a> ·
   <a href="CHANGELOG.md">Changes</a>
 </p>
 
-*Tales of the Abyss* (PlayStation 2, 2006) as a native 64-bit program for Windows, Linux and macOS. The game's program is recompiled to
-C++ ahead of time and runs on native code in place of the console's hardware: no emulator, no BIOS.
+Luke, Tear and the rest of the party, on your PC: *Tales of the Abyss* (PlayStation 2, 2006) as a native 64-bit
+program for Windows, Linux and macOS. Same story, same battles, same world, now sharper, smoother and quicker to
+load. The game's program is recompiled to C++ ahead of time, so there is no emulator and no BIOS in between.
 
 > [!IMPORTANT]
 > Bring your own disc: you need a disc image of the **USA release (SLUS-21386)** or, on Windows and Linux, the
 > **Japanese release (SLPS-25586, experimental)**. Nothing from the game is included.
 
 <p align="center">
-  <img src="docs/images/launcher-play.png" width="49%" alt="The launcher's Play page: disc image check and the Play button">
-  <img src="docs/images/launcher-settings.png" width="49%" alt="The launcher's Settings page: resolution, frame rate and aspect ratio">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/launcher-play-dark.png">
+    <img src="docs/images/launcher-play-light.png" width="49%" alt="The launcher's Play page: the Play button, the main settings at a glance and the disc image check">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/launcher-settings-dark.png">
+    <img src="docs/images/launcher-settings-light.png" width="49%" alt="The launcher's Settings page: internal resolution, sharp scaling, texture upscaling and sharp text">
+  </picture>
 </p>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/launcher-controls-dark.png">
+    <img src="docs/images/launcher-controls-light.png" width="49%" alt="The launcher's Controls page: a gamepad map and the keyboard and gamepad bindings">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/launcher-cheats-dark.png">
+    <img src="docs/images/launcher-cheats-light.png" width="49%" alt="The launcher's Cheats page: the built-in cheat list with switches">
+  </picture>
+</p>
+
+## What's new in 0.5.0
+
+- **Japanese disc:** play your own SLPS-25586 disc image, with its own saves (experimental, Windows and Linux).
+- **Widescreen:** see more of the world on 16:9, 21:9 and 32:9 screens (experimental).
+- **In-game settings:** press F1, or hold SELECT + START for a second.
+- **Smoother above 60 fps:** evenly spaced frames on Windows and Linux.
+
+Everything else is in the [changelog](CHANGELOG.md).
 
 ## Features
 
-| | In this port |
+### How it looks
+
+| | |
 |:---:|---|
-| <img src="docs/images/tile-picture.svg" width="36" alt=""><br>**Picture** | 1x to 8x internal resolution, or matched to your monitor; 4:3, 16:9 or fill the window; widescreen that shows more of the world at 16:9, 21:9 or 32:9 (experimental; Japanese disc: 16:9 only); the port's own Vulkan renderer, or PCSX2's GS renderer (Windows); texture upscaling (AI upscaling on Windows) and texture packs in PCSX2's format (Windows and Linux)<br><sub>PlayStation 2: 640×448, 4:3</sub> |
-| <img src="docs/images/tile-framerate.svg" width="36" alt=""><br>**Frame&nbsp;rate** | 60 fps; up to 120 or 144 fps on a fast monitor, with in-between frames (experimental)<br><sub>PlayStation 2: 60 fps in the field, less in busy towns</sub> |
+| <img src="docs/images/tile-picture.svg" width="36" alt=""><br>**Picture** | 1x to 8x internal resolution, or matched to your monitor; 4:3, 16:9 or fill the window; the port's own Vulkan renderer, or PCSX2's GS renderer (Windows)<br><sub>PlayStation 2: 640×448, 4:3</sub> |
+| <img src="docs/images/tile-widescreen.svg" width="36" alt=""><br>**Widescreen** | Shows more of the world at 16:9, 21:9 or 32:9, with menus at their normal size (experimental; Japanese disc: 16:9 only)<br><sub>PlayStation 2: 4:3</sub> |
+| <img src="docs/images/tile-upscaling.svg" width="36" alt=""><br>**Upscaling** | Makes the game look sharper than it did on a PS2: texture upscaling (xBRZ, Hybrid, or AI on Windows), and texture packs in PCSX2's format (Windows and Linux)<br><sub>PlayStation 2: original textures</sub> |
+
+### How it plays
+
+| | |
+|:---:|---|
+| <img src="docs/images/tile-framerate.svg" width="36" alt=""><br>**Frame&nbsp;rate** | 60 fps; up to 240 fps on a fast monitor, with in-between frames (experimental)<br><sub>PlayStation 2: 60 fps in the field, less in busy towns</sub> |
 | <img src="docs/images/tile-sound.svg" width="36" alt=""><br>**Sound** | HD audio for voices and music<br><sub>PlayStation 2: SPU2 at 48 kHz</sub> |
 | <img src="docs/images/tile-controllers.svg" width="36" alt=""><br>**Controllers** | Xbox, DualSense, DualShock 4 and more, or the keyboard; button prompts in PlayStation, Xbox or keyboard style<br><sub>PlayStation 2: DualShock 2</sub> |
+
+### Around the game
+
+| | |
+|:---:|---|
 | <img src="docs/images/tile-saves.svg" width="36" alt=""><br>**Saves** | One file per save, next to the game; quick save states<br><sub>PlayStation 2: 8 MB memory card</sub> |
 | <img src="docs/images/tile-launcher.svg" width="36" alt=""><br>**Launcher** | Disc check and first-start copy of the game's files, picture, sound and control settings, save backups, patch notes, cheats (a built-in list and your own .pnach files) |
-| <img src="docs/images/tile-launcher.svg" width="36" alt=""><br>**In-game settings** | Press F1, or hold SELECT + START for a second, to change settings without leaving the game |
+| <img src="docs/images/tile-settings.svg" width="36" alt=""><br>**In-game settings** | Press F1, or hold SELECT + START for a second, to change settings without leaving the game |
 | <img src="docs/images/tile-intro.svg" width="36" alt=""><br>**Intro** | Skip the publisher logos and the opening movie |
 
 ## Getting started
@@ -52,8 +93,25 @@ C++ ahead of time and runs on native code in place of the console's hardware: no
 | macOS | `TalesOfTheAbyss-<version>-mac-arm64.zip`, `Tales of the Abyss.app`. Apple Silicon (M1 or later), macOS 14.4 or later. Not notarized: unpack the zip (Safari may already have done this), move the folder where you want it, run once in Terminal `xattr -dr com.apple.quarantine <folder>`, then open `Tales of the Abyss.app` |
 
 > [!NOTE]
-> This is an early version: busy places such as towns can slow down on slower CPUs. Please report anything that
-> breaks. Settings and keys: [docs/PLAYING.md](docs/PLAYING.md).
+> This is still an early version: busy places such as towns can slow down on slower CPUs. If something breaks,
+> please [open an issue](../../issues). Settings and keys: [docs/PLAYING.md](docs/PLAYING.md).
+
+## Questions
+
+**Is this an emulator?**  
+No. The game's program was translated to native code ahead of time and runs directly on your PC. For the picture you
+can pick the port's own Vulkan renderer or, on Windows, PCSX2's GS renderer.
+
+**Which disc do I need?**  
+The USA release, SLUS-21386. An undubbed image made from the USA disc works too. On Windows and Linux you can also use
+the Japanese release, SLPS-25586 (experimental). Other releases are not supported.
+
+**Does it run on Steam Deck?**  
+Add `toa.exe` to your Steam library and start it under Proton. On its first start it sets itself up from your disc
+image without the launcher ([details](docs/PLAYING.md#launcher)).
+
+**Where are my saves?**  
+Next to the game, in `savedata`. The launcher's Saves page backs them up.
 
 ## Building
 
