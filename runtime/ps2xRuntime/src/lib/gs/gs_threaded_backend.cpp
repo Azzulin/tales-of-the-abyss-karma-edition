@@ -851,6 +851,21 @@ bool GSThreadedBackend::EnqueueInOrderOnActive(std::function<void(GSRasterBacken
     return true;
 }
 
+bool GSThreadedBackend::RunOnActiveWorker(const std::function<void(GSRasterBackend &)> &job)
+{
+    // Not held over the wait (a back end made on the GS thread takes it). The caller is the main thread, which also
+    // ends back ends at shutdown, and the EE (which swaps them after a device failure) is parked: none ends meanwhile.
+    GSThreadedBackend *self = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(g_activeMutex);
+        self = g_activeBackend;
+    }
+    if (!self)
+        return false;
+    self->RunOnWorker([&] { job(*self->m_inner); });
+    return true;
+}
+
 void GSThreadedBackend::Initialize(uint8_t *vram, uint32_t vramSize)
 {
     RunOnWorker([&] { m_inner->Initialize(vram, vramSize); });

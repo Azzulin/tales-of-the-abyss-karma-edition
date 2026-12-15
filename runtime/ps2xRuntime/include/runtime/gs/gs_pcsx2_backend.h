@@ -1,6 +1,7 @@
 #pragma once
 
 #include "runtime/gs/gs_backend.h"
+#include "runtime/gs/gs_live_backend.h"
 
 #include <chrono>
 #include <cstdint>
@@ -22,7 +23,7 @@ class Interpolator;
 // without the DLL the GPU back end stays.
 struct HostNativeWindow; // ps2_host_backend.h
 
-class GSPcsx2Backend final : public GSRasterBackend
+class GSPcsx2Backend final : public GSRasterBackend, public GSLiveBackend
 {
 public:
     // Main thread: true when PS2X_GS_RENDERER asks for it and pcsx2gs.dll (libpcsx2gs.so) loads.
@@ -49,6 +50,12 @@ public:
     // Any thread: the GPU memory PCSX2's GS device uses (MB) as of its last query; 0 = no source (older library, no
     // budget query). Each call asks the library to query again on its GS thread, at most once a second.
     static uint64_t VramMB();
+    // Any thread, the in-game settings panel (overlay-1212). PanelSupported: the library has pcsx2gs_set_panel and
+    // pcsx2gs_present_again and the child window exists. PanelArea: the child window's client size (false: none).
+    // PanelShow: the panel image (RGBA, straight alpha) at x/y over the screen dimmed with dimRgba; NULL hides it.
+    static bool PanelSupported();
+    static bool PanelArea(uint32_t &width, uint32_t &height);
+    static void PanelShow(const uint8_t *rgba, uint32_t width, uint32_t height, int32_t x, int32_t y, uint32_t dimRgba);
     // Any thread, every platform: the folder toa runs from (Windows: GetModuleFileNameW; Linux: /proc/self/exe; else the
     // current folder).
     static std::filesystem::path ExeFolder();
@@ -64,6 +71,10 @@ public:
 
     void Initialize(uint8_t *vram, uint32_t vramSize) override;
     void Reset() override;
+
+    // GSLiveBackend (GS thread, the EE held): the last image again with the current panel; no live settings here.
+    bool RepresentLast() override;
+    bool LiveSetting(const char *key, int value) override { return false; }
 
     void Submit(const GSPrimitiveBatch &batch) override {}
     void LoadClut(const GSTex0Reg &tex0, const GSTexClutReg &texclut) override {}

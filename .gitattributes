@@ -11,3 +11,5 @@
 *.dll binary
 *.lib binary
 *.py text eol=lf
+# build.bat jp compares this file byte by byte with the one tools/find_sdk.py writes (LF on every host)
+src/sdk_functions_jp.inc text eol=lf

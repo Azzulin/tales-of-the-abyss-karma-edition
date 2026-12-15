@@ -607,10 +607,28 @@ namespace ps2_host_input
             input.active = input.active || input.buttons != 0u;
         }
 
-        ScriptedInput scriptedInput(uint64_t vsyncTick)
+        // PS2X_PAD_SCRIPT for player 1 and its clock: from the game's first pad read (steady ns, 0 = not yet).
+        const std::vector<ScriptStep> &playerOneScript()
         {
             static const std::vector<ScriptStep> script = loadScript();
-            static const auto origin = std::chrono::steady_clock::now();
+            return script;
+        }
+        std::atomic<int64_t> g_scriptOriginNs{0};
+
+        int64_t steadyNs()
+        {
+            return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        }
+
+        ScriptedInput scriptedInput(uint64_t vsyncTick)
+        {
+            const std::vector<ScriptStep> &script = playerOneScript();
+            int64_t originNs = g_scriptOriginNs.load(std::memory_order_acquire);
+            if (originNs == 0)
+            {
+                const int64_t now = steadyNs();
+                originNs = g_scriptOriginNs.compare_exchange_strong(originNs, now) ? now : originNs;
+            }
             static std::vector<FifoPress> fifoPresses;
             ScriptedInput input;
             pollPadFifo(fifoPresses);
@@ -636,7 +654,7 @@ namespace ps2_host_input
                 input.active = input.active || input.buttons != 0u;
                 return input;
             }
-            applyScript(script, std::chrono::duration<double>(std::chrono::steady_clock::now() - origin).count(), vsyncTick, input);
+            applyScript(script, static_cast<double>(steadyNs() - originNs) / 1e9, vsyncTick, input);
             return input;
         }
 
@@ -1384,6 +1402,20 @@ namespace ps2_host_input
         settings.emplace_back("LargeMotor", sdl + "LargeMotor");
         settings.emplace_back("SmallMotor", sdl + "SmallMotor");
         return settings;
+    }
+
+    uint16_t scriptedButtons()
+    {
+        // Evaluated from the script's own clock (not the game's last pad read: the game reads no pad while the settings
+        // panel holds it). The pad fifo's presses are left out.
+        const std::vector<ScriptStep> &script = playerOneScript();
+        const int64_t originNs = g_scriptOriginNs.load(std::memory_order_acquire);
+        if (script.empty() || originNs == 0)
+            return 0u;
+        const std::atomic<uint64_t> *counter = g_fieldCounter.load();
+        ScriptedInput input;
+        applyScript(script, static_cast<double>(steadyNs() - originNs) / 1e9, counter ? counter->load() : 0u, input);
+        return input.buttons;
     }
 
     ps2x::iop::PadInputState padState(uint32_t port, uint32_t slot)

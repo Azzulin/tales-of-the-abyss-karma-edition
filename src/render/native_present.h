@@ -21,6 +21,12 @@ namespace toa::render
     // for the other beyond a pointer swap.
     void overlaySubmit(std::shared_ptr<const OverlayList> list);
     std::shared_ptr<const OverlayList> overlayLatest();
+    // The in-game settings panel (overlay-1212), main thread. While on, every present notes its window area and draws the
+    // panel's list (display = that area in pixels) over the host's, under the FPS line. Off (the default) costs a
+    // present one relaxed load and changes nothing.
+    void panelSet(bool on);
+    void panelSubmit(std::shared_ptr<const OverlayList> list);
+    bool panelArea(uint32_t &width, uint32_t &height); // the last present's area since panelSet(true); false: none yet
 
     class NativePresenter
     {
@@ -41,6 +47,10 @@ namespace toa::render
         // n3 S4b: the field merged on the GPU (Device::presentMerged) into the window; `merge` gets the window's area,
         // fit and vsync here. Skips as present() does.
         void presentMerged(PresentMerge &merge, uint64_t field, uint64_t vsyncTick, bool between = false);
+        // GS thread, the EE held: the last picture again with the current overlay (no timing row, no texture budget):
+        // the warp ring's newest picture when the last one shown was the warp's, else the CPU path's last picture.
+        // False when the last picture was a plain GPU merge (the back end merges it again from its targets).
+        bool representLast();
         // PS2X_FRAME_HASH=1: the rows hash the picture, which the GPU merge does not bring back.
         bool hashing() const { return m_hash; }
 
@@ -64,5 +74,11 @@ namespace toa::render
         std::chrono::steady_clock::time_point m_start{}, m_lastPresent{};
         std::chrono::steady_clock::time_point m_lastShown{}; // the texture network's paced runner (texUpscalePresented)
         void notePresented(std::chrono::steady_clock::time_point ended);
+        // The last GPU merge's geometry (circuits cleared: their targets may be gone by a re-present) and whether the
+        // last shown picture was the warp's (warp 2); the CPU path's last picture.
+        PresentMerge m_lastMerge{};
+        bool m_haveMerge = false, m_lastWarp = false;
+        std::vector<uint8_t> m_lastPixels;
+        uint32_t m_lastPixW = 0, m_lastPixH = 0;
     };
 }

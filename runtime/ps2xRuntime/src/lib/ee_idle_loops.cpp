@@ -38,10 +38,10 @@ namespace ps2x::ee_idle
         // At the backward branch $s0 was already overwritten by the delay slot, so the state is read from memory.
         // What it waits for is the VBlank: 0x1A37D8 kicks no chain while a flip is pending (gp-0x5B51), which the
         // VBlank start handler (0x1A3D48) clears; the EE scheduler has that event at a fixed EE cycle.
-        constexpr uint32_t kKickLoopPc = 0x1A4508u;
+        constexpr uint32_t kKickLoopPc = TOA_A(0x1A4508u);
         constexpr uint32_t kKickLoopWords[] = {
-            0x8F83A518u, 0x0000802Du, 0x8F82A51Cu, 0x54620005u, 0x24100001u, 0x9382A510u, 0x10400003u, 0x8F829018u,
-            0x24100001u, 0x8F829018u, 0x10400003u, 0x0200202Du, 0x0040F809u, 0x0240282Du, 0x1600FFF1u, 0x3C100001u,
+            TOA_A(0x8F83A518u), 0x0000802Du, TOA_A(0x8F82A51Cu), 0x54620005u, 0x24100001u, TOA_A(0x9382A510u), 0x10400003u, TOA_A(0x8F829018u),
+            0x24100001u, TOA_A(0x8F829018u), 0x10400003u, 0x0200202Du, 0x0040F809u, 0x0240282Du, 0x1600FFF1u, 0x3C100001u,
         };
 
         uint32_t read32(const uint8_t *rdram, uint32_t address)

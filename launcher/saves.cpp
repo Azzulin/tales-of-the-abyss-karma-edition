@@ -2,6 +2,7 @@
 
 #include "config.h"
 #include "memcard.h"
+#include "release.h"
 #include "util.h"
 
 #include <algorithm>
@@ -15,8 +16,18 @@ namespace toa::saves
     {
         constexpr size_t kMaxFiles = 4096u;
         constexpr const wchar_t *kImportSuffix = L".import-tmp";
-        // Save format "toasave": savedata\SLUS-21386\ (src/main.cpp, toasave.h).
-        constexpr const char *kSaveDataGame = "SLUS-21386";
+        // The saves of both releases (release.h): card folders memcards\ (USA) and memcards-jp\ (Japan), save format
+        // "toasave" savedata\SLUS-21386\ and savedata\SLPS-25586\ (src/main.cpp, toasave.h). A backup holds all of them, so
+        // it does not depend on the disc chosen when it was made.
+        const Release *const kReleases[] = {&usaRelease(), &jpRelease()};
+        bool knownCardFolder(const std::string &name)
+        {
+            return std::any_of(std::begin(kReleases), std::end(kReleases), [&](const Release *r) { return name == r->cardFolder; });
+        }
+        bool knownSaveDataGame(const std::string &name)
+        {
+            return std::any_of(std::begin(kReleases), std::end(kReleases), [&](const Release *r) { return name == r->serial; });
+        }
 
         struct Entry
         {
@@ -54,9 +65,9 @@ namespace toa::saves
                                            name == "import.marker");
         }
 
-        fs::path saveDataFolder(const fs::path &root)
+        fs::path saveDataFolder(const fs::path &root, const std::string &game)
         {
-            return root / L"savedata" / pathFromUtf8(kSaveDataGame);
+            return root / L"savedata" / pathFromUtf8(game);
         }
 
         // Every save file below root, as relative paths.
@@ -64,34 +75,43 @@ namespace toa::saves
         {
             std::vector<std::string> files;
             std::error_code ec;
-            const fs::path cards = root / L"memcards";
-            if (fileInfo(cards).directory)
-                for (fs::recursive_directory_iterator it(cards, fs::directory_options::skip_permission_denied, ec), end;
-                     !ec && it != end; it.increment(ec))
-                {
-                    std::error_code entryError;
-                    if (it.depth() > 3 || !it->is_regular_file(entryError) || temporaryName(it->path()))
-                        continue;
-                    std::string relative = utf8(fs::relative(it->path(), root, entryError));
-                    std::replace(relative.begin(), relative.end(), '\\', '/');
-                    if (!entryError)
-                        files.push_back(relative);
-                }
-            if (ec)
-                error = "memcards: " + ec.message();
-            ec.clear();
-            const fs::path savedata = saveDataFolder(root);
-            if (fileInfo(savedata).directory)
-                for (fs::directory_iterator it(savedata, fs::directory_options::skip_permission_denied, ec), end; !ec && it != end;
-                     it.increment(ec))
-                {
-                    std::error_code entryError;
-                    const std::string name = utf8(it->path().filename());
-                    if (it->is_regular_file(entryError) && !temporaryName(it->path()) && saveDataName(name))
-                        files.push_back(std::string("savedata/") + kSaveDataGame + "/" + name);
-                }
-            if (ec && error.empty())
-                error = "savedata: " + ec.message();
+            for (const Release *release : kReleases)
+            {
+                const char *cardFolder = release->cardFolder;
+                const fs::path cards = root / pathFromUtf8(cardFolder);
+                if (fileInfo(cards).directory)
+                    for (fs::recursive_directory_iterator it(cards, fs::directory_options::skip_permission_denied, ec), end;
+                         !ec && it != end; it.increment(ec))
+                    {
+                        std::error_code entryError;
+                        if (it.depth() > 3 || !it->is_regular_file(entryError) || temporaryName(it->path()))
+                            continue;
+                        std::string relative = utf8(fs::relative(it->path(), root, entryError));
+                        std::replace(relative.begin(), relative.end(), '\\', '/');
+                        if (!entryError)
+                            files.push_back(relative);
+                    }
+                if (ec)
+                    error = std::string(cardFolder) + ": " + ec.message();
+                ec.clear();
+            }
+            for (const Release *release : kReleases)
+            {
+                const char *game = release->serial;
+                const fs::path savedata = saveDataFolder(root, game);
+                if (fileInfo(savedata).directory)
+                    for (fs::directory_iterator it(savedata, fs::directory_options::skip_permission_denied, ec), end; !ec && it != end;
+                         it.increment(ec))
+                    {
+                        std::error_code entryError;
+                        const std::string name = utf8(it->path().filename());
+                        if (it->is_regular_file(entryError) && !temporaryName(it->path()) && saveDataName(name))
+                            files.push_back(std::string("savedata/") + game + "/" + name);
+                    }
+                if (ec && error.empty())
+                    error = "savedata: " + ec.message();
+                ec.clear();
+            }
             for (const StateFile &state : listStates(root))
                 files.push_back("states/" + state.name);
             if (files.size() > kMaxFiles)
@@ -102,7 +122,7 @@ namespace toa::saves
             return files;
         }
 
-        // A manifest path the launcher would have written: memcards/<up to four names>, savedata/SLUS-21386/<name> or
+        // A manifest path the launcher would have written: memcards[-jp]/<up to four names>, savedata/<serial>/<name> or
         // states/<name>.state.
         bool validRelative(const std::string &relative)
         {
@@ -122,8 +142,8 @@ namespace toa::saves
             if (parts[0] == "states")
                 return parts.size() == 2u && config::validStateName(parts[1]);
             if (parts[0] == "savedata")
-                return parts.size() == 3u && parts[1] == kSaveDataGame && saveDataName(parts[2]);
-            return parts[0] == "memcards" && parts.size() <= 5u;
+                return parts.size() == 3u && knownSaveDataGame(parts[1]) && saveDataName(parts[2]);
+            return knownCardFolder(parts[0]) && parts.size() <= 5u;
         }
 
         fs::path joined(const fs::path &root, const std::string &relative)
@@ -237,28 +257,32 @@ namespace toa::saves
             }
             // A set with savedata\ makes savedata\ what the set says: files of the current savedata\ that the set does not
             // have go (the safety backup above holds them). A set without savedata\ leaves it alone.
-            const std::string prefix = std::string("savedata/") + kSaveDataGame + "/";
-            if (std::any_of(entries.begin(), entries.end(), [&](const Entry &e) { return e.relative.compare(0, prefix.size(), prefix) == 0; }))
+            for (const Release *release : kReleases)
             {
-                std::error_code ec;
-                std::vector<fs::path> extra;
-                for (fs::directory_iterator it(saveDataFolder(root), ec), end; !ec && it != end; it.increment(ec))
+                const char *game = release->serial;
+                const std::string prefix = std::string("savedata/") + game + "/";
+                if (std::any_of(entries.begin(), entries.end(), [&](const Entry &e) { return e.relative.compare(0, prefix.size(), prefix) == 0; }))
                 {
-                    std::error_code entryError;
-                    const std::string name = utf8(it->path().filename());
-                    if (!it->is_regular_file(entryError) || temporaryName(it->path()) || !saveDataName(name))
-                        continue;
-                    if (std::none_of(entries.begin(), entries.end(), [&](const Entry &e) { return e.relative == prefix + name; }))
-                        extra.push_back(it->path());
-                }
-                for (const fs::path &path : extra)
-                    if (!deleteFile(path))
+                    std::error_code ec;
+                    std::vector<fs::path> extra;
+                    for (fs::directory_iterator it(saveDataFolder(root, game), ec), end; !ec && it != end; it.increment(ec))
                     {
-                        error = utf8(path.filename()) + ": " + systemMessage(lastSystemError()) + ". The files of the set are in place";
-                        if (!result.safetyBackup.empty())
-                            error += "; the previous saves are in backups" TOA_SEP + result.safetyBackup;
-                        return std::nullopt;
+                        std::error_code entryError;
+                        const std::string name = utf8(it->path().filename());
+                        if (!it->is_regular_file(entryError) || temporaryName(it->path()) || !saveDataName(name))
+                            continue;
+                        if (std::none_of(entries.begin(), entries.end(), [&](const Entry &e) { return e.relative == prefix + name; }))
+                            extra.push_back(it->path());
                     }
+                    for (const fs::path &path : extra)
+                        if (!deleteFile(path))
+                        {
+                            error = utf8(path.filename()) + ": " + systemMessage(lastSystemError()) + ". The files of the set are in place";
+                            if (!result.safetyBackup.empty())
+                                error += "; the previous saves are in backups" TOA_SEP + result.safetyBackup;
+                            return std::nullopt;
+                        }
+                }
             }
             return result;
         }
@@ -411,15 +435,20 @@ namespace toa::saves
         return std::all_of(name.begin(), name.end(), [](unsigned char c) { return std::isalnum(c) || c == '-' || c == '.' || c == '_'; });
     }
 
-    bool swapSystem(const fs::path &root, const std::string &parked, std::string &kept, std::string &error)
+    bool swapSystem(const fs::path &root, const std::string &game, const std::string &parked, std::string &kept, std::string &error)
     {
+        if (!knownSaveDataGame(game))
+        {
+            error = "Unknown release.";
+            return false;
+        }
         kept.clear();
         if (!isParkedSystemName(parked))
         {
             error = "That is not a kept-aside system file.";
             return false;
         }
-        const fs::path folder = saveDataFolder(root);
+        const fs::path folder = saveDataFolder(root, game);
         const fs::path from = folder / pathFromUtf8(parked);
         const fs::path active = folder / L"system.toasave";
         std::string why;

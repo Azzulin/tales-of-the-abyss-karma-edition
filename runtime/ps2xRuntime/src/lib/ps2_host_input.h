@@ -20,4 +20,7 @@ namespace ps2_host_input
     void setVibration(uint32_t port, uint32_t slot, uint8_t smallMotor, uint8_t largeMotor);
     // While blocked (the in-game menu is open) every pad stays plugged in but idle, so the game keeps running.
     void setBlocked(bool blocked);
+    // The buttons PS2X_PAD_SCRIPT presses for player 1 now (0 without a script; the pad fifo left out):
+    // the settings panel's SELECT + START hold sees a scripted play as a real pad.
+    [[nodiscard]] uint16_t scriptedButtons();
 }

@@ -1,5 +1,5 @@
 # The game: the recompiled code in generated/ (never committed; build.bat writes it) and the host, toa.exe.
-set(TOA_GENERATED_DIR "${CMAKE_SOURCE_DIR}/generated")
+set(TOA_GENERATED_DIR "${CMAKE_SOURCE_DIR}/${TOA_GENERATED_NAME}")
 set(TOA_RUNTIME_INCLUDE "${CMAKE_SOURCE_DIR}/runtime/ps2xRuntime/include")
 set(TOA_OVERLAYS btl skit field sfd)
 
@@ -97,7 +97,19 @@ if(NOT EXISTS "${TOA_GENERATED_DIR}/ee_native/ee_native_gen.inc")
     message(FATAL_ERROR "generated/ee_native/ee_native_gen.inc is missing: run build.bat (or tools/generate.sh) "
                         "again; it writes generated/ from your disc")
 endif()
-add_executable(toa main.cpp overlays.cpp hle.cpp status.cpp ee_native.cpp se_bank_guard.cpp save_thumb.cpp se_bank_ready.cpp fast_load.cpp skip_intro.cpp field60.cpp cheats.cpp)
+add_executable(toa main.cpp elf_digest.cpp overlays.cpp hle.cpp status.cpp ee_native.cpp se_bank_guard.cpp save_thumb.cpp se_bank_ready.cpp wm_music.cpp fast_load.cpp undub_talk.cpp state_image.cpp skip_intro.cpp field60.cpp cheats.cpp cpu_check.cpp
+    overlay/port_overlay.cpp overlay/panel_raster.cpp)
+# The in-game settings panel (overlay-1212) writes toa.ini with the launcher's allowlist: the same source in both.
+target_sources(toa PRIVATE "${CMAKE_SOURCE_DIR}/launcher/config.cpp")
+# imstb_truetype.h for the panel raster only: the rest of toa (host_ui.cpp, the debug panel) uses the runtime's imgui.h.
+set_source_files_properties(overlay/panel_raster.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_SOURCE_DIR}/thirdparty/pcsx2/3rdparty/imgui/include")
+if(APPLE)
+    target_sources(toa PRIVATE "${CMAKE_SOURCE_DIR}/launcher/macos/util_posix.cpp") # config.cpp's file helpers
+endif()
+# cpu_check.cpp runs before the rest of the program and must not itself need what it checks: plain x86-64 (no SSE3 and up).
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$" AND CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
+    set_source_files_properties(cpu_check.cpp PROPERTIES COMPILE_OPTIONS "-mno-sse3")
+endif()
 # First start without the launcher (handheld-setup-1209): the launcher's disc check + extraction, built into the game.
 # Not on macOS (the Mac app's launcher always runs; the game folder is outside the app bundle).
 if(NOT APPLE)
@@ -106,7 +118,7 @@ if(NOT APPLE)
         target_sources(toa PRIVATE "${CMAKE_SOURCE_DIR}/launcher/util.cpp")
         target_link_libraries(toa PRIVATE bcrypt comdlg32 ole32 shell32)
         # As the launcher builds them (no min/max macros from windows.h).
-        set_source_files_properties(first_setup.cpp "${CMAKE_SOURCE_DIR}/launcher/disc.cpp" "${CMAKE_SOURCE_DIR}/launcher/util.cpp"
+        set_source_files_properties(first_setup.cpp "${CMAKE_SOURCE_DIR}/launcher/disc.cpp" "${CMAKE_SOURCE_DIR}/launcher/util.cpp" "${CMAKE_SOURCE_DIR}/launcher/config.cpp"
             TARGET_DIRECTORY toa PROPERTIES COMPILE_DEFINITIONS "UNICODE;_UNICODE;WIN32_LEAN_AND_MEAN;NOMINMAX")
     else()
         target_sources(toa PRIVATE "${CMAKE_SOURCE_DIR}/launcher/macos/util_posix.cpp")
@@ -163,7 +175,7 @@ endif()
 # Local test tool, when present (tools/local/ee-native, outside the repository): ee_native.cpp's routines
 # against the recompiled functions they replace, on random input. Built only on request (target ee_native_fuzz).
 set(toa_ee_native_fuzz_source "${CMAKE_SOURCE_DIR}/tools/local/ee-native/ee_native_fuzz.cpp")
-if(EXISTS "${toa_ee_native_fuzz_source}")
+if(EXISTS "${toa_ee_native_fuzz_source}" AND TOA_REGION STREQUAL "USA") # its function list is the USA one
     add_executable(ee_native_fuzz EXCLUDE_FROM_ALL "${toa_ee_native_fuzz_source}"
         "${TOA_GENERATED_DIR}/sub_00335560_0x335560.cpp" "${TOA_GENERATED_DIR}/sub_00281D28_0x281d28.cpp"
         "${TOA_GENERATED_DIR}/sub_00281EE0_0x281ee0.cpp" "${TOA_GENERATED_DIR}/sub_0032AFE0_0x32afe0.cpp"
@@ -280,4 +292,26 @@ if(MSVC AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND TOA_PDB_LINE_TABLES)
     if(TARGET toa_vu1)
         set_source_files_properties(vu1_native.cpp TARGET_DIRECTORY toa_vu1 PROPERTIES COMPILE_OPTIONS "/Z7;/clang:-gline-tables-only")
     endif()
+endif()
+
+# The release's guest addresses (toa_force_region_header, ../CMakeLists.txt): the host code of the game and the runtime.
+toa_force_region_header(toa toa_cri_audio toa_fmv toa_render toa_render_backend ps2_runtime ps2_iop)
+if(TOA_REGION STREQUAL "JP")
+    set_target_properties(toa PROPERTIES OUTPUT_NAME toa_jp)
+    # The undub talk copy is USA code (SLUS_213.86 word, USA function): the JP disc is already Japanese voices. Kept in
+    # the source list (USA link order unchanged), not compiled; undub_talk_jp.cpp gives the no-op install().
+    set_source_files_properties(undub_talk.cpp PROPERTIES HEADER_FILE_ONLY ON)
+    target_sources(toa PRIVATE undub_talk_jp.cpp)
+    # cheats-jp: the CRC guard of the player's .pnach files (a USA file never runs on the Japanese disc).
+    target_sources(toa PRIVATE cheats_crc_jp.cpp)
+    # Every guest address of the host code has a JP value or a reviewed reason (tools/region_lint.py): none may quietly
+    # stay USA.
+    find_package(Python3 COMPONENTS Interpreter REQUIRED)
+    execute_process(COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_SOURCE_DIR}/tools/region_lint.py" --root "${CMAKE_SOURCE_DIR}"
+                    RESULT_VARIABLE toa_region_lint OUTPUT_VARIABLE toa_region_lint_out ERROR_VARIABLE toa_region_lint_out)
+    if(NOT toa_region_lint EQUAL 0)
+        message(FATAL_ERROR "tools/region_lint.py: USA guest addresses without a JP value:\n${toa_region_lint_out}")
+    endif()
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/tools/region_lint_allow.txt"
+                 "${CMAKE_SOURCE_DIR}/src/region/region_jp.h")
 endif()

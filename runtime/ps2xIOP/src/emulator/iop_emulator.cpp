@@ -1902,7 +1902,7 @@ namespace ps2x::iop::detail
                     if (totalCycles == before)
                         ++totalCycles;
                 }
-                spu2.advanceTo(totalCycles);
+                spu2.advanceLazy(totalCycles); // the voices may be mixed later (PS2X_SPU2_LAZY, iop_spu2.h)
             }
             catch (...)
             {

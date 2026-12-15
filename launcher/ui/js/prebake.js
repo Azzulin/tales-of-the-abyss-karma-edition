@@ -2,6 +2,7 @@
 // line per event (launcher/prebake.h), and the launcher sends its own status (running, paused, why it waits, how the last
 // run ended). This module only reads them; settings.js draws the row.
 import { bytes } from './ui.js';
+import { gameName } from './app.js';
 
 const KINDS = ['start', 'scope', 'progress', 'end'];
 // The plain counts are the first tier (the textures of most scenes, kept for good); the "2" ones the second tier (battle
@@ -191,7 +192,7 @@ export function describe(model) {
     case 'error':
     case 'crash': {
       const reason = model.error || WHY[model.why] || (model.result === 'crash'
-        ? `toa.exe ended with code ${hex(model.code)}` : 'toa.exe reported an error (logs\\prebake.log)');
+        ? `${gameName()} ended with code ${hex(model.code)}` : `${gameName()} reported an error (logs\\prebake.log)`);
       return { key: 'stopped', text: `Stopped: ${reason}`, detail: used, bar: undefined, action: { label: 'Retry', action: 'resume', style: 'tonal' } };
     }
     default:

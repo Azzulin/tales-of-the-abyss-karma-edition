@@ -9,10 +9,10 @@
 
 namespace toa::cheats
 {
-inline json::Value pageJson(const fs::path &folder)
+inline json::Value pageJson(const fs::path &folder, bool jp = false) // jp: the Japanese disc's list (cheats-jp)
 {
     json::Value builtin = json::Value::array();
-    for (const Entry &entry : parseBuiltin(builtinText()))
+    for (const Entry &entry : parseBuiltin(jp ? builtinTextJp() : builtinText()))
         builtin.push(json::Value::object()
                          .set("id", entry.id)
                          .set("group", entry.group)
@@ -26,12 +26,15 @@ inline json::Value pageJson(const fs::path &folder)
         files.push(name);
         if (const std::string why = fileProblem(folder / fs::path(name)); !why.empty())
             problems.set(name, why);
+        else if (std::string crcWhy; jp && !toaCheatsCrcOk(folder / fs::path(name), crcWhy)) // toa_jp refuses it
+            problems.set(name, crcWhy);
     }
     return json::Value::object()
         .set("builtin", std::move(builtin))
         .set("files", std::move(files))
         .set("problems", std::move(problems))
         .set("folder", utf8(folder))
-        .set("max", static_cast<double>(kMaxOwnFiles));
+        .set("max", static_cast<double>(kMaxOwnFiles))
+        .set("crc", jp ? "AA5EC3A3" : "14FE77F7");
 }
 }

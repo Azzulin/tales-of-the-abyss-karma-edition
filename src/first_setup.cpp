@@ -30,7 +30,7 @@ namespace toa::setup
 {
     namespace
     {
-        constexpr const char *kDiscImage = "Tales of the Abyss (USA).iso"; // the default name toa.exe and the launcher use
+        constexpr const char *kDiscImage = TOA_S("Tales of the Abyss (USA).iso"); // the default name toa.exe and the launcher use
         constexpr size_t kMaxScan = 256u;                                    // folder entries looked at for *.iso
         constexpr const char *kTitle = "Tales of the Abyss";
 
@@ -38,6 +38,13 @@ namespace toa::setup
         {
             std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
             return text;
+        }
+
+        // An image of another release: "<image> is <its serial>, not the USA disc (<this serial>)"; empty when it fits.
+        std::string serialProblem(const fs::path &image, const DiscInfo &info)
+        {
+            return info.serial == kSerial ? std::string()
+                                          : utf8(image) + " is " + info.serial + TOA_S(", not the USA disc (") + kSerial + ")";
         }
 
         // Why an image does not fit, or empty when it does.
@@ -53,9 +60,7 @@ namespace toa::setup
                     detail.pop_back();
                 return utf8(image) + " is not a PS2 disc image it can read" + (detail.empty() ? "" : " (" + detail + ")");
             }
-            if (info.serial != kSerial)
-                return utf8(image) + " is " + info.serial + ", not the USA disc (" + kSerial + ")";
-            return {};
+            return serialProblem(image, info);
         }
 
 #if !defined(_WIN32)
@@ -138,7 +143,7 @@ namespace toa::setup
             dialog.lpstrFile = file.data();
             dialog.nMaxFile = static_cast<DWORD>(file.size());
             dialog.lpstrInitialDir = folder.c_str();
-            dialog.lpstrTitle = L"Choose your Tales of the Abyss disc image (USA, SLUS-21386)";
+            dialog.lpstrTitle = TOA_SW(L"Choose your Tales of the Abyss disc image (USA, SLUS-21386)");
             dialog.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY | OFN_NOCHANGEDIR | OFN_DONTADDTORECENT | OFN_EXPLORER;
             // The Explorer-style dialog hosts shell extensions: it wants COM on this thread (single-threaded apartment).
             const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
@@ -253,11 +258,11 @@ namespace toa::setup
             std::string names;
             for (const fs::path &match : matches)
                 names += (names.empty() ? "" : ", ") + utf8(match.filename());
-            found.why += "More than one USA disc image in " + utf8(gameDir) + ": " + names + ". Keep one there, or start with --iso <file>.";
+            found.why += TOA_S("More than one USA disc image in ") + utf8(gameDir) + ": " + names + ". Keep one there, or start with --iso <file>.";
         }
         else
         {
-            found.why += "No disc image of the USA release (" + std::string(kSerial) + ") in " + utf8(gameDir) + ".";
+            found.why += TOA_S("No disc image of the USA release (") + std::string(kSerial) + ") in " + utf8(gameDir) + ".";
         }
         return found;
     }
@@ -362,7 +367,7 @@ namespace toa::setup
 #if defined(_WIN32)
         while (found.iso.empty() && interactive)
         {
-            const std::string text = found.why + "\n\nChoose your Tales of the Abyss disc image (USA, " + kSerial +
+            const std::string text = found.why + TOA_S("\n\nChoose your Tales of the Abyss disc image (USA, ") + kSerial +
                                      ") now? The game copies 11 small files from it into the disc folder next to toa.exe and "
                                      "remembers the image in toa.ini. Or put the .iso into this folder and start toa.exe again.";
             std::cerr << "setup: " << found.why << std::endl;
@@ -378,7 +383,7 @@ namespace toa::setup
         if (found.iso.empty())
         {
             show(found.why + "\n\n" +
-                     (given.empty() ? "Put your Tales of the Abyss disc image (USA, " + std::string(kSerial) + ", .iso) into " +
+                     (given.empty() ? TOA_S("Put your Tales of the Abyss disc image (USA, ") + std::string(kSerial) + ", .iso) into " +
                                           utf8(gameDir) + " and start the game again, or start it with --iso <file>."
                                     : givenHint(givenSource, gameDir)),
                  interactive);
@@ -386,7 +391,7 @@ namespace toa::setup
         }
         std::error_code ec;
         const fs::path iso = fs::absolute(found.iso, ec).lexically_normal();
-        const fs::path disc = gameDir / "disc";
+        const fs::path disc = gameDir / TOA_S("disc");
         std::cout << "setup: disc image " << utf8(iso) << std::endl;
         // toa.ini first: once disc/ exists this never runs again, and without [Game] Iso the next start would not find an
         // image that is not where toa.exe looks by default. Put back as it was if the files cannot be extracted.
@@ -425,5 +430,40 @@ namespace toa::setup
         result.disc = disc;
         result.iso = iso;
         return result;
+    }
+
+    // Its lines go to stderr with the other boot diagnostics (the per-file progress stays on stdout).
+    void refreshStale(const fs::path &disc, const fs::path &iso)
+    {
+        const char *why = nullptr;
+        const DiscFolderState state = discFolderState(iso, disc, &why);
+        std::cerr << "setup: disc folder check: "
+                  << (state == DiscFolderState::Current ? "current" : state == DiscFolderState::Stale ? "stale" : "unknown")
+                  << " (" << why << ")" << std::endl;
+        if (state != DiscFolderState::Stale)
+            return;
+        std::cerr << "setup: the disc folder " << utf8(disc) << " comes from another image: extracting the game's files from "
+                  << utf8(iso) << " again" << std::endl;
+        const ExtractResult extracted =
+            extractDiscFiles(iso, disc, kRetailFiles, sizeof(kRetailFiles) / sizeof(kRetailFiles[0]), progress, nullptr, true);
+        if (extracted.ok)
+            std::cerr << "setup: done: " << utf8(disc) << std::endl;
+        else
+            std::cerr << "warning: the disc folder was not refreshed: " << extracted.error << std::endl;
+    }
+
+    bool checkImageRelease(const fs::path &iso, const std::string &isoSource, bool interactive)
+    {
+        const DiscInfo info = inspectDisc(iso);
+        if (info.serial.empty()) // unreadable here: the boot reports it as before
+            return true;
+        const std::string problem = serialProblem(iso, info);
+        if (problem.empty())
+            return true;
+        show(problem + " (named by " + (isoSource.empty() ? std::string("the default image name") : isoSource) +
+                 "). This program runs only that disc: choose your " + kSerial +
+                 " disc image in the launcher, or pass --iso <image.iso>.",
+             interactive);
+        return false;
     }
 }

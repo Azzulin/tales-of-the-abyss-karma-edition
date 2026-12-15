@@ -7,16 +7,30 @@ display, game and sound settings, keyboard and gamepad controls, and backups of 
 It needs the Microsoft Edge WebView2 Runtime (part of Windows 11). `toa_launcher.exe --play` starts the game at
 once. `toa.exe` alone reads the same `toa.ini`.
 
+While you play, F1 (fn + F1 on most Mac keyboards), or SELECT + START held for a second, opens a panel over the game
+to change settings. The game waits while it is open.
+
 Without the launcher (Steam Deck and other SteamOS handhelds under Proton, which has no WebView2): add `toa.exe` to
 your library and start it. On its first start, when there is no `disc\` folder yet, it sets itself up from your disc
 image the way the launcher does: it takes `Tales of the Abyss (USA).iso` or the one USA disc image (`.iso`) in its
 folder, else it asks for the file. It copies the 11 files the game starts from into `disc\` and writes the image's
-path into `toa.ini` (`[Game] Iso`). `toa.exe --iso <image.iso>` picks the image yourself.
+path into `toa.ini` (`[Game] Iso`). `toa.exe --iso <image.iso>` picks the image yourself. For the Japanese disc, start
+`toa_jp.exe` the same way.
+
+## Japanese disc (Windows and Linux, experimental)
+
+Choose a disc image of the Japanese release (SLPS-25586) in the launcher: it starts `toa_jp` in place of `toa`. The
+texts and voices are those of your disc. Both discs can share one game folder:
+
+- Saves are separate (`savedata/SLPS-25586/`); a save from one disc does not load on the other.
+- 11 of the built-in cheats work. Your own `.pnach` files must be made for this disc (AA5EC3A3).
+- Widescreen has 16:9 only for now.
 
 ## Linux (experimental)
 
 `toa_launcher` is the launcher, with the same pages as on Windows; `toa` next to it is the game, which also starts
-alone with the same `toa.ini`. Keep the whole folder together and writable: `toa.ini`, `savedata/`, `logs/` and the
+alone with the same `toa.ini` (`toa_jp` for the Japanese disc).
+Keep the whole folder together and writable: `toa.ini`, `savedata/`, `logs/` and the
 disc files (`disc/`, copied by the launcher from your disc image) are written there. The log of the last run is
 `logs/last_run.log`. `toa_launcher --play` starts the game at once; Tools > Desktop shortcuts makes `.desktop`
 files for that and for the launcher (GNOME may ask you to "Allow Launching" one the first time).
@@ -60,6 +74,7 @@ All but the last are also in the launcher's Settings page.
 | `[Input] ButtonIcons` | Game > Button icons | `playstation` (default), `auto` (follows the device pressed last), `xbox`, `keyboard` (the bound keys) |
 | `[Audio] Interp`, `[Audio] AdxResample` | Sound > Audio quality | HD (default): `sinc16` and `sinc`; Original: `gauss` and `off`, the console's own sound sample for sample |
 | `[Display] Renderer` | Display > Renderer | `native-vk` (default): the port's own Vulkan renderer, which also draws the in-between frames above 60 fps; `pcsx2`: PCSX2's GS renderer. Without a usable Vulkan device the game starts with PCSX2's GS |
+| `[Display] Widescreen` | Screen > Widescreen | `off` (default), `16:9`, `21:9`, `32:9`: shows more of the world to the sides, menus keep their size (experimental). It sets the picture's shape, so Aspect ratio waits while it is on. Japanese disc: `16:9` only |
 | `[Game] SaveFormat` | none | one file per save in `savedata\` (default) or `card` (keep the memory card file) |
 
 ## Texture packs
@@ -74,6 +89,15 @@ at the chosen resolution. HD packs cost GPU time. The macOS launcher has no impo
 Saves are written next to the game (`savedata\`, or a memory card file with `SaveFormat = card`). The launcher's
 Saves page backs them up.
 
+## Updating to 0.5.0 on Windows
+
+The launchers of 0.4.0 and older cannot install 0.5.0 themselves. Once, by hand:
+
+1. Close the game and the launcher.
+2. Download the 0.5.0 zip and unzip it over your game folder. Let it replace the files.
+
+Your saves, settings and texture packs stay. Later updates work from the launcher again.
+
 ## Updating from 0.1.0
 
 The 0.1.0 launcher cannot update itself, so move to a newer version by hand once:
@@ -83,5 +107,6 @@ The 0.1.0 launcher cannot update itself, so move to a newer version by hand once
 3. Copy `disc\` as well, or let the new launcher set up the game's files again from your disc image.
 4. Keep the old folder until the new version starts and your saves load.
 
-From 0.2.0 on, the launcher on Windows checks for new versions and installs them itself (Tools > Updates). On Linux
-and macOS, download the new archive and move your files the same way.
+From 0.2.0 on, the launcher on Windows checks for new versions and installs them itself (Tools > Updates).
+Only the step to 0.5.0 is done by hand, see above. On Linux and macOS, download the new archive and move your
+files the same way.

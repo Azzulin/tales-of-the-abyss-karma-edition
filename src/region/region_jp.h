@@ -1,0 +1,512 @@
+// The Japanese release (SLPS-25586, VER 1.05): the JP value of every USA guest address, text and recompiled
+// function the host code names (region.h). Written by jp-disc-1213 region_gen.py from the USA->JP function map
+// (byte-pattern match with relocations masked, call votes, data address pairs) and reviewed hand entries;
+// a USA value without an entry stops the build (TOA_A / TOA_S throw in a constant evaluation).
+#pragma once
+#include <cstdint>
+#include <filesystem>
+#include <string>
+#include <vector>
+#undef TOA_REGION_NAME
+#undef TOA_A
+#undef TOA_S
+#undef TOA_SW
+#undef TOA_SDK_INC
+#undef TOA_EE_NATIVE_GEN_DECL
+#undef TOA_EE_NATIVE_GEN
+#undef TOA_REGION_DEFAULTS
+#undef TOA_CHEATS_INC
+#undef TOA_CHEATS_CRC_GUARD
+#undef TOA_CHEATS_ENV_GUARD
+#undef TOA_CHEATS_ENV_SET
+#undef TOA_CHEATS_ENV_RELOAD
+#undef TOA_CHEATS_JP_KEYS
+#undef TOA_CHEATS_JP_KEY_OK
+#define TOA_REGION_NAME "Japan"
+#define TOA_A(x) (::toa_region_jp::address(x))
+#define TOA_S(s) (::toa_region_jp::text(s))
+#define TOA_SW(s) (::toa_region_jp::textw(s))
+#define TOA_SDK_INC "sdk_functions_jp.inc"
+#define TOA_EE_NATIVE_GEN_DECL "../generated-jp/ee_native/ee_native_gen_decl.inc"
+#define TOA_EE_NATIVE_GEN "../generated-jp/ee_native/ee_native_gen.inc"
+// cheats-jp: the JP built-in list, and the CRC guard of the player's .pnach files (src/cheats_crc_jp.cpp): a file
+// is used only when it names the Japanese disc's CRC AA5EC3A3 (file name, gametitle [CRC] or crc= line).
+#define TOA_CHEATS_INC "cheats_builtin_jp.inc"
+bool toaCheatsCrcOk(const std::filesystem::path &path, std::string &why);
+void toaCheatsEnvSet(const std::vector<std::string> &files);
+std::vector<std::string> toaCheatsReload(const std::vector<std::string> &files);
+#define TOA_CHEATS_CRC_GUARD(p, w) if (!toaCheatsCrcOk((p), (w))) return std::nullopt;
+#define TOA_CHEATS_ENV_GUARD(p) if (std::string why_; !toaCheatsCrcOk(std::filesystem::path(p), why_)) { std::fprintf(stderr, "[cheats] refused %s: %s\n", (p).c_str(), why_.c_str()); continue; }
+#define TOA_CHEATS_ENV_SET(f) toaCheatsEnvSet(f);
+#define TOA_CHEATS_ENV_RELOAD(f) toaCheatsReload(f)
+#define TOA_CHEATS_JP_KEYS {"Cheats", "BuiltinJP", ""}, {"Cheats", "FilesJP", ""},
+#define TOA_CHEATS_JP_KEY_OK(k) || (k) == "BuiltinJP" || (k) == "FilesJP"
+// Defaults of the JP program (main.cpp applySettings, before the toa.ini keys are read): a feature not yet proven
+// on the JP release ignores its toa.ini key and stays off; the environment (a test run) still sets it.
+// Widescreen: off and 16:9 passed their gates on JP; 21:9 / 32:9 (or any other value) in toa.ini count as off.
+// World map music fix (TOA_WM_MUSIC_FIX): addresses mapped, the story stretch / script variables read on USA only.
+#define TOA_REGION_DEFAULTS \
+    if (const std::string wide_ = get("Display", "Widescreen"); !environment("PS2X_WIDESCREEN") && !wide_.empty() && wide_ != "off" && wide_ != "16:9") \
+    { \
+        std::fprintf(stderr, "[region] Japan: toa.ini Widescreen=%s: only off and 16:9 work on this disc for now: off\n", wide_.c_str()); \
+        setEnvironment("PS2X_WIDESCREEN", "off"); \
+    } \
+    if (!environment("TOA_WM_MUSIC_FIX")) /* world map music fix: story stretch read on USA only */ \
+        setEnvironment("TOA_WM_MUSIC_FIX", "0");
+
+namespace toa_region_jp
+{
+    struct AddressPair
+    {
+        uint32_t usa, jp;
+    };
+    inline constexpr AddressPair kAddresses[] = {
+        {0x00100008u, 0x00100008u}, // crt0 entry, same
+        {0x00111E10u, 0x00111E10u}, // sceCdRead, SDK at the same address (find_sdk on SLPS_255.86)
+        {0x00117AB0u, 0x00125E90u}, // fuzzy84 src/skip_intro.cpp
+        {0x00118530u, 0x00126870u}, // reloc src/se_bank_guard.cpp
+        {0x0011A288u, 0x001285A8u}, // reloc src/field60.cpp
+        {0x0011FE80u, 0x0012E1A0u}, // reloc tools/gen_local.py
+        {0x00189B78u, 0x00197E98u}, // same tools/gen_local.py
+        {0x00189C40u, 0x00197F60u}, // reloc tools/gen_local.py
+        {0x0018A918u, 0x00198C38u}, // same tools/gen_local.py
+        {0x0018B440u, 0x00199760u}, // reloc tools/gen_local.py
+        {0x0018BAF0u, 0x00199E10u}, // same tools/gen_local.py
+        {0x0018F768u, 0x0019DA88u}, // reloc tools/gen_local.py
+        {0x0018F830u, 0x0019DB50u}, // same tools/gen_local.py
+        {0x0018F930u, 0x0019DC50u}, // order src/widescreen.h
+        {0x0018F958u, 0x0019DC78u}, // order src/widescreen.h
+        {0x0018FD90u, 0x0019E0B0u}, // same src/widescreen.h
+        {0x00193658u, 0x001A1978u}, // reloc src/widescreen.h
+        {0x00193D70u, 0x001A2090u}, // reloc src/widescreen.h
+        {0x001941F8u, 0x001A2518u}, // order src/widescreen.h
+        {0x00194218u, 0x001A2538u}, // order src/widescreen.h
+        {0x00194270u, 0x001A2590u}, // reloc src/widescreen.h
+        {0x00194358u, 0x001A2678u}, // reloc src/widescreen.h
+        {0x001961B0u, 0x001A44D0u}, // reloc tools/gen_local.py
+        {0x0019A8A8u, 0x001A8BC8u}, // reloc tools/gen_local.py
+        {0x0019AAC0u, 0x001A8DE0u}, // reloc tools/gen_local.py
+        {0x001A4430u, 0x001B2750u}, // reloc src/field60.cpp
+        {0x001A4508u, 0x001B2828u}, // idle kick loop pc (in-func reloc)
+        {0x001B1E28u, 0x001C0148u}, // same src/widescreen.h
+        {0x001BACF0u, 0x001C9010u}, // reloc src/widescreen.h
+        {0x001BAE58u, 0x001C9178u}, // reloc src/widescreen.h
+        {0x001BB008u, 0x001C9328u}, // reloc src/widescreen.h
+        {0x001BB398u, 0x001C96B8u}, // reloc src/widescreen.h
+        {0x001BB730u, 0x001C9A50u}, // reloc src/widescreen.h
+        {0x001BB9B8u, 0x001C9CD8u}, // reloc src/widescreen.h
+        {0x001BBC68u, 0x001C9F88u}, // reloc src/widescreen.h
+        {0x001BBEF0u, 0x001CA210u}, // reloc src/widescreen.h
+        {0x001BC2A0u, 0x001CA5C0u}, // reloc src/widescreen.h
+        {0x001BC650u, 0x001CA970u}, // reloc src/widescreen.h
+        {0x001BC910u, 0x001CAC30u}, // reloc src/widescreen.h
+        {0x001BCBE0u, 0x001CAF00u}, // reloc src/widescreen.h
+        {0x001DACD0u, 0x001E8FF0u}, // reloc tools/gen_local.py
+        {0x001E0668u, 0x001EE988u}, // reloc src/fast_load.cpp
+        {0x001E0958u, 0x001EEC78u}, // order src/fast_load.cpp
+        {0x001E2170u, 0x001F0490u}, // reloc src/cri_audio/cri_audio.cpp
+        {0x001E21A8u, 0x001F04C8u}, // order src/cri_audio/cri_audio.cpp
+        {0x001E21C0u, 0x001F04E0u}, // order src/cri_audio/cri_audio.cpp
+        {0x001E21D8u, 0x001F04F8u}, // order src/cri_audio/cri_audio.cpp
+        {0x001E21F0u, 0x001F0510u}, // order src/cri_audio/cri_audio.cpp
+        {0x001E2208u, 0x001F0528u}, // order src/cri_audio/cri_audio.cpp
+        {0x001E2220u, 0x001F0540u}, // order src/cri_audio/cri_audio.cpp
+        {0x001E2238u, 0x001F0558u}, // gap src/cri_audio/cri_audio.cpp
+        {0x001E2250u, 0x001F0570u}, // gap src/cri_audio/cri_audio.cpp
+        {0x001E2268u, 0x001F0588u}, // gap src/cri_audio/cri_audio.cpp
+        {0x001E2280u, 0x001F05A0u}, // calls src/cri_audio/cri_audio.cpp
+        {0x001E2298u, 0x001F05B8u}, // calls src/cri_audio/cri_audio.cpp
+        {0x001E22B8u, 0x001F05D8u}, // calls src/cri_audio/cri_audio.cpp
+        {0x001E22D0u, 0x001F05F0u}, // reloc src/cri_audio/cri_audio.cpp
+        {0x001E2308u, 0x001F0628u}, // gap src/cri_audio/cri_audio.cpp
+        {0x001E2320u, 0x001F0640u}, // gap src/cri_audio/cri_audio.cpp
+        {0x001E2338u, 0x001F0658u}, // calls src/cri_audio/cri_audio.cpp
+        {0x001E2350u, 0x001F0670u}, // calls src/cri_audio/cri_audio.cpp
+        {0x001E2368u, 0x001F0688u}, // calls src/cri_audio/cri_audio.cpp
+        {0x001E2380u, 0x001F06A0u}, // calls src/cri_audio/cri_audio.cpp
+        {0x001E2398u, 0x001F06B8u}, // reloc src/cri_audio/cri_audio.cpp
+        {0x001E23B0u, 0x001F06D0u}, // reloc src/cri_audio/cri_audio.cpp
+        {0x001E23E8u, 0x001F0708u}, // calls src/cri_audio/cri_audio.cpp
+        {0x001E2400u, 0x001F0720u}, // gap src/cri_audio/cri_audio.cpp
+        {0x001E2418u, 0x001F0738u}, // calls src/cri_audio/cri_audio.cpp
+        {0x001E2430u, 0x001F0750u}, // calls src/cri_audio/cri_audio.cpp
+        {0x001E2448u, 0x001F0768u}, // gap src/cri_audio/cri_audio.cpp
+        {0x001E2460u, 0x001F0780u}, // calls src/cri_audio/cri_audio.cpp
+        {0x001E2478u, 0x001F0798u}, // calls src/cri_audio/cri_audio.cpp
+        {0x001E2490u, 0x001F07B0u}, // calls src/cri_audio/cri_audio.cpp
+        {0x001E24A8u, 0x001F07C8u}, // gap src/cri_audio/cri_audio.cpp
+        {0x001E24C0u, 0x001F07E0u}, // gap src/cri_audio/cri_audio.cpp
+        {0x001E24D8u, 0x001F07F8u}, // gap src/cri_audio/cri_audio.cpp
+        {0x001E24F0u, 0x001F0810u}, // gap src/cri_audio/cri_audio.cpp
+        {0x001E2508u, 0x001F0828u}, // gap src/cri_audio/cri_audio.cpp
+        {0x001E2520u, 0x001F0840u}, // order src/cri_audio/cri_audio.cpp
+        {0x001E2548u, 0x001F0868u}, // gap src/cri_audio/cri_audio.cpp
+        {0x001E2560u, 0x001F0880u}, // gap src/cri_audio/cri_audio.cpp
+        {0x001E9C08u, 0x001F7F28u}, // order src/cri_audio/rna_native.cpp
+        {0x001E9DF8u, 0x001F8118u}, // order src/cri_audio/rna_native.cpp
+        {0x001E9F28u, 0x001F8248u}, // order src/cri_audio/rna_native.cpp
+        {0x001EAB78u, 0x001F8E98u}, // order src/cri_audio/rna_native.cpp
+        {0x001EB928u, 0x001F9C48u}, // reloc src/cri_audio/rna_native.cpp
+        {0x001F9878u, 0x00207B98u}, // reloc src/cri_audio/cri_audio.cpp
+        {0x001F9BE8u, 0x00207F08u}, // reloc src/cri_audio/cri_audio.cpp
+        {0x001FA7C0u, 0x00208AE0u}, // order src/cri_audio/cri_audio.cpp
+        {0x00200648u, 0x0020E968u}, // same src/cri_audio/cri_audio.cpp
+        {0x002006A8u, 0x0020E9C8u}, // reloc src/cri_audio/cri_audio.cpp
+        {0x00200A18u, 0x0020ED38u}, // reloc src/cri_audio/cri_audio.cpp
+        {0x00200CE8u, 0x0020F008u}, // reloc src/cri_audio/cri_audio.cpp
+        {0x00200E80u, 0x0020F1A0u}, // reloc src/cri_audio/cri_audio.cpp
+        {0x00200EF0u, 0x0020F210u}, // reloc src/cri_audio/cri_audio.cpp
+        {0x00200F58u, 0x0020F278u}, // reloc src/cri_audio/cri_audio.cpp
+        {0x00200FA8u, 0x0020F2C8u}, // reloc src/cri_audio/cri_audio.cpp
+        {0x00200FF8u, 0x0020F318u}, // reloc src/cri_audio/cri_audio.cpp
+        {0x00201000u, 0x0020F320u}, // reloc src/cri_audio/cri_audio.cpp
+        {0x00201090u, 0x0020F3B0u}, // reloc src/cri_audio/cri_audio.cpp
+        {0x00201118u, 0x0020F438u}, // reloc src/cri_audio/cri_audio.cpp
+        {0x00201140u, 0x0020F460u}, // reloc src/cri_audio/cri_audio.cpp
+        {0x00201200u, 0x0020F520u}, // reloc src/cri_audio/cri_audio.cpp
+        {0x002015A0u, 0x0020F8C0u}, // reloc src/cri_audio/cri_audio.cpp
+        {0x00201688u, 0x0020F9A8u}, // reloc src/cri_audio/cri_audio.cpp
+        {0x002016D0u, 0x0020F9F0u}, // reloc src/cri_audio/cri_audio.cpp
+        {0x00201730u, 0x0020FA50u}, // reloc src/cri_audio/cri_audio.cpp
+        {0x002017C8u, 0x0020FAE8u}, // reloc src/cri_audio/cri_audio.cpp
+        {0x002017F8u, 0x0020FB18u}, // reloc src/cri_audio/cri_audio.cpp
+        {0x00201828u, 0x0020FB48u}, // reloc src/cri_audio/cri_audio.cpp
+        {0x00201920u, 0x0020FC40u}, // reloc src/cri_audio/cri_audio.cpp
+        {0x00201958u, 0x0020FC78u}, // reloc src/cri_audio/cri_audio.cpp
+        {0x002019C0u, 0x0020FCE0u}, // reloc src/cri_audio/cri_audio.cpp
+        {0x00201BE0u, 0x0020FF00u}, // reloc src/cri_audio/cri_audio.cpp
+        {0x00201C88u, 0x0020FFA8u}, // reloc src/cri_audio/cri_audio.cpp
+        {0x00201CD0u, 0x0020FFF0u}, // reloc src/cri_audio/cri_audio.cpp
+        {0x00201D00u, 0x00210020u}, // reloc src/cri_audio/cri_audio.cpp
+        {0x00201D78u, 0x00210098u}, // reloc src/cri_audio/cri_audio.cpp
+        {0x00201DB8u, 0x002100D8u}, // reloc src/cri_audio/cri_audio.cpp
+        {0x00201E08u, 0x00210128u}, // reloc src/cri_audio/cri_audio.cpp
+        {0x00201E38u, 0x00210158u}, // reloc src/cri_audio/cri_audio.cpp
+        {0x00201ED0u, 0x002101F0u}, // reloc src/cri_audio/cri_audio.cpp
+        {0x00201F00u, 0x00210220u}, // reloc src/cri_audio/cri_audio.cpp
+        {0x00201F30u, 0x00210250u}, // reloc src/cri_audio/cri_audio.cpp
+        {0x00201F68u, 0x00210288u}, // reloc src/cri_audio/cri_audio.cpp
+        {0x00201F98u, 0x002102B8u}, // reloc src/cri_audio/cri_audio.cpp
+        {0x00202058u, 0x00210378u}, // reloc src/cri_audio/cri_audio.cpp
+        {0x00203128u, 0x00211448u}, // order src/cri_audio/rna_native.cpp
+        {0x00204CC0u, 0x00212FE0u}, // reloc src/cri_audio/cri_audio.cpp
+        {0x00217380u, 0x002256D0u}, // reloc src/fast_load.cpp
+        {0x0021C320u, 0x0022A670u}, // reloc src/field60.cpp
+        {0x0022D2E0u, 0x0023B5F0u}, // reloc tools/gen_local.py
+        {0x00233048u, 0x00241358u}, // same tools/gen_local.py
+        {0x00281D28u, 0x0028FF18u}, // same src/ee_native.cpp
+        {0x00281D30u, 0x0028FF20u}, // same src/ee_native.cpp
+        {0x00281D40u, 0x0028FF30u}, // same src/ee_native.cpp
+        {0x00281D4Cu, 0x0028FF3Cu}, // same src/ee_native.cpp
+        {0x00281D70u, 0x0028FF60u}, // same src/ee_native.cpp
+        {0x00281D7Cu, 0x0028FF6Cu}, // same src/ee_native.cpp
+        {0x00281D84u, 0x0028FF74u}, // same src/ee_native.cpp
+        {0x00281D98u, 0x0028FF88u}, // same src/ee_native.cpp
+        {0x00281DACu, 0x0028FF9Cu}, // same src/ee_native.cpp
+        {0x00281DB4u, 0x0028FFA4u}, // same src/ee_native.cpp
+        {0x00281DD0u, 0x0028FFC0u}, // same src/ee_native.cpp
+        {0x00281EE0u, 0x002900D0u}, // same src/ee_native.cpp
+        {0x00281EE4u, 0x002900D4u}, // same src/ee_native.cpp
+        {0x00281EF0u, 0x002900E0u}, // same src/ee_native.cpp
+        {0x00281F10u, 0x00290100u}, // same src/ee_native.cpp
+        {0x00281F1Cu, 0x0029010Cu}, // same src/ee_native.cpp
+        {0x00281F30u, 0x00290120u}, // same src/ee_native.cpp
+        {0x00281F38u, 0x00290128u}, // same src/ee_native.cpp
+        {0x00281F40u, 0x00290130u}, // same src/ee_native.cpp
+        {0x00281F54u, 0x00290144u}, // same src/ee_native.cpp
+        {0x00281F7Cu, 0x0029016Cu}, // same src/ee_native.cpp
+        {0x00281F98u, 0x00290188u}, // same src/ee_native.cpp
+        {0x0028DDB0u, 0x0029BFA0u}, // reloc src/field60.cpp
+        {0x0028EC00u, 0x0029CDF0u}, // reloc src/field60.cpp
+        {0x0028FED0u, 0x0029E0C0u}, // same src/field60.cpp
+        {0x00291F10u, 0x002A0100u}, // reloc tools/gen_local.py
+        {0x00291F80u, 0x002A0170u}, // reloc src/ee_native.cpp
+        {0x00291FB0u, 0x002A01A0u}, // reloc src/ee_native.cpp
+        {0x00291FB8u, 0x002A01A8u}, // reloc src/ee_native.cpp
+        {0x002920A4u, 0x002A0294u}, // reloc src/ee_native.cpp
+        {0x002920E4u, 0x002A02D4u}, // reloc src/ee_native.cpp
+        {0x002920FCu, 0x002A02ECu}, // reloc src/ee_native.cpp
+        {0x00292110u, 0x002A0300u}, // reloc src/ee_native.cpp
+        {0x00292118u, 0x002A0308u}, // reloc src/ee_native.cpp
+        {0x0029213Cu, 0x002A032Cu}, // reloc src/ee_native.cpp
+        {0x00292150u, 0x002A0340u}, // same src/ee_native.cpp
+        {0x002921ACu, 0x002A039Cu}, // same src/ee_native.cpp
+        {0x00292208u, 0x002A03F8u}, // same src/ee_native.cpp
+        {0x00292220u, 0x002A0410u}, // same src/ee_native.cpp
+        {0x00292228u, 0x002A0418u}, // same src/ee_native.cpp
+        {0x002929C0u, 0x002A0BB0u}, // same tools/gen_local.py
+        {0x002930C0u, 0x002A12B0u}, // reloc tools/gen_local.py
+        {0x002A25D8u, 0x002B0788u}, // reloc src/widescreen.h
+        {0x002A25E8u, 0x002B0798u}, // reloc src/widescreen.h
+        {0x002A25F8u, 0x002B07A8u}, // reloc src/widescreen.h
+        {0x002A505Cu, 0x002B321Cu}, // reloc src/widescreen.h
+        {0x002ADBC0u, 0x00348800u}, // reloc src/fmv/sofdec.cpp
+        {0x002B49A8u, 0x0034F768u}, // reloc src/widescreen.h
+        {0x002B5F40u, 0x00350D00u}, // reloc src/widescreen.h
+        {0x002C8240u, 0x00363000u}, // reloc src/fast_load.cpp
+        {0x002D07A0u, 0x0036B560u}, // reloc src/se_bank_ready.cpp
+        {0x002E0860u, 0x0037B610u}, // reloc src/fast_load.cpp
+        {0x0032AFE0u, 0x00117F90u}, // reloc src/ee_native.cpp
+        {0x0032AFF0u, 0x00117FA0u}, // reloc src/ee_native.cpp
+        {0x0032B00Cu, 0x00117FBCu}, // reloc src/ee_native.cpp
+        {0x0032B040u, 0x00117FF0u}, // reloc src/ee_native.cpp
+        {0x0032B0B4u, 0x00118064u}, // reloc src/ee_native.cpp
+        {0x0032B0B8u, 0x00118068u}, // reloc src/ee_native.cpp
+        {0x0032B0D0u, 0x00118080u}, // reloc src/ee_native.cpp
+        {0x0032B0E8u, 0x00118098u}, // reloc src/ee_native.cpp
+        {0x0032B134u, 0x001180E4u}, // reloc src/ee_native.cpp
+        {0x0032B140u, 0x001180F0u}, // reloc src/ee_native.cpp
+        {0x0032B150u, 0x00118100u}, // reloc src/ee_native.cpp
+        {0x0032B15Cu, 0x0011810Cu}, // reloc src/ee_native.cpp
+        {0x0032B164u, 0x00118114u}, // reloc src/ee_native.cpp
+        {0x0032B180u, 0x00118130u}, // reloc src/ee_native.cpp
+        {0x0032B1E8u, 0x00118198u}, // reloc src/ee_native.cpp
+        {0x0032B1ECu, 0x0011819Cu}, // reloc src/ee_native.cpp
+        {0x0032B1F8u, 0x001181A8u}, // reloc src/ee_native.cpp
+        {0x0032B204u, 0x001181B4u}, // reloc src/ee_native.cpp
+        {0x0032B21Cu, 0x001181CCu}, // reloc src/ee_native.cpp
+        {0x0032B268u, 0x00118218u}, // reloc src/ee_native.cpp
+        {0x0032B274u, 0x00118224u}, // reloc src/ee_native.cpp
+        {0x0032B27Cu, 0x0011822Cu}, // reloc src/ee_native.cpp
+        {0x0032B2DCu, 0x0011828Cu}, // reloc src/ee_native.cpp
+        {0x0032B2F0u, 0x001182A0u}, // reloc src/ee_native.cpp
+        {0x0032B2F8u, 0x001182A8u}, // reloc src/ee_native.cpp
+        {0x0032B300u, 0x001182B0u}, // reloc src/ee_native.cpp
+        {0x0032B334u, 0x001182E4u}, // reloc src/ee_native.cpp
+        {0x0032BBF0u, 0x00118BA0u}, // reloc src/fast_load.cpp
+        {0x0032BCE0u, 0x00118C90u}, // reloc src/se_bank_guard.cpp
+        {0x0032DB8Cu, 0x0011AB3Cu}, // reloc src/widescreen.h
+        {0x0032DEF0u, 0x0011AEA0u}, // reloc src/widescreen.h
+        {0x0032E058u, 0x0011B008u}, // reloc src/widescreen.h
+        {0x0032E140u, 0x0011B0F0u}, // reloc src/field60.cpp
+        {0x0032FBB0u, 0x0011CB60u}, // reloc src/widescreen.h
+        {0x00335100u, 0x00122150u}, // reloc src/se_bank_guard.cpp
+        {0x00335560u, 0x001225B0u}, // same src/ee_native.cpp
+        {0x00335578u, 0x001225C8u}, // same src/ee_native.cpp
+        {0x003355A0u, 0x001225F0u}, // same src/ee_native.cpp
+        {0x003355F4u, 0x00122644u}, // same src/ee_native.cpp
+        {0x00335620u, 0x00122670u}, // same src/ee_native.cpp
+        {0x00335630u, 0x00122680u}, // same src/ee_native.cpp
+        {0x00335770u, 0x001227C0u}, // same src/ee_native.cpp
+        {0x00335780u, 0x001227D0u}, // same src/ee_native.cpp
+        {0x00335788u, 0x001227D8u}, // same src/ee_native.cpp
+        {0x003357D8u, 0x00122828u}, // same src/ee_native.cpp
+        {0x00335804u, 0x00122854u}, // same src/ee_native.cpp
+        {0x00335810u, 0x00122860u}, // same src/ee_native.cpp
+        {0x00335844u, 0x00122894u}, // same src/ee_native.cpp
+        {0x00335860u, 0x001228B0u}, // same src/ee_native.cpp
+        {0x00336D00u, 0x00123D50u}, // reloc src/cri_audio/rna_native.cpp
+        {0x00337940u, 0x00124990u}, // reloc: play main BGM, j 0x1244F0 with a2 = 0x7F (as USA j 0x3374A0)
+        {0x0033F630u, 0x002C17A0u}, // reloc src/widescreen.h
+        {0x00341180u, 0x002C3580u}, // reloc src/save_thumb.cpp
+        {0x00352790u, 0x002D4D10u}, // calls src/fast_load.cpp
+        {0x003884A0u, 0x0030A390u}, // fuzzy88 src/fast_load.cpp
+        {0x003B0DF0u, 0x00332380u}, // fuzzy75 src/fast_load.cpp
+        {0x003F32C8u, 0x003F89C8u}, // pair22 src/fast_load.cpp
+        {0x0050C6B0u, 0x005122B0u}, // pair5 src/cri_audio/rna_native.cpp
+        {0x0051EAB8u, 0x005246B8u}, // pair7 src/cri_audio/rna_native.cpp
+        {0x00527808u, 0x0052D408u}, // RAM-checked: TO7SE.CVM row
+        {0x00527850u, 0x0052D450u}, // RAM-checked: TO7NPC.CVM row
+        {0x00527898u, 0x0052D498u}, // RAM-checked: TO7MOV.CVM row
+        {0x005278E0u, 0x0052D4E0u}, // RAM-checked: TO7MAP.CVM row
+        {0x00527928u, 0x0052D528u}, // RAM-checked: TO7FIELD.CVM row
+        {0x00527970u, 0x0052D570u}, // RAM-checked: TO7EV.CVM row
+        {0x005279B8u, 0x0052D5B8u}, // RAM-checked: TO7BTL.CVM row
+        {0x00527A00u, 0x0052D600u}, // RAM-checked: TO7BGM.CVM row
+        {0x00527A48u, 0x0052D648u}, // RAM-checked: TO7ROOT.CVM row
+        {0x0052D590u, 0x00533190u}, // pair1 src/cri_audio/rna_native.cpp
+        {0x0052E530u, 0x00534130u}, // pair55 src/cri_audio/rna_native.cpp
+        {0x0052E538u, 0x00534138u}, // pair48 src/cri_audio/rna_native.cpp
+        {0x00530990u, 0x00536590u}, // pair3 src/cri_audio/rna_native.cpp
+        {0x005B0000u, 0x00570000u}, // manual src/ee_native.cpp
+        {0x005D0BD0u, 0x005D2B50u}, // pair2 src/field60.cpp
+        {0x005D54B4u, 0x005D7594u}, // pair1 src/overlays.cpp
+        {0x005D65BCu, 0x005D86FCu}, // pair15 src/fast_load.cpp
+        {0x005D68CCu, 0x005D77A4u}, // pair4 wm_music.cpp main BGM ADX id
+        {0x005D7808u, 0x005D99D0u}, // pair1003 src/fast_load.cpp
+        {0x005D7834u, 0x005D99FCu}, // interp(5D782C..5D7848) src/skip_intro.cpp
+        {0x005D7838u, 0x005D9A00u}, // interp(5D782C..5D7848) src/skip_intro.cpp
+        {0x005D783Cu, 0x005D9A04u}, // interp(5D782C..5D7848) src/skip_intro.cpp
+        {0x005D7990u, 0x005D9B58u}, // pair1325 src/widescreen.h
+        {0x005D79ACu, 0x005D9B74u}, // pair36 src/widescreen.h
+        {0x005D79B0u, 0x005D9B78u}, // pair49 src/widescreen.h
+        {0x005D7AE0u, 0x005D9CA8u}, // pair17 src/fast_load.cpp
+        {0x005D7BC0u, 0x005D9D88u}, // pair5 src/field60.cpp
+        {0x005D7D08u, 0x005DA488u}, // pair7 runtime/ps2xRuntime/src/lib/ps2_save_state.cpp
+        {0x005D7D4Cu, 0x005DA4CCu}, // pair9 src/overlays.cpp
+        {0x005D802Cu, 0x005D9934u}, // pair833 src/widescreen.h
+        {0x005D8070u, 0x005D9978u}, // pair33 src/field60.cpp
+        {0x005D8074u, 0x005D997Cu}, // pair33 src/field60.cpp
+        {0x005D9008u, 0x005DB140u}, // pair4927 src/field60.cpp
+        {0x005E8C28u, 0x005EB538u}, // pair682 src/widescreen.h
+        {0x005F4FC0u, 0x005F78C0u}, // pair38 wm_music.cpp script variable table pointer
+        {0x005FDFC8u, 0x00634E88u}, // pair1 runtime/ps2xRuntime/src/lib/ps2_save_state.cpp
+        {0x005FDFCCu, 0x00634E8Cu}, // pair1 runtime/ps2xRuntime/src/lib/ps2_save_state.cpp
+        {0x005FE000u, 0x00634EC0u}, // pair4 runtime/ps2xIOP/src/emulator/services/iop_rpc.cpp
+        {0x00608320u, 0x0063F1E0u}, // pair13 src/fast_load.cpp
+        {0x0061550Cu, 0x0064C3CCu}, // interp(615320..615544) src/fast_load.cpp
+        {0x00638A00u, 0x00619E80u}, // pair15 src/save_thumb.cpp
+        {0x0064B880u, 0x0064E000u}, // manual src/overlays.cpp
+        {0x0064B884u, 0x0064E004u}, // manual src/se_bank_guard.cpp
+        {0x006523D8u, 0x00654BD8u}, // BTL RwV3dTransformPoint return (jal 0x19DC50 at 0x654BD0, as USA jal 0x18F930)
+        {0x0065B0B0u, 0x0065D830u}, // ovl-sfd src/fmv/sofdec.cpp
+        {0x0065B630u, 0x0065DDB0u}, // ovl-sfd src/fmv/sofdec.cpp
+        {0x0065BE50u, 0x0065E5D0u}, // ovl-sfd src/fmv/sofdec.cpp
+        {0x0065C008u, 0x0065E788u}, // ovl-sfd src/fmv/sofdec.cpp
+        {0x0065C928u, 0x0065F0A8u}, // ovl-sfd src/fmv/sofdec.cpp
+        {0x0065CB80u, 0x0065F300u}, // ovl-sfd src/fmv/sofdec.cpp
+        {0x0065D240u, 0x0065F9C0u}, // ovl-sfd src/fmv/sofdec.cpp
+        {0x0065D5F8u, 0x0065FD78u}, // ovl-sfd src/fmv/sofdec.cpp
+        {0x0065DE50u, 0x006605D0u}, // ovl-sfd src/fmv/sofdec.cpp
+        {0x0065F318u, 0x00661A98u}, // ovl-sfd src/fmv/sofdec.cpp
+        {0x00679980u, 0x0067BDC0u}, // ovl-field src/field60.cpp
+        {0x00685FF0u, 0x006883F0u}, // ovl-field src/field60.cpp
+        {0x006875B0u, 0x00689D30u}, // manual src/fmv/sofdec.cpp
+        {0x006885E4u, 0x0068A9A4u}, // manual src/field60.cpp
+        {0x0068DED8u, 0x00690838u}, // ovl-btl src/se_bank_guard.cpp
+        {0x0069DFA0u, 0x006A0290u}, // ovl-field src/field60.cpp
+        {0x006A0A40u, 0x006A2D30u}, // ovl-field src/field60.cpp
+        {0x006BC100u, 0x006BDB30u}, // ovl-field src/field60.cpp
+        {0x006D0580u, 0x006CF600u}, // manual src/overlays.cpp
+        {0x8F829018u, 0x8F829058u}, // idle pattern lw v0, -0x6FE8(gp)
+        {0x8F82A51Cu, 0x8F82A5E4u}, // idle pattern lw v0, -0x5AE4(gp)
+        {0x8F83A518u, 0x8F83A5E0u}, // idle pattern lw v1, -0x5AE8(gp) -> -0x5A20
+        {0x9382A510u, 0x9382A5D8u}, // idle pattern lbu v0, -0x5AF0(gp)
+    };
+    consteval uint32_t address(uint32_t usa)
+    {
+        for (const AddressPair &p : kAddresses)
+            if (p.usa == usa)
+                return p.jp;
+        throw "USA guest address without a JP entry in region_jp.h";
+    }
+
+    struct TextPair
+    {
+        const char *usa, *jp;
+    };
+    inline constexpr TextPair kTexts[] = {
+        {"SLUS-21386", "SLPS-25586"},
+        {"SLUS_213.86", "SLPS_255.86"},
+        {"BASLUS-21386_TOA_", "BISLPS-25586_TOA_"},
+        {"BASLUS-21386_TOASYS", "BISLPS-25586_TOASYS"},
+        {"Tales of the Abyss (USA).iso", "Tales of the Abyss (Japan, Asia).iso"},
+        {"disc", "disc-jp"},
+        {"memcards", "memcards-jp"},
+        {"Builtin", "BuiltinJP"},
+        {"Files", "FilesJP"},
+        {", not the USA disc (", ", not the Japanese disc ("},
+        {"USA disc", "Japanese disc"}, // jp-notfound-1214: toa_jp usage + "disc image not found" text
+        {"More than one USA disc image in ", "More than one Japanese disc image in "},
+        {"No disc image of the USA release (", "No disc image of the Japanese release ("},
+        {"\n\nChoose your Tales of the Abyss disc image (USA, ", "\n\nChoose your Tales of the Abyss disc image (Japan, "},
+        {"Put your Tales of the Abyss disc image (USA, ", "Put your Tales of the Abyss disc image (Japan, "},
+        {"SYSTEM.CNF", "SYSTEM.CNF"},
+        {"d982570ec80f4639d722844a9ab78a25d61fe2c2", "d982570ec80f4639d722844a9ab78a25d61fe2c2"},
+        {"IOPRP300.IMG", "IOPRP300.IMG"},
+        {"IRXARC.BIN", "IRXARC.BIN"},
+        {"CEI.IRX", "CEI.IRX"},
+        {"PFM.IRX", "PFM.IRX"},
+        {"SDM.IRX", "SDM.IRX"},
+        {"13e6a7b48c3af96840c6a7f6a2bd807c504a60a3", "13e6a7b48c3af96840c6a7f6a2bd807c504a60a3"},
+        {"30911d45c2b971a1e9e62b2243b9212337f66626", "30911d45c2b971a1e9e62b2243b9212337f66626"},
+        {"d8b4bf2c50ad562c7f2484457516e912fca77faa", "187595b9c6432cdb7ea7c0847f3f20d22058e428"},
+        {"87371b3924bfca183ea682d60e144e0a2a5d0715", "2fa3e83a11bf0582ed8319257b2994cd0b9315e1"},
+        {"8590d26f8038f5c161c85a6aedcff5d5fd98e238", "081fdadeffd4ac9d9b00a6decbe232f1d3459e96"},
+        {"OV_PDVD_BTL_US.OVL", "OV_PDVD_BTL.OVL"},
+        {"OV_PDVD_FIELD_US.OVL", "OV_PDVD_FIELD.OVL"},
+        {"OV_PDVD_SFD_US.OVL", "OV_PDVD_SFD.OVL"},
+        {"OV_PDVD_SKIT_US.OVL", "OV_PDVD_SKIT.OVL"},
+        {"187902b1495ad7f4b61d68738c748b0bdd02430c", "7c144f542721ab1f136448e7d33507e972fa8d6d"},
+        {"2d019c6db8afe9436ac38d283f20657ddc98eca3", "9178be4cf6bc92705b11d1cddb2c9d97e5a7d233"},
+        {"28acbd182fb42f87dfe5d9a79345a79b60bb0701", "2f7598a940dd3cec9d3a2bd053a761ef2164c2e9"},
+        {"dd4d5760f7f556a18478030770e5392b47513e82", "54e7d9922ae853bbd0a08c3d38ff31453717dc90"},
+        {"14433ab91a8d93a83a34cefba41b93d843912bb2", "2d49d09817f38849273cbbf899a8387ebc808fd8"},
+        {"2084196b15f559e3ecd8a2d30694fc273cdf9fe5", ""},
+    };
+    struct WideTextPair
+    {
+        const wchar_t *usa, *jp;
+    };
+    inline constexpr WideTextPair kWideTexts[] = {
+        {L"Choose your Tales of the Abyss disc image (USA, SLUS-21386)", L"Choose your Tales of the Abyss disc image (Japan, SLPS-25586)"},
+    };
+    template <typename C> consteval bool same(const C *a, const C *b)
+    {
+        while (*a != 0 && *a == *b)
+            ++a, ++b;
+        return *a == *b;
+    }
+    consteval const char *text(const char *usa)
+    {
+        for (const TextPair &p : kTexts)
+            if (same(p.usa, usa))
+                return p.jp;
+        throw "USA text without a JP entry in region_jp.h";
+    }
+    consteval const wchar_t *textw(const wchar_t *usa)
+    {
+        for (const WideTextPair &p : kWideTexts)
+            if (same(p.usa, usa))
+                return p.jp;
+        throw "USA text without a JP entry in region_jp.h";
+    }
+}
+
+// The recompiled functions the host code names, by their USA names.
+#define sub_00117AB0_0x117ab0 sub_00125E90_0x125e90
+#define sub_00118530_0x118530 sub_00126870_0x126870
+#define sub_0018F930_0x18f930 sub_0019DC50_0x19dc50
+#define sub_0018FD90_0x18fd90 sub_0019E0B0_0x19e0b0
+#define sub_00193658_0x193658 sub_001A1978_0x1a1978
+#define sub_00193D70_0x193d70 sub_001A2090_0x1a2090
+#define sub_001941F8_0x1941f8 sub_001A2518_0x1a2518
+#define sub_00194218_0x194218 sub_001A2538_0x1a2538
+#define sub_00194270_0x194270 sub_001A2590_0x1a2590
+#define sub_00194358_0x194358 sub_001A2678_0x1a2678
+#define sub_001B1E28_0x1b1e28 sub_001C0148_0x1c0148
+#define sub_001BACF0_0x1bacf0 sub_001C9010_0x1c9010
+#define sub_001BAE58_0x1bae58 sub_001C9178_0x1c9178
+#define sub_001BB008_0x1bb008 sub_001C9328_0x1c9328
+#define sub_001BB398_0x1bb398 sub_001C96B8_0x1c96b8
+#define sub_001BB730_0x1bb730 sub_001C9A50_0x1c9a50
+#define sub_001BB9B8_0x1bb9b8 sub_001C9CD8_0x1c9cd8
+#define sub_001BBC68_0x1bbc68 sub_001C9F88_0x1c9f88
+#define sub_001BBEF0_0x1bbef0 sub_001CA210_0x1ca210
+#define sub_001BC2A0_0x1bc2a0 sub_001CA5C0_0x1ca5c0
+#define sub_001BC650_0x1bc650 sub_001CA970_0x1ca970
+#define sub_001BC910_0x1bc910 sub_001CAC30_0x1cac30
+#define sub_001BCBE0_0x1bcbe0 sub_001CAF00_0x1caf00
+#define sub_001E0958_0x1e0958 sub_001EEC78_0x1eec78
+#define sub_00217380_0x217380 sub_002256D0_0x2256d0
+#define sub_0021C320_0x21c320 sub_0022A670_0x22a670
+// no JP function for sub_00244550: left out (region_lint stops the build if code uses it)
+#define sub_00281D28 sub_0028FF18
+#define sub_00281D28_0x281d28 sub_0028FF18_0x28ff18
+#define sub_00281EE0_0x281ee0 sub_002900D0_0x2900d0
+#define sub_00281EE0 sub_002900D0
+#define sub_0028DDB0_0x28ddb0 sub_0029BFA0_0x29bfa0
+#define sub_0028EC00_0x28ec00 sub_0029CDF0_0x29cdf0
+#define sub_0028FED0_0x28fed0 sub_0029E0C0_0x29e0c0
+#define sub_00291F80 sub_002A0170
+#define sub_00291F80_0x291f80 sub_002A0170_0x2a0170
+#define sub_00292150 sub_002A0340
+#define sub_00292150_0x292150 sub_002A0340_0x2a0340
+#define sub_002C8240_0x2c8240 sub_00363000_0x363000
+#define sub_002D07A0_0x2d07a0 sub_0036B560_0x36b560
+#define sub_002E0860_0x2e0860 sub_0037B610_0x37b610
+#define sub_0032AFE0_0x32afe0 sub_00117F90_0x117f90
+#define sub_0032AFE0 sub_00117F90
+#define sub_0032BBF0_0x32bbf0 sub_00118BA0_0x118ba0
+#define sub_0032DEF0_0x32def0 sub_0011AEA0_0x11aea0
+#define sub_0032E140_0x32e140 sub_0011B0F0_0x11b0f0
+#define sub_00335100_0x335100 sub_00122150_0x122150
+#define sub_00335560_0x335560 sub_001225B0_0x1225b0
+#define sub_00335560 sub_001225B0
+#define sub_00337940_0x337940 sub_00124990_0x124990
+#define sub_0033F630_0x33f630 sub_002C17A0_0x2c17a0
+#define sub_00341180_0x341180 sub_002C3580_0x2c3580
+#define sub_00341180 sub_002C3580
+#define sub_00352790_0x352790 sub_002D4D10_0x2d4d10
+#define sub_003884A0_0x3884a0 sub_0030A390_0x30a390
+#define sub_003B0DF0_0x3b0df0 sub_00332380_0x332380

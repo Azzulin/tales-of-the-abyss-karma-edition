@@ -49,7 +49,7 @@ std::vector<std::string> environmentFiles(const char *value)
         if (path.size() >= 2u && path.front() == '"' && path.back() == '"')
             path = path.substr(1u, path.size() - 2u);
         if (!path.empty())
-            files.push_back(path);
+            { TOA_CHEATS_ENV_GUARD(path) files.push_back(path); }
     }
     return files;
 }
@@ -67,8 +67,8 @@ void install(PS2Runtime &runtime, const Section *section, const fs::path &dataDi
             return;
         }
         const std::vector<std::string> files = environmentFiles(env);
-        const size_t count = pnach::loadFromEnvironment();
-        pnach::watch([files] { return files; });
+        TOA_CHEATS_ENV_SET(files) const size_t count = pnach::loadFromEnvironment();
+        pnach::watch([files] { return TOA_CHEATS_ENV_RELOAD(files); });
         pnach::applyOnce(runtime.memory().getRDRAM());
         std::fprintf(stderr, "[cheats] PS2X_PNACH: %zu file(s), %zu patch lines (toa.ini [Cheats] not used)\n", files.size(), count);
         return;
@@ -82,8 +82,8 @@ void install(PS2Runtime &runtime, const Section *section, const fs::path &dataDi
     };
     // Each entry on its own: a bad one is dropped (and named in the log), the rest of the list still counts. A value
     // the launcher would not keep at all (over 8 KB, control characters; config.cpp) is not used either.
-    const std::string builtinValue = value("Builtin");
-    const std::string filesValue = value("Files");
+    const std::string builtinValue = value(TOA_S("Builtin"));
+    const std::string filesValue = value(TOA_S("Files"));
     const bool builtinOk = validCheatsValue(builtinValue);
     const bool filesOk = validCheatsValue(filesValue);
     if (!builtinOk)

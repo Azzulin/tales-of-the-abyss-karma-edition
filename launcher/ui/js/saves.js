@@ -1,7 +1,7 @@
 // The Saves page. One file per save (the default): a card for each save with its picture, place, party, play time and gald, and
 // the backup sets with SHA-256 manifests (saves.cpp). The memory-card layout (cards, slots, save states) is only drawn for the
 // hidden [Game] SaveFormat = card. Nothing here runs while the game may be writing the card.
-import { state } from './app.js';
+import { cardFolder, gameName, state } from './app.js';
 import { call } from './bridge.js';
 import { h, icon, clear, snackbar, dialog, paragraphs, bytes, when, plural, host } from './ui.js';
 
@@ -20,7 +20,7 @@ export function backupText(format, saves = null) {
   const card = format === 'card';
   const parts = [];
   const savedata = `savedata${host.sep} (your saves)`;
-  const cards = `memcards${host.sep} (${card ? 'your memory cards' : 'the memory card files'})`;
+  const cards = `${cardFolder()}${host.sep} (${card ? 'your memory cards' : 'the memory card files'})`;
   if (!saves) parts.push(card ? cards : savedata);
   else {
     if (saves.savedata?.exists || !card) parts.push(savedata);
@@ -225,7 +225,7 @@ function saveDataCard() {
       icon('folder'),
       h('div', {},
         h('div', { class: 'slot__title' }, 'Saves, one file per save'),
-        h('div', { class: 'slot__meta' }, `${folder.folder ?? `savedata${host.sep}SLUS-21386`} · ${plural(folder.files ?? 0, 'file')} · ${bytes(folder.bytes ?? 0)}`)),
+        h('div', { class: 'slot__meta' }, `${folder.folder ?? `savedata${host.sep}${state.disc?.release?.serial ?? 'SLUS-21386'}`} · ${plural(folder.files ?? 0, 'file')} · ${bytes(folder.bytes ?? 0)}`)),
       h('button', { class: 'icon-button', type: 'button', 'aria-label': 'Open the savedata folder', title: 'Open savedata folder', onclick: () => open('savedata') }, icon('folder'))),
     content,
     h('p', { class: 'muted small saves-note' }, 'Memory card 1 below is not written in this format: it was read once, when the game first started this way. The card file is left as it is; saves made here are not on it. Back up now copies them.'));
@@ -389,7 +389,7 @@ function renderSavedata(disabled, locked) {
   return [
     h('header', { class: 'banner banner--saves' },
       h('div', { class: 'banner__text' },
-        h('div', { class: 'banner__overline' }, h('span', { class: 'serial' }, `savedata${host.sep}`), `One file per save, next to ${host.game}`),
+        h('div', { class: 'banner__overline' }, h('span', { class: 'serial' }, `savedata${host.sep}`), `One file per save, next to ${gameName()}`),
         h('h1', { id: 'saves-title' }, 'Saves'),
         data ? savedataLedger() : null,
         h('div', { class: 'banner__actions' },
@@ -425,12 +425,12 @@ function render() {
   clear(section).append(...[
     h('header', { class: 'banner banner--saves' },
       h('div', { class: 'banner__text' },
-        h('div', { class: 'banner__overline' }, h('span', { class: 'serial' }, oneFile() ? `savedata${host.sep}` : `memcards${host.sep}`), oneFile() ? `Saves and save states, next to ${host.game}` : `Memory cards and save states, next to ${host.game}`),
+        h('div', { class: 'banner__overline' }, h('span', { class: 'serial' }, oneFile() ? `savedata${host.sep}` : `${cardFolder()}${host.sep}`), oneFile() ? `Saves and save states, next to ${gameName()}` : `Memory cards and save states, next to ${gameName()}`),
         h('h1', { id: 'saves-title' }, 'Saves'),
         data ? ledger() : null,
         h('div', { class: 'banner__actions' },
           h('button', { class: 'button button--filled', type: 'button', disabled, onclick: backupNow }, icon('backup'), 'Back up now'),
-          h('button', { class: 'icon-button', type: 'button', 'aria-label': 'Open the memory card folder', title: 'Open memcards folder', onclick: () => open('memcards') }, icon('folder')))),
+          h('button', { class: 'icon-button', type: 'button', 'aria-label': 'Open the memory card folder', title: `Open ${cardFolder()} folder`, onclick: () => open('memcards') }, icon('folder')))),
       data ? h('div', { class: 'meters' }, data.cards.map(cardMeter)) : null),
     locked ? h('div', { class: 'notice notice--warning' }, icon('warning'), h('div', {}, locked), null) : null,
     job ? h('div', { class: 'card job' }, h('span', {}, job), h('div', { class: 'progress', role: 'progressbar', 'aria-label': job })) : null,

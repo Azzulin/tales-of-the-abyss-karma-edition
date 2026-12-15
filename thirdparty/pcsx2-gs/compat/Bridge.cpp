@@ -34,6 +34,7 @@ namespace
     // The GS reads its privileged registers (PMODE, DISPFBn, CSR...) from this block, in the PS2 layout.
     alignas(16) u8 g_regs[0x2000] = {};
     bool g_open = false;
+    bool g_presentedOnce = false; // a vsync presented since open (pcsx2gs_present_again needs a frame)
     WindowInfo g_window;
 
 #if defined(_WIN32)
@@ -175,6 +176,7 @@ namespace
             return 0;
         }
         g_open = true;
+        g_presentedOnce = false;
         int w = 0, h = 0;
         GSgetInternalResolution(&w, &h);
         std::fprintf(stderr, "[pcsx2-gs] %s, scale %.0f (%dx%d), window %ux%u, options: %s\n", kRendererName, options.UpscaleMultiplier, w, h,
@@ -196,6 +198,7 @@ namespace
             return;
         GSclose();
         g_open = false;
+        g_presentedOnce = false;
 #if !defined(_WIN32)
         if (g_display)
         {
@@ -309,6 +312,7 @@ namespace
         std::memcpy(g_regs + 0x1080, &regs->siglblid, 8);
         // As PCSX2's MTGS: CSR.FIELD (bit 13) picks the field.
         GSvsync((regs->csr & 0x2000u) ? 0u : 1u, true);
+        g_presentedOnce = true;
         WritePresentStats();
         UpdateVram();
     }
@@ -454,4 +458,34 @@ PCSX2GS_EXPORT uint64_t pcsx2gs_vram_mb()
 PCSX2GS_EXPORT void pcsx2gs_set_aspect(uint32_t mode)
 {
     EmuConfig.CurrentAspectRatio = mode == 2u ? AspectRatioType::Stretch : mode == 1u ? AspectRatioType::R16_9 : AspectRatioType::R4_3;
+}
+
+// The port's in-game settings panel (overlay-1212): an RGBA image (straight alpha) with its top left at x/y in client
+// pixels, over the screen dimmed with dim_rgba (R in the low byte, alpha in the top one); rgba = NULL hides it. Drawn at
+// every present from then on; any thread (the data is copied). Exported on its own so that the API table stays the same.
+PCSX2GS_EXPORT void pcsx2gs_set_panel(const uint8_t *rgba, uint32_t width, uint32_t height, int32_t x, int32_t y, uint32_t dim_rgba)
+{
+    pcsx2gs::SetPanel(rgba, width, height, x, y, dim_rgba);
+}
+
+// The image shown last presented again, with the current panel and OSD (PCSX2's PresentCurrentFrame): the port's
+// settings panel while the game is held makes no vsync. GS thread only, like the table's calls. 1 = presented.
+PCSX2GS_EXPORT int pcsx2gs_present_again()
+{
+    // Nothing yet, no device (lost / being recreated) or a window size the device has not taken yet: no present.
+    if (!g_open || !g_presentedOnce || !g_gs_renderer || !g_gs_device || !g_gs_device->GetCurrent() ||
+        g_gs_device->GetWindowWidth() != static_cast<int>(g_window.surface_width) ||
+        g_gs_device->GetWindowHeight() != static_cast<int>(g_window.surface_height))
+        return 0;
+    GSPresentCurrentFrame();
+    return 1;
+}
+
+// A free aspect ratio (width / height, e.g. 64/27 for 21:9 or 32/9) while the game runs, letterboxed or pillarboxed in
+// the window; ratio <= 0 goes back to 4:3. The wide view modes (PS2X_WIDESCREEN) use it. Exported on its own, as above.
+PCSX2GS_EXPORT void pcsx2gs_set_custom_aspect(float ratio)
+{
+    const bool on = ratio > 0.f;
+    EmuConfig.CurrentCustomAspectRatio = on ? ratio : 0.f;
+    EmuConfig.CurrentAspectRatio = on ? AspectRatioType::RAuto4_3_3_2 : AspectRatioType::R4_3;
 }

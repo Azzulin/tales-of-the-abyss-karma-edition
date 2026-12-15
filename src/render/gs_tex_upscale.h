@@ -74,6 +74,9 @@ namespace toa::render
     // last 32 plus 1 ms) empties the bank and holds the network for 8 presents. With no present for 0.5 s (no game
     // window: the pre-bake, a pause without presents) slices run free. Called by the present thread after each present.
     void texUpscalePresented(double intervalMs);
+    // The same from the Vulkan device's show thread (PS2X_FRAME_RATE_WARP_SHOWTHREAD): the interval between two of its real
+    // vkQueuePresentKHR calls. While that thread runs, the presenter's own calls are hand-offs and do not feed the budget.
+    void texUpscalePresentedShow(double intervalMs);
     // Budget in ms per presented frame (0: the paced runner is off).
     double texUpscalePaceMs();
 

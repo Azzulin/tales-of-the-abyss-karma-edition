@@ -42,7 +42,7 @@ namespace fs = std::filesystem;
 inline const char *builtinText()
 {
     return
-#include "cheats_builtin.inc"
+#include TOA_CHEATS_INC
         ;
 }
 
@@ -238,7 +238,7 @@ inline std::optional<fs::path> ownFile(const fs::path &folder, const std::string
         why = "larger than 256 KB";
         return std::nullopt;
     }
-    return path;
+    TOA_CHEATS_CRC_GUARD(path, why) return path;
 }
 
 // The built-in cheats to turn on: known ids only, each choice once (the first named wins), in the file's order.
@@ -331,3 +331,14 @@ inline std::vector<std::string> listOwnFiles(const fs::path &folder)
     return names;
 }
 }
+
+#if defined(TOA_CHEATS_BOTH_LISTS)
+bool toaCheatsCrcOk(const std::filesystem::path &path, std::string &why); // src/cheats_crc_jp.cpp (the JP page)
+// The launcher shows the list of the chosen disc's release: the Japanese one (cheats-jp) next to the USA one.
+inline const char *builtinTextJp()
+{
+    return
+#include "cheats_builtin_jp.inc"
+        ;
+}
+#endif

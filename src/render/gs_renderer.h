@@ -357,6 +357,10 @@ namespace toa::render
         // drawn through the scaled sampler (texScale 2) once there; `sync` (PS2X_NATIVE_TEX_UPSCALE_SYNC, tests): each one
         // waited for, so a run's pictures do not depend on the worker's timing.
         void setTexUpscale(TexUpscaleMode mode, bool sync);
+        // overlay-1212 (the settings panel, the EE held): another mode while the game runs. The texture cache, its upscaled
+        // copies and the jobs on the way go (they are made again on use); targets and GS memory stay, so the picture does.
+        void switchTexUpscale(TexUpscaleMode mode);
+        TexUpscaleMode texUpscaleMode() const { return m_upscaler ? m_upscaler->mode() : TexUpscaleMode::Off; }
         bool exact() const { return m_exact; }
 
         // A target made again starts as tall as it has been (m_heights); on by default.

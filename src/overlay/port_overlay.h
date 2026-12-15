@@ -1,0 +1,25 @@
+#pragma once
+// The in-game "Port settings" panel (overlay-1212): F1, or SELECT + START held for a second, over the paused game on the
+// native renderer. The game is held while it is up (runtime/ps2_hold.h); toa.ini is written with the launcher's
+// allowlist (launcher/config.cpp) when it closes. Main thread only.
+#include <cstdint>
+#include <filesystem>
+#include <string>
+
+namespace toa::overlay
+{
+    struct Start
+    {
+        std::filesystem::path ini;  // the toa.ini toa reads
+        std::string renderer;       // PS2X_GS_RENDERER as resolved at start (native-vk, native-dx12, pcsx2, nativo, ...)
+        uint32_t frameRate = 60;    // the resolved in-between rate (60 = the game's own, no wrapper)
+        uint32_t autoFrameRate = 0; // what FrameRate=auto gives on this monitor (0: no monitor information)
+        bool sharp = true;          // PS2X_NATIVE_PRESENT_SHARP as resolved
+        std::string texUpscale;     // PS2X_NATIVE_TEX_UPSCALE as resolved (off, xbrz2, hybrid2, esrgan)
+        // Settings the environment gave before toa.ini (they win at every start; the panel still writes toa.ini).
+        bool envFrameRate = false, envScale = false, envTexUpscale = false, envSharp = false, envFps = false, envRenderer = false,
+             envWidescreen = false;
+    };
+    // Registers the panel with the runtime; nothing else happens until it is opened. PS2X_PORT_PANEL=0 leaves it out.
+    void install(const Start &start);
+}

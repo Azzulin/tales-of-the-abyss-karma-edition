@@ -10,11 +10,13 @@
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <WebKit/WebKit.h>
 
+#include "../cheats_json.h"
 #include "../config.h"
 #include "../disc.h"
 #include "../json.h"
 #include "../memcard.h"
 #include "../quiver.h"
+#include "../release.h"
 #include "../saves.h"
 #include "../util.h"
 #include "display_auto.h"
@@ -66,7 +68,7 @@ namespace
                                           "PS2X_SHOW_FPS",    "PS2X_GS_RENDERER", "PS2X_AUDIO_MUTE",
                                           "PS2X_FAST_LOAD", "PS2X_SKIP_INTRO", "PS2X_SPU2_INTERP",
                                           "PS2X_ADX_RESAMPLE", "PS2X_PAD1", "PS2X_FRAME_RATE",
-                                          "PS2X_NATIVE_FXAA", "PS2X_NATIVE_ANISOTROPY"};
+                                          "PS2X_NATIVE_FXAA", "PS2X_NATIVE_ANISOTROPY", "PS2X_WIDESCREEN"};
 
     // What toa needs on the Mac when the environment does not say otherwise (the play copy's launch script).
     constexpr std::pair<const char *, const char *> kMacDefaults[] = {{"PS2X_HOST_WINDOW", "sdl3"},
@@ -123,7 +125,12 @@ namespace
     // ---- Paths and facts ------------------------------------------------------------------------------------------
 
     fs::path iniPath() { return g.exeDir / "toa.ini"; }
-    fs::path gameExe() { return g.exeDir / "toa"; }
+    // The release of the chosen disc image (release.h): set by discStatus, read by the paths below. USA until a
+    // Japanese image is chosen.
+    std::atomic<const Release *> g_release{&usaRelease()};
+    const Release &release() { return *g_release.load(); }
+    fs::path gameExe() { return g.exeDir / release().game; }
+    fs::path cardsDir() { return g.exeDir / fs::path(release().cardFolder); } // memcards | memcards-jp
     fs::path logsDir() { return g.exeDir / "logs"; }
     fs::path artDir() { return g.exeDir / "launcher-art"; }
 
@@ -147,6 +154,13 @@ namespace
                 return old;
         }
         return cache;
+    }
+
+    // The player's own .pnach files (src/cheats.cpp): toa reads them from here.
+    fs::path cheatsDir()
+    {
+        const std::string dataDir = environmentValue("PS2X_DATA_DIR");
+        return (dataDir.empty() ? g.exeDir : pathFromUtf8(dataDir)) / "cheats";
     }
 
     std::string lowerPath(const fs::path &path)
@@ -320,13 +334,24 @@ namespace
     {
         if (const std::string env = environmentValue("TOA_DISC"); !env.empty())
             return pathFromUtf8(env);
-        return findDiscFolder(g.exeDir);
+        return findReleaseDiscFolder(release(), g.exeDir);
     }
 
     Value discStatus(const config::Loaded &ini)
     {
         const IsoChoice iso = effectiveIso(ini);
+        // The image decides the release first: the program, the game files folder and the data folders follow it.
+        const DiscInfo disc = iso.path.empty() ? DiscInfo{} : inspectDisc(iso.path);
+        const Release *chosen = releaseForSerial(disc.serial);
+        if (chosen)
+            g_release.store(chosen);
         Value status = Value::object();
+        status.set("release", Value::object()
+                                  .set("id", release().id)
+                                  .set("label", release().label)
+                                  .set("serial", release().serial)
+                                  .set("game", release().game)
+                                  .set("cardFolder", release().cardFolder));
         status.set("iso", utf8(iso.path)).set("source", iso.source);
         status.set("gameExe", fileInfo(gameExe()).exists);
         status.set("discFolder", utf8(discFolder()));
@@ -345,12 +370,23 @@ namespace
             status.set("exists", false).set("ok", false).set("error", "No disc image chosen.");
             return status;
         }
-        const DiscInfo disc = inspectDisc(iso.path);
         status.set("exists", disc.exists).set("size", disc.size).set("serial", disc.serial).set("volume", disc.volume);
         std::string error = disc.error;
-        if (error.empty() && disc.serial != kSerial)
-            error = "This is " + disc.serial + ". The port runs the USA release, SLUS-21386.";
+        if (error.empty() && !chosen)
+            error = "This is " + disc.serial + ". The port runs " + supportedReleases() + ".";
         status.set("ok", error.empty()).set("error", error);
+        // A disc folder taken from another image (the player picked another one since): extracted again from this one
+        // (startExtraction with replace; Play waits as for a first extraction). Never a TOA_DISC folder or one found
+        // outside the launcher's own folder.
+        if (error.empty() && environmentValue("TOA_DISC").empty())
+        {
+            const fs::path found = pathFromUtf8(status["discFolder"].string());
+            std::error_code same;
+            // USA only: discFolderState knows the USA files (the launcher builds with the USA table).
+            if (&release() == &usaRelease() && !found.empty() && fs::equivalent(found, g.exeDir / "disc", same) &&
+                discFolderState(iso.path, found) == DiscFolderState::Stale)
+                status.set("discFolder", std::string()).set("stale", true);
+        }
         return status;
     }
 
@@ -382,6 +418,7 @@ namespace
         if (!status["ok"].boolean() || !status["discFolder"].string().empty())
             return false;
         const fs::path iso = pathFromUtf8(status["iso"].string());
+        const bool replace = status["stale"].boolean();
         {
             std::lock_guard<std::mutex> lock(g.extractMutex);
             App::Extraction &run = g.extraction;
@@ -389,16 +426,17 @@ namespace
                 return false;
             run = {};
             run.running = true;
-            run.total = static_cast<int>(std::size(kRetailFiles));
+            run.total = static_cast<int>(release().fileCount);
             run.iso = iso;
         }
-        const fs::path out = g.exeDir / "disc";
-        std::thread([iso, out]
+        const Release &r = release();
+        const fs::path out = g.exeDir / r.discFolder;
+        std::thread([iso, out, replace, &r]
         {
             ExtractResult result;
             try
             {
-                result = extractDiscFiles(iso, out, kRetailFiles, std::size(kRetailFiles), extractProgress);
+                result = extractDiscFiles(iso, out, r.files, r.fileCount, extractProgress, nullptr, replace);
             }
             catch (const std::exception &e)
             {
@@ -556,8 +594,8 @@ namespace
         Value result = Value::object();
         const DiscInfo disc = inspectDisc(path);
         std::string error = disc.error;
-        if (error.empty() && disc.serial != kSerial)
-            error = "This is " + disc.serial + ", not the USA release (SLUS-21386) the port runs.";
+        if (error.empty() && !releaseForSerial(disc.serial))
+            error = "This is " + disc.serial + ". The port runs " + supportedReleases() + ".";
         if (error.empty() && !config::validSetting("Game", "Iso", utf8(path)))
             error = "The path cannot be stored in toa.ini (it must be absolute, at most 1024 bytes, without \").";
         if (error.empty() && !config::save(iniPath(), {{"Game", "Iso", utf8(path)}}, error))
@@ -694,6 +732,14 @@ namespace
         {
             error = "Wait until the file operation has finished.";
             return false;
+        }
+        {
+            std::lock_guard<std::mutex> lock(g.extractMutex); // the game's files are being copied (or swapped)
+            if (g.extraction.running)
+            {
+                error = "Wait until the game's files are copied from the disc image.";
+                return false;
+            }
         }
         if (::access(gameExe().c_str(), X_OK) != 0)
         {
@@ -1048,7 +1094,7 @@ namespace
     void cmdChooseIso(double id, const Value &)
     {
         const IsoChoice current = effectiveIso(config::load(iniPath()));
-        const auto path = pickPath(false, @"Choose your Tales of the Abyss (USA) disc image", @[@"iso"], current.path.parent_path());
+        const auto path = pickPath(false, @"Choose your Tales of the Abyss disc image (USA or Japan)", @[@"iso"], current.path.parent_path());
         if (!path)
         {
             reply(id, Value::object().set("cancelled", true));
@@ -1103,10 +1149,12 @@ namespace
             return;
         }
         const pid_t pid = g.game.pid;
+        const bool firstStop = !g.game.stoppedByUser; // "Stop again" (offered when the end takes long) keeps the mark
         g.game.stoppedByUser = true;
         if (::kill(pid, SIGTERM) != 0)
         {
-            g.game.stoppedByUser = false;
+            if (firstStop)
+                g.game.stoppedByUser = false;
             fail(id, "toa could not be stopped: " + systemMessage(errno));
             return;
         }
@@ -1153,8 +1201,8 @@ namespace
     Value saveDataJson()
     {
         Value result = Value::object();
-        const fs::path folder = g.exeDir / "savedata" / "SLUS-21386";
-        result.set("exists", fileInfo(folder).directory).set("folder", std::string("savedata/SLUS-21386"));
+        const fs::path folder = g.exeDir / "savedata" / release().serial;
+        result.set("exists", fileInfo(folder).directory).set("folder", std::string("savedata/") + release().serial);
         Value saves = Value::array();
         uint64_t files = 0;
         uint64_t bytes = 0;
@@ -1237,12 +1285,12 @@ namespace
         {
             Value result = Value::object();
             Value cards = Value::array();
-            cards.push(cardJson(g.exeDir / "memcards" / "Mcd001.ps2", 1));
-            cards.push(cardJson(g.exeDir / "memcards" / "Mcd002.ps2", 2));
+            cards.push(cardJson(cardsDir() / "Mcd001.ps2", 1));
+            cards.push(cardJson(cardsDir() / "Mcd002.ps2", 2));
             Value folders = Value::array();
             for (const char *name : {"mc0", "mc1"})
             {
-                const fs::path folder = g.exeDir / "memcards" / name;
+                const fs::path folder = cardsDir() / name;
                 if (!fileInfo(folder).directory)
                     continue;
                 uint64_t files = 0;
@@ -1290,7 +1338,7 @@ namespace
         const int slot = args["slot"].number(1) == 2 ? 2 : 1;
         runJob(id, [slot](std::string &error) -> Value
         {
-            if (!formatBlankCard(g.exeDir / "memcards" / (slot == 2 ? "Mcd002.ps2" : "Mcd001.ps2"), error))
+            if (!formatBlankCard(cardsDir() / (slot == 2 ? "Mcd002.ps2" : "Mcd001.ps2"), error))
                 return Value();
             return Value::object().set("slot", slot);
         });
@@ -1338,7 +1386,7 @@ namespace
         runJob(id, [file](std::string &error) -> Value
         {
             std::string kept;
-            if (!saves::swapSystem(g.exeDir, file, kept, error))
+            if (!saves::swapSystem(g.exeDir, release().serial, file, kept, error))
                 return Value();
             return Value::object().set("used", file).set("kept", kept);
         });
@@ -1355,7 +1403,7 @@ namespace
         char name[32];
         std::snprintf(name, sizeof(name), "save-%03d.png", static_cast<int>(slot));
         std::string error;
-        const auto bytes = readFile(g.exeDir / "savedata" / "SLUS-21386" / name, 512u * 1024u, error);
+        const auto bytes = readFile(g.exeDir / "savedata" / release().serial / name, 512u * 1024u, error);
         static const unsigned char kSignature[8] = {0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A};
         if (!bytes || bytes->size() < 64u || std::memcmp(bytes->data(), kSignature, sizeof(kSignature)) != 0)
         {
@@ -1364,6 +1412,13 @@ namespace
         }
         NSData *data = [NSData dataWithBytes:bytes->data() length:bytes->size()];
         reply(id, Value::object().set("png", std::string([data base64EncodedStringWithOptions:0].UTF8String)));
+    }
+
+    // The Cheats page's list: the built-in cheats and the player's .pnach files (cheats_json.h, the same reply as the
+    // Windows and Linux launchers). The choice itself goes through saveSettings to toa.ini [Cheats] (config.cpp).
+    void cmdCheats(double id, const Value &)
+    {
+        reply(id, cheats::pageJson(cheatsDir(), &release() == &jpRelease()));
     }
 
     void cmdOpen(double id, const Value &args)
@@ -1375,10 +1430,14 @@ namespace
             path = g.exeDir;
         else if (what == "logs")
             path = logsDir();
-        else if (what == "memcards" || what == "savedata" || what == "states" || what == "backups")
+        else if (what == "memcards")
+            path = cardsDir();
+        else if (what == "savedata" || what == "states" || what == "backups")
             path = g.exeDir / what;
         else if (what == "shaders")
             path = shaderCache();
+        else if (what == "cheats") // made when missing (below), so a player has the folder to put .pnach files in
+            path = cheatsDir();
         else if (what == "licenses")
         {
             const fs::path disc = discFolder();
@@ -1533,12 +1592,19 @@ namespace
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 700 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ capturePage(); });
     }
 
+    // The game's state, cheap (no disc check): the page asks after Stop and when it comes back into view, so a lost
+    // gameExited event (a page reload, a hidden page) can never leave it on "In game".
+    void cmdGame(double id, const Value &)
+    {
+        reply(id, Value::object().set("running", gameRunning()).set("lastRun", g.lastRun));
+    }
+
     const std::pair<const char *, Command> kCommands[] = {
         {"init", cmdInit},         {"saveSettings", cmdSaveSettings}, {"savePad", cmdSavePad},       {"chooseIso", cmdChooseIso},
-        {"disc", cmdDisc},         {"play", cmdPlay},                 {"stop", cmdStop},             {"saves", cmdSaves},
+        {"disc", cmdDisc},         {"play", cmdPlay},                 {"stop", cmdStop}, {"game", cmdGame},             {"saves", cmdSaves},
         {"backup", cmdBackup},     {"formatCard", cmdFormatCard}, {"restore", cmdRestore},
         {"open", cmdOpen},         {"thumb", cmdThumb},               {"swapSystem", cmdSwapSystem}, {"shortcut", cmdShortcut},
-        {"cacheInfo", cmdCacheInfo}, {"clearCache", cmdClearCache},   {"keepOpen", cmdKeepOpen},     {"quit", cmdQuit},
+        {"cacheInfo", cmdCacheInfo}, {"cheats", cmdCheats},           {"clearCache", cmdClearCache},   {"keepOpen", cmdKeepOpen},     {"quit", cmdQuit},
         {"ready", cmdReady},
     };
 

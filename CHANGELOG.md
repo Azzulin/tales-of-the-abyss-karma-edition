@@ -1,5 +1,40 @@
 # Changelog
 
+## 0.5.0 - 2026-12-15
+
+### Added
+- Japanese disc (experimental, Windows and Linux): choose a disc image of the Japanese release (SLPS-25586) in the
+  launcher and play it with its own saves. 11 of the built-in cheats work on it; your own .pnach files must be made
+  for the Japanese disc (AA5EC3A3).
+- Widescreen (experimental): see more of the world on 16:9, 21:9 and 32:9 screens, with menus at their normal size.
+  Turn it on in Settings > Screen. The Japanese disc has 16:9 only for now.
+- In-game settings: press F1, or hold SELECT + START for a second, to change settings without leaving the game.
+- Mac: the launcher now has the Cheats page too.
+
+### Changed
+- Updating from 0.4.0 on Windows: the launcher's "Update now" button won't work this one time. Download 0.5.0 from
+  the release page and unzip it over your game folder. Your saves, settings and texture packs will stay, and the
+  button will work again for the next update.
+- Smoother above 60 fps on Windows and Linux (Native renderer): the frame rate stays at the rate you chose, with
+  evenly spaced frames, and the FPS counter shows the frames you really see. In exchange, the picture can reach the
+  screen a few milliseconds later.
+- Busy towns are smoother above 60 fps: frames that used to be dropped now reach the screen.
+- At 60 fps, AI texture upscaling finishes about four times as many textures per minute.
+- The "No limit" frame rate now gets the same smoothness settings as 120 and 144.
+- Sound mixing needs less CPU time.
+
+### Fixed
+- On Windows, the game now runs on processors without AVX2 (Intel and AMD from 2011 on). A processor without AVX gets
+  a clear message instead of a crash.
+- Undubbed images: skits now play their Japanese voices, and switching between the USA disc and an undubbed image in
+  the launcher now updates the game files.
+- Between the Katsbert ferry and the fall of Akzeriuth, the world map plays its own music again instead of the music
+  of the last town.
+- AI texture upscaling now also works above 60 fps.
+- A save state made with a different disc image (for example USA and undub) is now refused with a message instead of
+  loading with broken sound. Save states from 0.4.0 and older still load, with a warning.
+- After Stop game, the launcher's Play page no longer stays on "In game".
+
 ## 0.4.0 - 2026-12-12
 
 ### Added

@@ -13,6 +13,7 @@
 | [libmpeg2](https://libmpeg2.sourceforge.io/) 0.5.1 (Aaron Holtzman, Michel Lespinasse) | the native movie player's MPEG-1/2 video decoder, `src/fmv` (fetched by `cmake/deps.cmake`) | GPL-2.0-or-later |
 | [WebView2 SDK](https://www.nuget.org/packages/Microsoft.Web.WebView2) (Microsoft) | `toa_launcher.exe`: `WebView2.h` and the static loader (fetched by `cmake/deps.cmake`) | BSD-3-Clause, `licenses/WebView2-SDK-LICENSE.txt` |
 | [Material Icons](https://fonts.google.com/icons) (Google) | the launcher's icons, `launcher/ui/icons.svg` | Apache-2.0, `licenses/Material-Icons-APACHE-2.0.txt` |
+| [Roboto](https://github.com/googlefonts/roboto) (Google, Copyright 2015) | the in-game settings panel's text (a Latin subset built into toa, `src/overlay/roboto_ttf.h`) | Apache-2.0, `licenses/Roboto-APACHE-2.0.txt` |
 | [Redump](http://redump.org/disc/3798/) | the reference hashes of the USA disc in `tools/disc.py` | - |
 | [decomp.me compiler builds](https://github.com/decompme/compilers) and [wibo](https://github.com/decompals/wibo) | test compiles that identified the game's compiler ([finding 002](findings/002-compiler.md)); not part of the build | - |
 

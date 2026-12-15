@@ -3,6 +3,7 @@
 #pragma once
 #include <atomic>
 #include <filesystem>
+#include <cctype>
 #include <string>
 
 namespace update
@@ -38,8 +39,28 @@ namespace update
     bool latest(std::string &tag, std::string &notes, std::string &error);
     // Is version a newer than b? ("v0.12.3" vs "0.12.2"; numbers only, a suffix such as "-rc1" is ignored)
     bool newer(const std::string &a, const std::string &b);
-    // A tag the launcher accepts: v1.2.3 style, short, plain characters.
-    bool validTag(const std::string &tag);
+    // A tag the launcher accepts: v1.2.3 style, short, plain characters. Inline: the toa.ini allowlist (config.cpp) uses
+    // it in toa too, which has no updater.
+    inline bool validTag(const std::string &tag)
+    {
+        // v1.2.3: three numbers of at most four digits
+        size_t i = !tag.empty() && tag[0] == 'v' ? 1 : 0;
+        for (int part = 0; part < 3; part++)
+        {
+            const size_t start = i;
+            while (i < tag.size() && std::isdigit(static_cast<unsigned char>(tag[i])))
+                i++;
+            if (i == start || i - start > 4)
+                return false;
+            if (part < 2)
+            {
+                if (i >= tag.size() || tag[i] != '.')
+                    return false;
+                i++;
+            }
+        }
+        return i == tag.size();
+    }
 
     // Downloads, checks and installs release `tag` over the files in dir: true when the new files are in place
     // (start the new launcher); false with the reason in error, and every file as it was.

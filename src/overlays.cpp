@@ -21,11 +21,11 @@ namespace toa
 {
     namespace
     {
-        constexpr uint32_t kSlot = 0x0064B880u;
-        constexpr uint32_t kSlotEnd = 0x006D0580u;
+        constexpr uint32_t kSlot = TOA_A(0x0064B880u);
+        constexpr uint32_t kSlotEnd = TOA_A(0x006D0580u);
         constexpr uint32_t kMagic = 0x336F574Du; // "MWo3"
-        constexpr uint32_t kLoaderSlot = 0x005D54B4u; // the loader (0x2C7BE0) copies an overlay to *kLoaderSlot
-        constexpr uint32_t kLoaderLastId = 0x005D7D4Cu; // gp-0x57A4: file id of the last loaded overlay (0xF-0x12)
+        constexpr uint32_t kLoaderSlot = TOA_A(0x005D54B4u); // the loader (0x2C7BE0) copies an overlay to *kLoaderSlot
+        constexpr uint32_t kLoaderLastId = TOA_A(0x005D7D4Cu); // gp-0x57A4: file id of the last loaded overlay (0xF-0x12)
 
         uint32_t overlayInMemory(const uint8_t *rdram)
         {

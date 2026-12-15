@@ -37,8 +37,9 @@ namespace update
 
         // the files a release has by exact name (tools/package_release.ps1): the top of the game folder, and single files in
         // folders the release does not own (kFileDirs: anything else the player keeps there is never touched)
-        const char *const kTopFiles[] = {"toa.exe",      "toa_launcher.exe", "SDL3.dll",  "pcsx2gs.dll",
-                                         "CHANGELOG.md", "LICENSE",          "PLAYING.md", "README.txt",
+        const char *const kTopFiles[] = {"toa.exe",     "toa_jp.exe",   "toa_launcher.exe",
+                                         "SDL3.dll",    "pcsx2gs.dll",  "CHANGELOG.md",
+                                         "LICENSE",     "PLAYING.md",   "README.txt",
                                          "recomplauncher.json", "models/realesr-animevideov3.toaesr"};
         const char *const kFileDirs[] = {"models"}; // the folders of kTopFiles' deeper names: plain folders only
         // the folders a release owns: whatever is in them comes from the release
@@ -194,27 +195,6 @@ namespace update
                 break;
         }
         return parts;
-    }
-
-    bool validTag(const std::string &tag)
-    {
-        // v1.2.3: three numbers of at most four digits
-        size_t i = !tag.empty() && tag[0] == 'v' ? 1 : 0;
-        for (int part = 0; part < 3; part++)
-        {
-            const size_t start = i;
-            while (i < tag.size() && std::isdigit(static_cast<unsigned char>(tag[i])))
-                i++;
-            if (i == start || i - start > 4)
-                return false;
-            if (part < 2)
-            {
-                if (i >= tag.size() || tag[i] != '.')
-                    return false;
-                i++;
-            }
-        }
-        return i == tag.size();
     }
 
     std::string withoutV(const std::string &tag)

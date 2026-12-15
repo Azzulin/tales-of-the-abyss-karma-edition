@@ -33,7 +33,7 @@ namespace toa::skip_intro
 namespace
 {
     constexpr uint32_t kRamSize = 32u << 20;
-    constexpr uint32_t kSystemPtr = 0x5D7808u;  // the system object
+    constexpr uint32_t kSystemPtr = TOA_A(0x5D7808u);  // the system object
     constexpr uint32_t kModeOffset = 0x3ACu;    // its mode word
     constexpr uint16_t kModeLogos = 0x0000u;
     constexpr uint16_t kModeMovie = 0x8005u;
@@ -133,7 +133,7 @@ namespace
                 uint16_t mode = 0u;
                 std::memcpy(&mode, e, 2u);
                 const std::string_view name(reinterpret_cast<const char *>(e + 0x40), strnlen(reinterpret_cast<const char *>(e + 0x40), 32u));
-                static constexpr std::string_view kSave = "BASLUS-21386_TOA_";
+                static constexpr std::string_view kSave = TOA_S("BASLUS-21386_TOA_");
                 if ((mode & (kExists | kDirectory)) == (kExists | kDirectory) && name.size() > kSave.size() &&
                     name.substr(0, kSave.size()) == kSave && name[kSave.size()] >= '0' && name[kSave.size()] <= '9')
                     return Card::Save;
@@ -166,8 +166,8 @@ namespace
 
     // Logo callback: stage 0x5D7834, start field of the current step 0x5D7838, alpha float 0x5D783C; the field counter
     // is the word at *0x5D802C. A stage holds while alpha is 255 until field >= start + 0xB4.
-    constexpr uint32_t kLogos = 0x117AB0u;
-    constexpr uint32_t kLogoStage = 0x5D7834u, kLogoStart = 0x5D7838u, kLogoAlpha = 0x5D783Cu, kFieldPtr = 0x5D802Cu;
+    constexpr uint32_t kLogos = TOA_A(0x117AB0u);
+    constexpr uint32_t kLogoStage = TOA_A(0x5D7834u), kLogoStart = TOA_A(0x5D7838u), kLogoAlpha = TOA_A(0x5D783Cu), kFieldPtr = TOA_A(0x5D802Cu);
     constexpr uint32_t kLogoHold = 0xB4u;
 
     void logos(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)

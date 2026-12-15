@@ -39,7 +39,7 @@ void sub_00291F80_0x291f80(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtim
 void sub_00292150_0x292150(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
 void sub_0032AFE0_0x32afe0(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
 // Written by the build (tools/gen_local.py, right after the recompiler) from the player's own disc.
-#include "../generated/ee_native/ee_native_gen_decl.inc"
+#include TOA_EE_NATIVE_GEN_DECL
 
 // The deferred-checkpoint budget and the loop charge (Kernel/EeScheduler.cpp; PS2Runtime::eeCheckpointDue).
 extern uint64_t g_ps2xEeDeferred;
@@ -251,12 +251,12 @@ namespace
     // (b1 & 0xF) + 3. Saves s0-s3 with sq below sp. Charges: the generated code's (weighted path costs).
     struct Lzss
     {
-        static constexpr uint32_t kEntry = 0x335560u;
+        static constexpr uint32_t kEntry = TOA_A(0x335560u);
         static constexpr const char *kName = "lzss sub_00335560";
         static constexpr PS2Runtime::RecompiledFunction kRecompiled = &sub_00335560_0x335560;
         // The loop heads, where an unwound call resumes (the generated function's resume entries): bound too, so a
         // decode the scheduler interrupts goes on natively. Each is the label of the same name below.
-        static constexpr uint32_t kHeads[] = {0x335578u, 0x3355F4u, 0x335630u, 0x335788u, 0x3357D8u, 0x335810u};
+        static constexpr uint32_t kHeads[] = {TOA_A(0x335578u), TOA_A(0x3355F4u), TOA_A(0x335630u), TOA_A(0x335788u), TOA_A(0x3357D8u), TOA_A(0x335810u)};
         static bool resumes(uint32_t pc)
         {
             return std::find(std::begin(kHeads), std::end(kHeads), pc) != std::end(kHeads);
@@ -301,12 +301,12 @@ namespace
                            c25 = charge(25u);
             switch (ctx->pc) // a resume at a loop head: the registers are loaded, on from its label
             {
-            case 0x335578u: goto l578;
-            case 0x3355F4u: goto l5f4;
-            case 0x335630u: goto l630;
-            case 0x335788u: goto l788;
-            case 0x3357D8u: goto l7d8;
-            case 0x335810u: goto l810;
+            case TOA_A(0x335578u): goto l578;
+            case TOA_A(0x3355F4u): goto l5f4;
+            case TOA_A(0x335630u): goto l630;
+            case TOA_A(0x335788u): goto l788;
+            case TOA_A(0x3357D8u): goto l7d8;
+            case TOA_A(0x335810u): goto l810;
             default: break;
             }
 
@@ -324,11 +324,11 @@ namespace
             v1 = static_cast<int64_t>(t1) < 4070 ? 1u : 0u;
             for (uint32_t k = 2u; k <= 6u; ++k)
                 ram.st8(lo32(t0) + k, 0u);
-            bpc = 0x3355A0u; // bne v1, zero; delay: sb zero, 7(t0)
+            bpc = TOA_A(0x3355A0u); // bne v1, zero; delay: sb zero, 7(t0)
             ram.st8(lo32(t0) + 7u, 0u);
             if (v1 != 0u)
             {
-                EE_NATIVE_BRANCH(19u, c19, 0x335578u);
+                EE_NATIVE_BRANCH(19u, c19, TOA_A(0x335578u));
                 goto l578;
             }
             t0 = sx(a3w + lo32(t1));
@@ -361,11 +361,11 @@ namespace
             v1 = static_cast<int64_t>(t0) < 256 ? 1u : 0u;
             {
                 const bool taken = v1 != 0u; // bne v1, zero; delay: addiu t7, t7, 8
-                bpc = 0x335620u;
+                bpc = TOA_A(0x335620u);
                 t7 = sx(lo32(t7) + 8u);
                 if (taken)
                 {
-                    EE_NATIVE_BRANCH(20u, c20, 0x3355F4u);
+                    EE_NATIVE_BRANCH(20u, c20, TOA_A(0x3355F4u));
                     goto l5f4;
                 }
             }
@@ -433,11 +433,11 @@ namespace
                 ram.st8(lo32(t9) + k, uint8_t(k & 1u ? t5 : t8));
             {
                 const bool taken = t3 != 0u; // bne t3, zero; delay: sb t8, 6(t9)
-                bpc = 0x335770u;
+                bpc = TOA_A(0x335770u);
                 ram.st8(lo32(t9) + 6u, uint8_t(t8));
                 if (taken)
                 {
-                    EE_NATIVE_BRANCH(128u, c128, 0x335630u);
+                    EE_NATIVE_BRANCH(128u, c128, TOA_A(0x335630u));
                     goto l630;
                 }
             }
@@ -445,13 +445,13 @@ namespace
             v1 = 4078u;
             {
                 const bool taken = at == 0u; // beq at, zero; delay: daddu t0, zero, zero
-                bpc = 0x335780u;
+                bpc = TOA_A(0x335780u);
                 t0 = 0u;
                 if (taken)
                     goto l850;
             }
         l788: // next flag bit; a new flag byte every eighth
-            EE_NATIVE_STOP_UNLESS(plain(a1, 0u, 3u) && plain(a0, 0u, 1u), 0x335788u);
+            EE_NATIVE_STOP_UNLESS(plain(a1, 0u, 3u) && plain(a0, 0u, 1u), TOA_A(0x335788u));
             t0 = sx(lo32(t0) >> 1);
             t1 = t0 & 0x100u;
             if (t1 != 0u)
@@ -473,7 +473,7 @@ namespace
             t4 |= t2;
             t3 = sx(lo32(t1) + 2u);
         l7d8: // match: one byte from the window
-            EE_NATIVE_STOP_UNLESS(plain(a0, 0u, 1u), 0x3357D8u);
+            EE_NATIVE_STOP_UNLESS(plain(a0, 0u, 1u), TOA_A(0x3357D8u));
             t1 = sx(lo32(t5) + lo32(t4));
             t2 = t1 & 0xFFFu;
             t5 = sx(lo32(t5) + 1u);
@@ -487,11 +487,11 @@ namespace
             ram.st8(lo32(a0), uint8_t(t2));
             {
                 const bool taken = at == 0u; // beq at, zero; delay: addiu a0, a0, 1
-                bpc = 0x335804u;
+                bpc = TOA_A(0x335804u);
                 a0 = sx(lo32(a0) + 1u);
                 if (taken)
                 {
-                    EE_NATIVE_BRANCH(17u, c17, 0x3357D8u);
+                    EE_NATIVE_BRANCH(17u, c17, TOA_A(0x3357D8u));
                     goto l7d8;
                 }
             }
@@ -499,7 +499,7 @@ namespace
             t1 = a1 < a2 ? 1u : 0u;
             if (t1 != 0u)
             {
-                EE_NATIVE_BRANCH(25u, c25, 0x335788u);
+                EE_NATIVE_BRANCH(25u, c25, TOA_A(0x335788u));
                 goto l788;
             }
             goto l850;
@@ -511,16 +511,16 @@ namespace
             ram.st8(lo32(t1), uint8_t(t2));
             a1 = sx(lo32(a1) + 1u);
             ram.st8(lo32(a0), uint8_t(t2));
-            bpc = 0x335844u; // beq zero, zero; delay: addiu a0, a0, 1
+            bpc = TOA_A(0x335844u); // beq zero, zero; delay: addiu a0, a0, 1
             a0 = sx(lo32(a0) + 1u);
-            EE_NATIVE_BRANCH(25u, c25, 0x335810u);
+            EE_NATIVE_BRANCH(25u, c25, TOA_A(0x335810u));
             goto l810;
         l850:
         {
             const Q q3 = ram.ld128(lo32(sp) + 48u), q2 = ram.ld128(lo32(sp) + 32u), q1 = ram.ld128(lo32(sp) + 16u),
                     q0 = ram.ld128(lo32(sp) + 0u);
             s3 = q3.lo, s2 = q2.lo, s1 = q1.lo, s0 = q0.lo;
-            bpc = 0x335860u; // jr ra; delay: addiu sp, sp, 64
+            bpc = TOA_A(0x335860u); // jr ra; delay: addiu sp, sp, 64
             sp = sx(lo32(sp) + 64u);
             store();
             setHi(ctx, 19, q3.hi), setHi(ctx, 18, q2.hi), setHi(ctx, 17, q1.hi), setHi(ctx, 16, q0.hi);
@@ -534,7 +534,7 @@ namespace
     // 16-aligned, then doublewords, then bytes.
     struct Memcpy
     {
-        static constexpr uint32_t kEntry = 0x281D28u;
+        static constexpr uint32_t kEntry = TOA_A(0x281D28u);
         static constexpr const char *kName = "memcpy sub_00281D28";
         static constexpr PS2Runtime::RecompiledFunction kRecompiled = &sub_00281D28_0x281d28;
 
@@ -571,7 +571,7 @@ namespace
             v0 = a2 < 32u ? 1u : 0u;
             {
                 const bool taken = v0 != 0u; // bne v0, zero; delay: daddu v1, t0, zero
-                bpc = 0x281D30u;
+                bpc = TOA_A(0x281D30u);
                 v1 = t0;
                 if (taken)
                     goto lda4;
@@ -579,7 +579,7 @@ namespace
             v0 = (a1 | t0) & 0xFu;
             if (v0 != 0u) // bnel v0, zero; delay (when taken): addiu a2, a2, -1
             {
-                bpc = 0x281D40u;
+                bpc = TOA_A(0x281D40u);
                 a2 = sx(lo32(a2) - 1u);
                 goto lda8;
             }
@@ -602,18 +602,18 @@ namespace
             ram.st128(lo32(a3), Q{v0, v0h});
             {
                 const bool taken = a0 == 0u; // beq a0, zero; delay: addiu a3, a3, 16
-                bpc = 0x281D70u;
+                bpc = TOA_A(0x281D70u);
                 a3 = sx(lo32(a3) + 16u);
                 if (taken)
                 {
-                    EE_NATIVE_BRANCH(16u, c16, 0x281D4Cu);
+                    EE_NATIVE_BRANCH(16u, c16, TOA_A(0x281D4Cu));
                     goto ld4c;
                 }
             }
             v0 = a2 < 8u ? 1u : 0u;
             {
                 const bool taken = v0 != 0u; // bne v0, zero; delay: daddu v1, a3, zero
-                bpc = 0x281D7Cu;
+                bpc = TOA_A(0x281D7Cu);
                 v1 = a3;
                 if (taken)
                     goto lda4;
@@ -626,11 +626,11 @@ namespace
             ram.st64(lo32(a3), v1);
             {
                 const bool taken = v0 == 0u; // beq v0, zero; delay: addiu a3, a3, 8
-                bpc = 0x281D98u;
+                bpc = TOA_A(0x281D98u);
                 a3 = sx(lo32(a3) + 8u);
                 if (taken)
                 {
-                    EE_NATIVE_BRANCH(10u, c10, 0x281D84u);
+                    EE_NATIVE_BRANCH(10u, c10, TOA_A(0x281D84u));
                     goto ld84;
                 }
             }
@@ -641,7 +641,7 @@ namespace
             v0 = sx(0xFFFFFFFFu);
             {
                 const bool taken = a2 == v0; // beq a2, v0; delay: daddu a0, v0, zero
-                bpc = 0x281DACu;
+                bpc = TOA_A(0x281DACu);
                 a0 = v0;
                 if (taken)
                     goto ldd0;
@@ -654,11 +654,11 @@ namespace
             v1 = sx(lo32(v1) + 1u);
             if (a2 != a0)
             {
-                EE_NATIVE_BRANCH(10u, c10, 0x281DB4u);
+                EE_NATIVE_BRANCH(10u, c10, TOA_A(0x281DB4u));
                 goto ldb4;
             }
         ldd0:
-            bpc = 0x281DD0u; // jr ra; delay: daddu v0, t0, zero
+            bpc = TOA_A(0x281DD0u); // jr ra; delay: daddu v0, t0, zero
             v0 = t0;
             store();
             ctx->pc = lo32(getLo(ctx, 31));
@@ -670,7 +670,7 @@ namespace
     // quadword (pcpyh, pcpyld), quadwords while 32 or more are left, then doublewords; then bytes.
     struct Memset
     {
-        static constexpr uint32_t kEntry = 0x281EE0u;
+        static constexpr uint32_t kEntry = TOA_A(0x281EE0u);
         static constexpr const char *kName = "memset sub_00281EE0";
         static constexpr PS2Runtime::RecompiledFunction kRecompiled = &sub_00281EE0_0x281ee0;
 
@@ -707,7 +707,7 @@ namespace
             v0 = a2 < 8u ? 1u : 0u;
             {
                 const bool taken = v0 != 0u; // bne v0, zero; delay: daddu v1, a0, zero
-                bpc = 0x281EE4u;
+                bpc = TOA_A(0x281EE4u);
                 v1 = a0;
                 if (taken)
                     goto lf60;
@@ -715,7 +715,7 @@ namespace
             v0 = a0 & 0xFu;
             {
                 const bool taken = v0 != 0u; // bne v0, zero; delay: daddu a3, a0, zero
-                bpc = 0x281EF0u;
+                bpc = TOA_A(0x281EF0u);
                 a3 = a0;
                 if (taken)
                     goto lf60;
@@ -729,7 +729,7 @@ namespace
             v1h = (t0h & 0xFFFFu) * 0x0001000100010001ull;
             {
                 const bool taken = t2 != 0u; // bne t2, zero; delay: sltiu v0, a2, 8
-                bpc = 0x281F10u;
+                bpc = TOA_A(0x281F10u);
                 v0 = a2 < 8u ? 1u : 0u;
                 if (taken)
                     goto lf4c;
@@ -743,15 +743,15 @@ namespace
             ram.st128(lo32(a3), Q{t0, t0h});
             {
                 const bool taken = v0 == 0u; // beq v0, zero; delay: addiu a3, a3, 16
-                bpc = 0x281F30u;
+                bpc = TOA_A(0x281F30u);
                 a3 = sx(lo32(a3) + 16u);
                 if (taken)
                 {
-                    EE_NATIVE_BRANCH(10u, c10, 0x281F1Cu);
+                    EE_NATIVE_BRANCH(10u, c10, TOA_A(0x281F1Cu));
                     goto lf1c;
                 }
             }
-            bpc = 0x281F38u; // beq zero, zero; delay: sltiu v0, a2, 8
+            bpc = TOA_A(0x281F38u); // beq zero, zero; delay: sltiu v0, a2, 8
             v0 = a2 < 8u ? 1u : 0u;
             goto lf4c;
         lf40: // a doubleword (stored in the branch's delay slot below)
@@ -761,9 +761,9 @@ namespace
         lf4c:
             if (v0 == 0u) // beql v0, zero; delay (when taken): sd v1, 0(a3)
             {
-                bpc = 0x281F54u;
+                bpc = TOA_A(0x281F54u);
                 ram.st64(lo32(a3), v1);
-                EE_NATIVE_BRANCH(9u, c9, 0x281F40u);
+                EE_NATIVE_BRANCH(9u, c9, TOA_A(0x281F40u));
                 goto lf40;
             }
             v1 = a3;
@@ -778,11 +778,11 @@ namespace
             v1 = sx(lo32(v1) + 1u);
             if (a2 != v0)
             {
-                EE_NATIVE_BRANCH(9u, c9, 0x281F7Cu);
+                EE_NATIVE_BRANCH(9u, c9, TOA_A(0x281F7Cu));
                 goto lf7c;
             }
         lf98:
-            bpc = 0x281F98u; // jr ra; delay: daddu v0, a0, zero
+            bpc = TOA_A(0x281F98u); // jr ra; delay: daddu v0, a0, zero
             v0 = a0;
             store();
             ctx->pc = lo32(getLo(ctx, 31));
@@ -827,7 +827,7 @@ namespace
     // charge.
     struct Coll292150
     {
-        static constexpr uint32_t kEntry = 0x292150u;
+        static constexpr uint32_t kEntry = TOA_A(0x292150u);
         static constexpr const char *kName = "collision sub_00292150";
         static constexpr PS2Runtime::RecompiledFunction kRecompiled = &sub_00292150_0x292150;
 
@@ -866,7 +866,7 @@ namespace
             f3 = fbits(0u);
             f2 = fadd(acc, fmul(f5, f1));
             fcr31 = fcond(fcr31, feq(f3, f2));
-            bpc = 0x2921ACu; // bc1t; delay: daddu v0, zero, zero
+            bpc = TOA_A(0x2921ACu); // bc1t; delay: daddu v0, zero, zero
             v0 = 0u;
             if (fcr31 & 0x800000u)
                 goto ret; // b (nop delay) to the jr
@@ -889,7 +889,7 @@ namespace
             f0 = fmul(f5, f1);
             f0 = fadd(f9, f0);
             fcr31 = fcond(fcr31, flt(f1, f3));
-            bpc = 0x292208u; // bc1t; delay: swc1 f0, 8(a0)
+            bpc = TOA_A(0x292208u); // bc1t; delay: swc1 f0, 8(a0)
             ram.st32(a0 + 8u, fword(f0));
             if (fcr31 & 0x800000u)
             {
@@ -899,11 +899,11 @@ namespace
             v0 = sx(0x3F800000u);
             f0 = fbits(0x3F800000u);
             fcr31 = fcond(fcr31, fle(f1, f0));
-            bpc = 0x292220u; // bc1f; delay: addiu v0, zero, 2
+            bpc = TOA_A(0x292220u); // bc1f; delay: addiu v0, zero, 2
             v0 = 2u;
             if (!(fcr31 & 0x800000u))
                 goto ret;
-            bpc = 0x292228u; // b; delay: addiu v0, zero, 1
+            bpc = TOA_A(0x292228u); // b; delay: addiu v0, zero, 1
             v0 = 1u;
         ret:
             {
@@ -926,7 +926,7 @@ namespace
     // edge vectors.
     struct Coll291F80
     {
-        static constexpr uint32_t kEntry = 0x291F80u;
+        static constexpr uint32_t kEntry = TOA_A(0x291F80u);
         static constexpr const char *kName = "collision sub_00291F80";
         static constexpr PS2Runtime::RecompiledFunction kRecompiled = &sub_00291F80_0x291f80;
 
@@ -977,22 +977,22 @@ namespace
             for (int i = 4; i >= 0; --i) // sq s4 .. s0 at 0x40 .. 0 (each before its daddu below)
                 ram.st128(lo32(sp) + 0x10u * uint32_t(i), Q{sLo[i], sHi[i]});
             sLo[4] = a0, sLo[3] = getLo(ctx, 7), sLo[2] = getLo(ctx, 8), sLo[1] = getLo(ctx, 9), sLo[0] = getLo(ctx, 10);
-            ra = sx(0x291FB8u); // jal sub_00292150; delay: daddu t0, s0, zero
-            bpc = 0x291FB0u;
+            ra = sx(TOA_A(0x291FB8u)); // jal sub_00292150; delay: daddu t0, s0, zero
+            bpc = TOA_A(0x291FB0u);
             t0 = sLo[0];
             store();
             if constexpr (kCopy)
             {
                 copyDispatchCharge(deferred);
                 ctx->pc = Coll292150::kEntry;
-                if (Coll292150::run<Ram, true>(ram, ctx, runtime, deferred) != Exit::Returned || ctx->pc != 0x291FB8u)
+                if (Coll292150::run<Ram, true>(ram, ctx, runtime, deferred) != Exit::Returned || ctx->pc != TOA_A(0x291FB8u))
                     return Exit::Stopped;
             }
             else
             {
                 ctx->pc = Coll292150::kEntry;
                 g_ps2xEeDeferred = deferred;
-                const bool ok = runtime->dispatchGuestBranch(ram.ram, ctx, Coll292150::kEntry, 0x291FB0u, 0x291FB8u,
+                const bool ok = runtime->dispatchGuestBranch(ram.ram, ctx, Coll292150::kEntry, TOA_A(0x291FB0u), TOA_A(0x291FB8u),
                                                              PS2Runtime::GuestBranchKind::DirectCall, "JAL");
                 deferred = g_ps2xEeDeferred;
                 if (!ok)
@@ -1055,28 +1055,28 @@ namespace
                 acc = fadd(acc, fmul(f1, f9));
                 f0 = fadd(acc, fmul(f3, f8));
                 fcr31 = fcond(fcr31, flt(f0, f2));
-                bpc = 0x2920E4u; // bc1t; delay: daddu v0, v1, zero
+                bpc = TOA_A(0x2920E4u); // bc1t; delay: daddu v0, v1, zero
                 v0 = v1;
                 if (!(fcr31 & 0x800000u))
                     v0 = 0u;
                 v0 ^= 1u;
                 if (v0 == 0u) // bnez (nop delay); else b, delay: daddu v0, zero, zero
                 {
-                    bpc = 0x2920FCu;
+                    bpc = TOA_A(0x2920FCu);
                     v0 = 0u;
                     goto epilogue;
                 }
                 a2 = sx(lo32(a2) + 1u);
                 a1 = sx(lo32(a1) + 12u);
                 v0 = static_cast<int64_t>(a2) < 3 ? 1u : 0u;
-                bpc = 0x292110u; // bnez; delay: addiu a0, a0, 12
+                bpc = TOA_A(0x292110u); // bnez; delay: addiu a0, a0, 12
                 a0 = sx(lo32(a0) + 12u);
                 if (v0 != 0u)
                 {
-                    EE_NATIVE_BRANCH(60u, c60, 0x2920A4u);
+                    EE_NATIVE_BRANCH(60u, c60, TOA_A(0x2920A4u));
                     goto l20a4;
                 }
-                bpc = 0x292118u; // b; delay: addiu v0, zero, 1
+                bpc = TOA_A(0x292118u); // b; delay: addiu v0, zero, 1
                 v0 = 1u;
             }
         epilogue:
@@ -1086,7 +1086,7 @@ namespace
                 const Q q = ram.ld128(lo32(sp) + 0x10u * uint32_t(i));
                 sLo[i] = q.lo, sHi[i] = q.hi;
             }
-            bpc = 0x29213Cu; // jr ra; delay: addiu sp, sp, 0xC0
+            bpc = TOA_A(0x29213Cu); // jr ra; delay: addiu sp, sp, 0xC0
             sp = sx(lo32(sp) + 0xC0u);
             store();
             ctx->pc = lo32(ra);
@@ -1101,10 +1101,10 @@ namespace
     // stops at the loop head before it (at the entry: with nothing changed) and the recompiled function runs it.
     struct Pool32AFE0
     {
-        static constexpr uint32_t kEntry = 0x32AFE0u;
+        static constexpr uint32_t kEntry = TOA_A(0x32AFE0u);
         static constexpr const char *kName = "heap check sub_0032AFE0";
         static constexpr PS2Runtime::RecompiledFunction kRecompiled = &sub_0032AFE0_0x32afe0;
-        static constexpr uint32_t kUsed = 0x32B0B4u, kFree = 0x32B1E8u; // the two loop heads
+        static constexpr uint32_t kUsed = TOA_A(0x32B0B4u), kFree = TOA_A(0x32B1E8u); // the two loop heads
 
         static bool admit(const R5900Context *ctx) { return plain(getLo(ctx, 29), 0xFFFFFFF0u, 16u); }
         static bool resumes(uint32_t) { return false; }
@@ -1136,7 +1136,7 @@ namespace
             return Next::Bail;                                                                                         \
         dst = sx(ram.ld32(a_));                                                                                        \
     } while (0)
-            constexpr uint64_t kMsg = 0x5B0000u; // lui a0, 0x5B (the assert's message), in the branches' delay slots
+            constexpr uint64_t kMsg = TOA_A(0x5B0000u); // lui a0, 0x5B (the assert's message), in the branches' delay slots
             uint64_t loaded;
             bool taken;
             if (from == kUsed)
@@ -1145,7 +1145,7 @@ namespace
                 goto freeList;
             EE_NATIVE_RD(s.a2, gp, 0xFFFFAB20u);
             taken = s.a2 == 0u; // beqz a2; delay: daddu v0, zero, zero
-            s.bpc = 0x32AFF0u, s.v0 = 0u;
+            s.bpc = TOA_A(0x32AFF0u), s.v0 = 0u;
             if (taken)
                 return Next::Bail;
             s.at = static_cast<int64_t>(s.a0) < 0 ? 1u : 0u;
@@ -1154,7 +1154,7 @@ namespace
             EE_NATIVE_RD(s.a1, gp, 0xFFFFAB24u);
             s.at = static_cast<int64_t>(s.a0) < static_cast<int64_t>(s.a1) ? 1u : 0u;
             taken = s.at == 0u; // beqz at; delay: sll a1, a0, 1
-            s.bpc = 0x32B00Cu, s.a1 = sx(lo32(s.a0) << 1);
+            s.bpc = TOA_A(0x32B00Cu), s.a1 = sx(lo32(s.a0) << 1);
             if (taken)
                 return Next::Bail;
             s.a0 = sx(lo32(s.a1) + lo32(s.a0));
@@ -1169,7 +1169,7 @@ namespace
             {
                 EE_NATIVE_RD(loaded, s.a1, 0u);
                 taken = loaded == 0u; // beqz a0; delay: lui a0, 0x5B
-                s.bpc = 0x32B040u, s.a0 = kMsg;
+                s.bpc = TOA_A(0x32B040u), s.a0 = kMsg;
                 if (!taken)
                     return Next::Bail;
             }
@@ -1181,7 +1181,7 @@ namespace
         used: // a used block a1
             s.at = s.a1 < s.a3 ? 1u : 0u;
             taken = s.at != 0u; // bnez at; delay: lui a0, 0x5B
-            s.bpc = 0x32B0B8u, s.a0 = kMsg;
+            s.bpc = TOA_A(0x32B0B8u), s.a0 = kMsg;
             if (taken)
                 return Next::Bail;
             s.at = s.a1 < s.a2 ? 1u : 0u;
@@ -1189,7 +1189,7 @@ namespace
                 return Next::Bail;
             s.a0 = s.a1 & 0xFu;
             taken = s.a0 != 0u;
-            s.bpc = 0x32B0D0u, s.a0 = kMsg;
+            s.bpc = TOA_A(0x32B0D0u), s.a0 = kMsg;
             if (taken)
                 return Next::Bail;
             EE_NATIVE_RD(s.t2, s.a1, 4u);
@@ -1197,34 +1197,34 @@ namespace
             {
                 EE_NATIVE_RD(loaded, s.t2, 0u);
                 taken = loaded == s.a1; // beq a0, a1; delay: lui a0, 0x5B
-                s.bpc = 0x32B0E8u, s.a0 = kMsg;
+                s.bpc = TOA_A(0x32B0E8u), s.a0 = kMsg;
                 if (!taken)
                     return Next::Bail;
             }
             EE_NATIVE_RD(s.a1, s.a1, 8u);
             s.a0 = s.a1 < 32u ? 1u : 0u;
             taken = s.a0 != 0u;
-            s.bpc = 0x32B134u, s.a0 = kMsg;
+            s.bpc = TOA_A(0x32B134u), s.a0 = kMsg;
             if (taken)
                 return Next::Bail;
             s.a0 = s.a1 & 0xFu;
             taken = s.a0 != 0u;
-            s.bpc = 0x32B140u, s.a0 = kMsg;
+            s.bpc = TOA_A(0x32B140u), s.a0 = kMsg;
             if (taken)
                 return Next::Bail;
             s.v1 = sx(lo32(s.v1) + lo32(s.a1));
             s.at = 0 < static_cast<int64_t>(s.v1) ? 1u : 0u;
             taken = s.at == 0u;
-            s.bpc = 0x32B150u, s.a0 = kMsg;
+            s.bpc = TOA_A(0x32B150u), s.a0 = kMsg;
             if (taken)
                 return Next::Bail;
             s.at = static_cast<int64_t>(s.t0) < static_cast<int64_t>(s.v1) ? 1u : 0u;
             taken = s.at != 0u; // bnez at; delay: addiu a1, zero, 939
-            s.bpc = 0x32B15Cu, s.a1 = 939u;
+            s.bpc = TOA_A(0x32B15Cu), s.a1 = 939u;
             if (taken)
                 return Next::Bail;
             taken = s.t2 != 0u; // bnez t2; delay: daddu a1, t2, zero
-            s.bpc = 0x32B164u, s.a1 = s.t2;
+            s.bpc = TOA_A(0x32B164u), s.a1 = s.t2;
             if (taken)
                 return Next::BackUsed;
         afterUsed:
@@ -1233,7 +1233,7 @@ namespace
             {
                 EE_NATIVE_RD(loaded, s.t2, 0u);
                 taken = loaded == 0u;
-                s.bpc = 0x32B180u, s.a0 = kMsg;
+                s.bpc = TOA_A(0x32B180u), s.a0 = kMsg;
                 if (!taken)
                     return Next::Bail;
             }
@@ -1245,17 +1245,17 @@ namespace
         freeList: // a free block t2
             s.at = s.t2 < s.a3 ? 1u : 0u;
             taken = s.at != 0u;
-            s.bpc = 0x32B1ECu, s.a0 = kMsg;
+            s.bpc = TOA_A(0x32B1ECu), s.a0 = kMsg;
             if (taken)
                 return Next::Bail;
             s.at = s.t2 < s.a2 ? 1u : 0u;
             taken = s.at == 0u; // beqz at; delay: addiu a1, zero, 950
-            s.bpc = 0x32B1F8u, s.a1 = 950u;
+            s.bpc = TOA_A(0x32B1F8u), s.a1 = 950u;
             if (taken)
                 return Next::Bail;
             s.a0 = s.t2 & 0xFu;
             taken = s.a0 != 0u;
-            s.bpc = 0x32B204u, s.a0 = kMsg;
+            s.bpc = TOA_A(0x32B204u), s.a0 = kMsg;
             if (taken)
                 return Next::Bail;
             EE_NATIVE_RD(s.t1, s.t2, 4u);
@@ -1263,23 +1263,23 @@ namespace
             {
                 EE_NATIVE_RD(loaded, s.t1, 0u);
                 taken = loaded == s.t2;
-                s.bpc = 0x32B21Cu, s.a0 = kMsg;
+                s.bpc = TOA_A(0x32B21Cu), s.a0 = kMsg;
                 if (!taken)
                     return Next::Bail;
             }
             EE_NATIVE_RD(s.a1, s.t2, 8u);
             s.a0 = s.a1 < 32u ? 1u : 0u;
             taken = s.a0 != 0u;
-            s.bpc = 0x32B268u, s.a0 = kMsg;
+            s.bpc = TOA_A(0x32B268u), s.a0 = kMsg;
             if (taken)
                 return Next::Bail;
             s.a0 = s.a1 & 0xFu;
             taken = s.a0 != 0u;
-            s.bpc = 0x32B274u, s.a0 = kMsg;
+            s.bpc = TOA_A(0x32B274u), s.a0 = kMsg;
             if (taken)
                 return Next::Bail;
             taken = s.t1 == 0u; // beqz t1; delay: addu a0, t2, a1
-            s.bpc = 0x32B27Cu, s.a0 = sx(lo32(s.t2) + lo32(s.a1));
+            s.bpc = TOA_A(0x32B27Cu), s.a0 = sx(lo32(s.t2) + lo32(s.a1));
             if (!taken)
             {
                 s.a0 = s.a0 < s.t1 ? 1u : 0u; // the next free block lies above this one's end
@@ -1290,24 +1290,24 @@ namespace
             s.a0 = sx(lo32(s.a1) - 16u);
             s.at = 0 < static_cast<int64_t>(s.v1) ? 1u : 0u;
             taken = s.at == 0u; // beqz at; delay: addu v0, v0, a0
-            s.bpc = 0x32B2DCu, s.v0 = sx(lo32(s.v0) + lo32(s.a0));
+            s.bpc = TOA_A(0x32B2DCu), s.v0 = sx(lo32(s.v0) + lo32(s.a0));
             if (taken)
                 return Next::Bail;
             s.at = static_cast<int64_t>(s.t0) < static_cast<int64_t>(s.v1) ? 1u : 0u;
             if (s.at != 0u)
                 return Next::Bail;
             taken = s.t1 != 0u; // bnez t1; delay: daddu t2, t1, zero
-            s.bpc = 0x32B2F0u, s.t2 = s.t1;
+            s.bpc = TOA_A(0x32B2F0u), s.t2 = s.t1;
             if (taken)
                 return Next::BackFree;
         end:
             taken = s.v1 != s.t0; // bne v1, t0 (the blocks add up to the pool); delay: lui a0, 0x5B
-            s.bpc = 0x32B2F8u, s.a0 = kMsg;
+            s.bpc = TOA_A(0x32B2F8u), s.a0 = kMsg;
             if (taken)
                 return Next::Bail;
-            s.bpc = 0x32B300u; // b; delay: ld ra, 0(sp)
+            s.bpc = TOA_A(0x32B300u); // b; delay: ld ra, 0(sp)
             s.ra = ram.ld64(lo32(s.sp));
-            s.bpc = 0x32B334u; // jr ra; delay: addiu sp, sp, 16
+            s.bpc = TOA_A(0x32B334u); // jr ra; delay: addiu sp, sp, 16
             s.sp = sx(lo32(s.sp) + 16u);
             return Next::Return;
 #undef EE_NATIVE_RD
@@ -1621,7 +1621,7 @@ namespace
     } while (0)
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunused-label"
-#include "../generated/ee_native/ee_native_gen.inc"
+#include TOA_EE_NATIVE_GEN
 #pragma clang diagnostic pop
 #undef EN_INLINE
 #undef EN_EXC_OUT

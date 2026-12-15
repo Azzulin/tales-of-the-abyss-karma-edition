@@ -1,5 +1,6 @@
 #include "runtime/gs/gs_pcsx2_backend.h"
 #include "ps2_host_backend.h" // before X11/Xlib.h (its None macro)
+#include "runtime/gs/present_stats.h" // fps-cap-1214 (log only)
 #include "runtime/gs/gs_aspect.h"
 #include "runtime/ps2_async_vif.h"
 #include "runtime/ps2_fast_forward.h"
@@ -81,23 +82,35 @@ namespace
         std::_Exit(3);
     }
 
+    // fps-cap-1214 (log only): every present's interval into the present-stats lines (all present paths come here).
+    void presentStatsAdd(std::chrono::steady_clock::time_point start, std::chrono::steady_clock::time_point end)
+    {
+        static ps2x::present_stats::Window pstats{"PCSX2 GS", "present call"};
+        const float hz = hostDisplayRefreshHz();
+        pstats.add(std::chrono::duration<double, std::milli>(end.time_since_epoch()).count(), std::chrono::duration<double, std::milli>(end - start).count(),
+                   hz > 1.0f ? 1000.0 / static_cast<double>(hz) : 0.0);
+    }
+
     void timedVsync(const Pcsx2GsApi *api, const Pcsx2GsPrivRegs *regs)
     {
-        if (!robustOn())
-        {
-            api->vsync(regs);
-            return;
-        }
         const auto start = std::chrono::steady_clock::now();
         api->vsync(regs);
-        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+        const auto end = std::chrono::steady_clock::now();
+        presentStatsAdd(start, end);
+        if (!robustOn())
+            return;
+        const double ms = std::chrono::duration<double, std::milli>(end - start).count();
         if (ms > 250.0)
             std::fprintf(stderr, "[gs] present took %.0f ms\n", ms);
     }
 
     const Pcsx2GsApi *g_api = nullptr;
     void(PS2X_PCSX2GS_CALL *g_setAspect)(uint32_t) = nullptr; // pcsx2gs_set_aspect, when the library has it
+    void(PS2X_PCSX2GS_CALL *g_setCustomAspect)(float) = nullptr; // pcsx2gs_set_custom_aspect (21:9 / 32:9), when the library has it
     uint64_t(PS2X_PCSX2GS_CALL *g_vramMb)() = nullptr;          // pcsx2gs_vram_mb, when the library has it
+    // pcsx2gs_set_panel / pcsx2gs_present_again (the settings panel, overlay-1212), when the library has them
+    void(PS2X_PCSX2GS_CALL *g_setPanel)(const uint8_t *, uint32_t, uint32_t, int32_t, int32_t, uint32_t) = nullptr;
+    int(PS2X_PCSX2GS_CALL *g_presentAgain)() = nullptr;
     const std::chrono::steady_clock::time_point g_processStart = std::chrono::steady_clock::now();
 #if defined(_WIN32)
     HWND g_parent = nullptr;
@@ -409,7 +422,11 @@ bool GSPcsx2Backend::Requested()
         const auto getApi = reinterpret_cast<Pcsx2GsGetApiFn>(symbol("pcsx2gs_get_api"));
         g_api = getApi ? getApi(PCSX2GS_API_VERSION) : nullptr;
         g_setAspect = reinterpret_cast<void(PS2X_PCSX2GS_CALL *)(uint32_t)>(symbol("pcsx2gs_set_aspect"));
+        g_setCustomAspect = reinterpret_cast<void(PS2X_PCSX2GS_CALL *)(float)>(symbol("pcsx2gs_set_custom_aspect"));
         g_vramMb = reinterpret_cast<uint64_t(PS2X_PCSX2GS_CALL *)()>(symbol("pcsx2gs_vram_mb"));
+        g_setPanel = reinterpret_cast<void(PS2X_PCSX2GS_CALL *)(const uint8_t *, uint32_t, uint32_t, int32_t, int32_t, uint32_t)>(
+            symbol("pcsx2gs_set_panel"));
+        g_presentAgain = reinterpret_cast<int(PS2X_PCSX2GS_CALL *)()>(symbol("pcsx2gs_present_again"));
         if (robustOn())
         {
             using SetFatal = void(PS2X_PCSX2GS_CALL *)(void (*)(const char *));
@@ -553,6 +570,42 @@ uint64_t GSPcsx2Backend::Presents()
 uint64_t GSPcsx2Backend::VramMB()
 {
     return (g_api && g_vramMb) ? g_vramMb() : 0u;
+}
+
+bool GSPcsx2Backend::PanelSupported()
+{
+    return g_api && g_setPanel && g_presentAgain && Active();
+}
+
+bool GSPcsx2Backend::PanelArea(uint32_t &width, uint32_t &height)
+{
+    width = g_clientWidth.load(std::memory_order_relaxed);
+    height = g_clientHeight.load(std::memory_order_relaxed);
+    return PanelSupported() && width && height;
+}
+
+void GSPcsx2Backend::PanelShow(const uint8_t *rgba, uint32_t width, uint32_t height, int32_t x, int32_t y, uint32_t dimRgba)
+{
+    if (g_api && g_setPanel)
+        g_setPanel(rgba, width, height, x, y, dimRgba);
+}
+
+bool GSPcsx2Backend::RepresentLast()
+{
+    if (!m_open || !g_api || !g_presentAgain)
+        return false;
+    // A window resize while held: hand it to the library as VSync does; the present waits for the next tick.
+    const uint32_t width = g_clientWidth.load(std::memory_order_relaxed);
+    const uint32_t height = g_clientHeight.load(std::memory_order_relaxed);
+    if (width != m_width || height != m_height)
+    {
+        m_width = width;
+        m_height = height;
+        if (width && height)
+            g_api->resize(width, height);
+        return false;
+    }
+    return g_presentAgain() != 0;
 }
 
 namespace
@@ -720,12 +773,27 @@ bool GSPcsx2Backend::EnsureOpen()
     if (const char *aspect = std::getenv("PS2X_ASPECT"); m_open && aspect && *aspect)
     {
         const std::string value(aspect);
-        const ps2x::gs::Aspect mode = value == "stretch" ? ps2x::gs::Aspect::Stretch
-                                      : value == "16:9"  ? ps2x::gs::Aspect::R16_9
-                                                         : ps2x::gs::Aspect::R4_3;
-        ps2x::gs::setAspect(mode);
-        std::fprintf(stderr, "[gs] aspect ratio: %s (PS2X_ASPECT)\n",
-                     mode == ps2x::gs::Aspect::Stretch ? "stretch" : mode == ps2x::gs::Aspect::R16_9 ? "16:9" : "4:3");
+        // 21:9 (= 64:27, as widescreen.h parseK) and 32:9: the wide view modes (widescreen-1212), a free ratio in PCSX2
+        const float custom = value == "21:9" ? 64.0f / 27.0f : value == "32:9" ? 32.0f / 9.0f : 0.0f;
+        if (custom > 0.0f && g_setCustomAspect)
+        {
+            g_setCustomAspect(custom);
+            std::fprintf(stderr, "[gs] aspect ratio: %s (PS2X_ASPECT)\n", value.c_str());
+        }
+        else
+        {
+            const ps2x::gs::Aspect mode = custom > 0.0f        ? ps2x::gs::Aspect::Stretch
+                                          : value == "stretch" ? ps2x::gs::Aspect::Stretch
+                                          : value == "16:9"    ? ps2x::gs::Aspect::R16_9
+                                                               : ps2x::gs::Aspect::R4_3;
+            ps2x::gs::setAspect(mode);
+            if (custom > 0.0f)
+                std::fprintf(stderr, "[gs] aspect ratio: stretch (PS2X_ASPECT %s: the PCSX2 GS library has no "
+                                     "pcsx2gs_set_custom_aspect)\n", value.c_str());
+            else
+                std::fprintf(stderr, "[gs] aspect ratio: %s (PS2X_ASPECT)\n",
+                             mode == ps2x::gs::Aspect::Stretch ? "stretch" : mode == ps2x::gs::Aspect::R16_9 ? "16:9" : "4:3");
+        }
     }
     if (m_open && !m_pendingVram.empty())
     {
@@ -1331,6 +1399,12 @@ void GSPcsx2Backend::InterpRestart()
     std::fprintf(stderr, "[gs] frame rate %u: %s t, present period %.3f ms%s%s\n", rate, g_m3.on ? "clock-driven" : "fixed",
                  g_m3.periodMs, g_m3.sim ? ", simulated clock (tests)" : "",
                  mode == 1 ? ", PS2X_FRAME_RATE_BYPASS=1 (A/B: the 60 path)" : mode == 0 ? ", PS2X_FRAME_RATE_BYPASS=0 (A/B)" : "");
+    std::fprintf(stderr, "[gs] frame rate present grid (PS2X_PRESENT_GRID): %s at start\n", envInt("PS2X_PRESENT_GRID", 0) != 0 ? "on" : "off"); // fps-cap-1214
+    std::fprintf(stderr, "[gs] frame rate present grid real hold (PS2X_PRESENT_GRID_REAL_HOLD): %s at start\n",
+                 envInt("PS2X_PRESENT_GRID", 0) != 0 && envInt("PS2X_PRESENT_GRID_REAL_HOLD", 1) != 0 ? "on" : "off"); // fps-cap-1214 P2
+    std::fprintf(stderr, "[gs] frame rate present grid g (PS2X_PRESENT_GRID_FROM_START / PS2X_PRESENT_GRID_BETWEEN_HOLD): %s / %s at start\n",
+                 envInt("PS2X_PRESENT_GRID", 0) != 0 && envInt("PS2X_PRESENT_GRID_FROM_START", 1) != 0 ? "on" : "off",
+                 envInt("PS2X_PRESENT_GRID", 0) != 0 && envInt("PS2X_PRESENT_GRID_BETWEEN_HOLD", 1) != 0 ? "on" : "off"); // fps-cap-1214 g2 / g3
 }
 
 void GSPcsx2Backend::InterpFlush() const
@@ -1389,6 +1463,30 @@ void GSPcsx2Backend::InterpPresent(const GSVSyncRegs &regs, bool between)
     else if (!c.on && !between && !m_frameShown && m_slotCredit <= 0 && !ff)
         return; // no new frame and its slots were used by the previous frame's in-between images (a 30 frame scene)
     const double sendMs = m_passStart.time_since_epoch().count() ? msSince(m_passStart) : -1.0;
+    // fps-cap-1214 D1 PS2X_PRESENT_GRID (here default 0 = as before: on PCSX2 GS it showed fewer new pictures than without; the native
+    // renderer has it on by default; =1 turns it on here too): with a frame rate (not unlocked) every present is at least one present
+    // spacing after the previous one (its slot, or when it started if later); an in-between whose hold the game thread ends is not presented
+    // (presenting it early put two images inside one refresh) and a real image holds on to its slot for up to one spacing.
+    static const bool gridKnob = envInt("PS2X_PRESENT_GRID", 0) != 0;
+    static double gridLast = -1.0;
+    static uint64_t gridPresents = 0, gridHeld = 0, gridDropped = 0, gridRealHolds = 0;
+    const bool gridOn = gridKnob && c.on && !ff && !c.sim && !shotOnly && c.spaceMs > 1.0 && c.periodMs > 0.0;
+    // FIFO (fps-cap D2): the swap chain paces at the vblank; the floor a little under the spacing (a measured refresh a hair slow).
+    static const bool gridFifo = envInt("PS2X_PCSX2_VSYNC", 2) == 1;
+    const double gridGap = gridFifo ? 0.95 * c.spaceMs : c.spaceMs;
+    // P2 PS2X_PRESENT_GRID_REAL_HOLD (default 1, needs the grid; =0 as the first side build): a real image whose hold the game thread ends
+    // more than one spacing before its slot still waits for the floor (one spacing after the previous present), so it never goes out
+    // inside the previous present's refresh; it may go before its slot (the game is not held back longer than needed).
+    static const bool gridRealFloor = envInt("PS2X_PRESENT_GRID_REAL_HOLD", 1) != 0;
+    static uint64_t gridRealFloors = 0, gridBetweenHolds = 0;
+    const double gridFloor = gridOn && gridLast >= 0.0 ? gridLast + gridGap : -1.0;
+    if (!gridOn)
+        gridLast = -1.0;
+    else if (gridLast >= 0.0 && c.target < gridLast + gridGap)
+    {
+        c.target = gridLast + gridGap;
+        ++gridHeld;
+    }
     if (c.on && !ff)
     {
         // M3: hold until the slot Between() gave (in 1 ms steps, ended when the game thread waits); simulated: the
@@ -1397,10 +1495,67 @@ void GSPcsx2Backend::InterpPresent(const GSVSyncRegs &regs, bool between)
             c.simNow = std::max(c.simNow, c.target);
         else if (c.target > 0.0)
         {
+            bool realHeld = false;
             for (;;)
             {
                 if (m_waitProbe && m_waitProbe())
                 {
+                    // fps-cap-1214 g3 PS2X_PRESENT_GRID_BETWEEN_HOLD (default 1, needs the grid; =0 as build f): an in-between whose slot is at
+                    // most one spacing away keeps it like a real image (the game thread waits at most one spacing) instead of being dropped
+                    // on any game thread wait (23-26 % of the in-betweens at field: 108 shows a second at 120).
+                    static const bool gridBetweenHold = envInt("PS2X_PRESENT_GRID_BETWEEN_HOLD", 1) != 0;
+                    if (gridOn && between && !(gridBetweenHold && c.target - msNow() <= c.spaceMs))
+                    {
+                        // fps-cap-1214 D1: not presented; the grid goes on as if it had been (the next slot one spacing on).
+                        ++gridDropped;
+                        c.nextSlot = std::max(c.nextSlot, c.target + c.spaceMs);
+                        c.target = -1.0;
+                        m_passStart = {};
+                        return;
+                    }
+                    if (gridOn && c.target - msNow() <= c.spaceMs)
+                    {
+                        if (!realHeld && between)
+                            ++gridBetweenHolds;
+                        else if (!realHeld) // fps-cap-1214 D1: the real image keeps its slot (at most one spacing)
+                            ++gridRealHolds;
+                        realHeld = true;
+                        const double left = c.target - msNow();
+                        if (left > 0.0)
+                        {
+                            if (left > 1.5)
+                            {
+#if defined(PS2X_HAS_SDL3)
+                                SDL_DelayNS(1000000u);
+#else
+                                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+#endif
+                            }
+                            else
+                                std::this_thread::yield();
+                            continue;
+                        }
+                        break;
+                    }
+                    if (gridOn && gridRealFloor && gridFloor > msNow())
+                    {
+                        // P2: early, but not before the floor.
+                        if (!realHeld)
+                            ++gridRealFloors;
+                        realHeld = true;
+                        const double left = gridFloor - msNow();
+                        if (left > 1.5)
+                        {
+#if defined(PS2X_HAS_SDL3)
+                            SDL_DelayNS(1000000u);
+#else
+                            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+#endif
+                        }
+                        else
+                            std::this_thread::yield();
+                        continue;
+                    }
                     ++m_ilog.holdCut;
                     break;
                 }
@@ -1455,6 +1610,25 @@ void GSPcsx2Backend::InterpPresent(const GSVSyncRegs &regs, bool between)
             else
                 std::this_thread::yield();
         }
+    }
+    if (gridOn)
+    {
+        const double startMs = msNow();
+        // fps-cap-1214 D1: the next floor from the slot when the present started on it (or up to half a spacing late), else from the start
+        // (P2: a real image that went before its slot; =0 as the first side build).
+        const bool onSlot = c.target > 0.0 && startMs - c.target <= 0.5 * c.spaceMs && (!gridRealFloor || startMs >= c.target - 0.5);
+        // fps-cap-1214 g2 PS2X_PRESENT_GRID_FROM_START (default 1; =0 as build f): a present that started after its slot floors the next one
+        // from its start; from the slot it let the next present go as little as half a spacing after it (p1 4.4-5 ms at 120, 23 % under one
+        // refresh).
+        static const bool gridFromStart = envInt("PS2X_PRESENT_GRID_FROM_START", 1) != 0;
+        gridLast = onSlot ? (gridFromStart ? std::max(c.target, startMs) : c.target) : startMs;
+        if ((++gridPresents % 1200u == 0u || gridPresents == 30u) && ps2x::present_stats::logOn()) // also once early (short runs)
+            std::fprintf(stderr, "[gs] frame rate present grid (PS2X_PRESENT_GRID): spacing %.3f ms, %llu presents, %llu held to one spacing after the "
+                                 "previous one, %llu in-betweens dropped (the game thread waited), %llu real images kept their slot, %llu held to the floor "
+                                 "(PS2X_PRESENT_GRID_REAL_HOLD), %llu in-betweens kept their slot (PS2X_PRESENT_GRID_BETWEEN_HOLD)\n",
+                         c.spaceMs, static_cast<unsigned long long>(gridPresents), static_cast<unsigned long long>(gridHeld),
+                         static_cast<unsigned long long>(gridDropped), static_cast<unsigned long long>(gridRealHolds),
+                         static_cast<unsigned long long>(gridRealFloors), static_cast<unsigned long long>(gridBetweenHolds));
     }
     const auto presentStart = Clock::now();
     timedVsync(g_api, reinterpret_cast<const Pcsx2GsPrivRegs *>(&regs));
@@ -1759,6 +1933,10 @@ void GSPcsx2Backend::SetHostUiVisible(bool) {}
 bool GSPcsx2Backend::HostUiVisible() { return false; }
 uint64_t GSPcsx2Backend::Presents() { return 0u; }
 uint64_t GSPcsx2Backend::VramMB() { return 0u; }
+bool GSPcsx2Backend::PanelSupported() { return false; }
+bool GSPcsx2Backend::PanelArea(uint32_t &width, uint32_t &height) { width = height = 0u; return false; }
+void GSPcsx2Backend::PanelShow(const uint8_t *, uint32_t, uint32_t, int32_t, int32_t, uint32_t) {}
+bool GSPcsx2Backend::RepresentLast() { return false; }
 GSPcsx2Backend::GSPcsx2Backend() = default;
 GSPcsx2Backend::~GSPcsx2Backend() = default;
 bool GSPcsx2Backend::EnsureOpen() { return false; }
@@ -1822,13 +2000,13 @@ std::filesystem::path GSPcsx2Backend::TexturePackFolder(bool *fromEnv)
         return std::filesystem::path(textureDir);
     const char *dataDirValue = std::getenv("PS2X_DATA_DIR");
     const std::filesystem::path dataDir = (dataDirValue && *dataDirValue) ? std::filesystem::path(dataDirValue) : exe;
-    const std::filesystem::path folder = dataDir / "textures" / "SLUS-21386";
+    const std::filesystem::path folder = dataDir / "textures" / TOA_S("SLUS-21386");
     std::error_code ec;
     if (std::filesystem::is_directory(folder / "replacements", ec))
         return folder;
     std::filesystem::path base = exe;
     for (int up = 0; up < 4; ++up, base = base.parent_path())
-        if (std::filesystem::is_directory(base / "textures" / "SLUS-21386" / "replacements", ec))
-            return base / "textures" / "SLUS-21386";
+        if (std::filesystem::is_directory(base / "textures" / TOA_S("SLUS-21386") / "replacements", ec))
+            return base / "textures" / TOA_S("SLUS-21386");
     return folder;
 }

@@ -11,8 +11,8 @@ namespace fs = std::filesystem;
 
 namespace toa
 {
-    constexpr const char *kSerial = "SLUS-21386";
-    constexpr const char *kBootElf = "SLUS_213.86";
+    constexpr const char *kSerial = TOA_S("SLUS-21386");
+    constexpr const char *kBootElf = TOA_S("SLUS_213.86");
 
     struct DiscInfo
     {
@@ -54,9 +54,21 @@ namespace toa
     // Writes `files` from the disc image to outDir the way tools/disc.py extract does: the files in the disc's root
     // folder, else in the ISO 9660 volume inside TO7ROOT.CVM. Each goes to <name>.partial while its SHA-1 is taken;
     // the partial files are renamed only when every digest matches. On any mismatch or read / write error the partial
-    // files are removed and no file is written. A folder that already has SLUS_213.86 is left as it is.
+    // files are removed and no file is written. A folder that already has SLUS_213.86 is left as it is, unless
+    // `replace` (a folder from another image, discFolderState Stale): then every file is extracted and checked the same
+    // way and the old ones are swapped out only when all of them passed (a failed swap puts them back). A successful
+    // extraction writes disc\image.stamp (the image and the ELF it gave).
     ExtractResult extractDiscFiles(const fs::path &image, const fs::path &outDir, const DiscFile *files, size_t count,
-                                   ExtractProgress progress = nullptr, void *context = nullptr);
+                                   ExtractProgress progress = nullptr, void *context = nullptr, bool replace = false);
+
+    // Whether the disc folder's files come from `image`. Current: its stamp names this image (path, size, modified
+    // time) and the folder's ELF as stamped; without such a stamp, the image's own SLUS_213.86 and the folder's have
+    // the same known SHA-1 (the stamp is then written). Stale: another image's ELF, or one of the 11 files missing.
+    // Unknown: the image or the folder's ELF cannot be read (nothing to do; the image check reports the image).
+    // `why` (optional) gets a short reason for logs: "stamp", "content check, stamp written", "another image's ELF",
+    // "a file is missing", "unreadable", "same as the last check".
+    enum class DiscFolderState { Current, Stale, Unknown };
+    DiscFolderState discFolderState(const fs::path &image, const fs::path &outDir, const char **why = nullptr);
 
     // SHA-1 (FIPS 180-4), for the disc files' digests.
     class Sha1

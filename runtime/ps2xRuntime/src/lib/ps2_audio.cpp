@@ -159,6 +159,11 @@ struct PS2AudioBackend::Impl
                 const auto now = Clock::now();
                 if (now - next > std::chrono::milliseconds(200))
                     next = now; // starved for long: a card's clock does not bunch up its pulls either
+                if (ps2_audio_sink::hold())
+                {
+                    next = now; // the settings panel's pause: nothing pulled, no catch-up after it
+                    continue;
+                }
                 std::lock_guard<std::mutex> lock(pcmMutex);
                 std::fill(output.begin(), output.end(), int16_t{0});
                 queue.pull(output.data(), 512u);
@@ -289,7 +294,7 @@ struct PS2AudioBackend::Impl
         auto *output = static_cast<int16_t *>(buffer);
         std::fill_n(output, static_cast<size_t>(frames) * 2u, int16_t{0});
         Impl *owner = streamOwner;
-        if (!owner)
+        if (!owner || ps2_audio_sink::hold()) // held (overlay-1212): nothing pulled, silence
             return;
         std::lock_guard<std::mutex> lock(owner->pcmMutex);
         owner->queue.pull(output, frames);
@@ -313,7 +318,7 @@ struct PS2AudioBackend::Impl
         auto *output = static_cast<float *>(buffer);
         std::fill_n(output, static_cast<size_t>(frames) * 2u, 0.0f);
         Impl *owner = streamOwner;
-        if (!owner)
+        if (!owner || ps2_audio_sink::hold()) // held (overlay-1212): nothing pulled, silence
             return;
         std::lock_guard<std::mutex> lock(owner->pcmMutex);
         owner->queue.pullFloat(output, frames);

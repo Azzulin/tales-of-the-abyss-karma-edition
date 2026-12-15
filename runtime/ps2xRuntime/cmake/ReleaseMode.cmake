@@ -7,9 +7,10 @@ function(EnableFastReleaseMode TargetName)
     if(MSVC AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
         # clang-cl (a cross build, e.g. cmake/toolchain-clang-cl.cmake of a game port): /Qspectre- is MSVC's own, and
         # clang's /fp:fast also assumes there is no NaN or infinity, which emulated FPUs produce and test for; precise
-        # floating point without FMA contraction (/arch:AVX2 makes FMA available), as MSVC's /fp:precise.
+        # floating point without FMA contraction, as MSVC's /fp:precise. /arch:AVX, not AVX2: toa.exe must start on
+        # AVX-only CPUs (Ivy Bridge); the few AVX2 paths that pay are compiled per function and entered after a CPUID check.
         target_compile_options(${TargetName} PRIVATE
-            $<$<CONFIG:Release>:/O2 /Ob2 /Oi /Gy /Gw /DNDEBUG /arch:AVX2 /GS- /fp:precise /clang:-ffp-contract=off>)
+            $<$<CONFIG:Release>:/O2 /Ob2 /Oi /Gy /Gw /DNDEBUG /arch:AVX /GS- /fp:precise /clang:-ffp-contract=off>)
     elseif(MSVC)
         target_compile_options(${TargetName} PRIVATE
             $<$<CONFIG:Release>:
@@ -23,7 +24,7 @@ function(EnableFastReleaseMode TargetName)
                 /Zc:inline # remove unreferenced inline
                 /fp:fast # fast math (graphics friendly)
                 /DNDEBUG
-                /arch:AVX2 # Advanced Vector Extensions 2
+                /arch:AVX # Advanced Vector Extensions (not AVX2: AVX-only CPUs must start)
                 /GS- # Disable Buffer Security Check (faster)
                 /Qspectre- # Disable Spectre mitigations (faster)
             >

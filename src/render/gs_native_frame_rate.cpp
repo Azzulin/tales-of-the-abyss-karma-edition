@@ -15,6 +15,9 @@
 // with the knob off and the GIF data goes straight through.
 
 #include "gs_native_frame_rate.h"
+#include "live_knobs.h"
+#include "runtime/gs/gs_live_backend.h"
+#include "runtime/gs/present_stats.h" // logOn(): PS2X_PRESENT_LOG
 
 #include "interp/gif_interp.h"
 #include "interp/interp_budget.h"
@@ -329,7 +332,7 @@ namespace toa::render
             void VSync(const toa::interp::VSyncRegs &, bool, float) override {}
         };
 
-        class FrameRateBackend final : public GSRasterBackend, public GSBackendStateAccess
+        class FrameRateBackend final : public GSRasterBackend, public GSBackendStateAccess, public GSLiveBackend
         {
         public:
             FrameRateBackend(std::unique_ptr<GSRasterBackend> native, NativeFrameSink &sink)
@@ -582,6 +585,16 @@ namespace toa::render
             bool AttachPresentWindow(const HostNativeWindow &window) override { return m_native->AttachPresentWindow(window); }
             void DetachPresentWindow() override { m_native->DetachPresentWindow(); }
             bool PresentsItself() const override { return m_native->PresentsItself(); }
+            bool RepresentLast() override
+            {
+                auto *live = dynamic_cast<GSLiveBackend *>(m_native.get());
+                return live && live->RepresentLast();
+            }
+            bool LiveSetting(const char *key, int value) override
+            {
+                auto *live = dynamic_cast<GSLiveBackend *>(m_native.get());
+                return live && live->LiveSetting(key, value);
+            }
             void WaitPresentSlot() override { m_native->WaitPresentSlot(); }
             bool PresentSlotFree() override { return m_native->PresentSlotFree(); }
             bool SetFrameRateWaitProbe(std::function<bool()> probe) override
@@ -967,6 +980,7 @@ namespace toa::render
             toa::interp::PresentBudget m_budget; // h1-budget
             bool m_firstSummary = true;
             uint64_t m_fields = 0;
+            uint32_t m_liveRate = 0; // overlay-1212: the panel's frame rate this clock follows (0 = as started)
             uint32_t m_fieldsSinceFrame = 1;
             double m_passEma = 0.0, m_realEma = 0.0;
             double m_passStart = -1.0, m_realStart = 0.0, m_ffLastPresent = -1e9;
@@ -1214,6 +1228,25 @@ namespace toa::render
         bool FrameRateBackend::WarpReal(const GSVSyncRegs &regs)
         {
             M3Clock &c = m_c;
+            // engeve-gs-1212 unshown: PS2X_FRAME_RATE_WARP_SHOW_UNSHOWN=1 (default off): a real frame whose window got no show at all
+            // (its window was past when the GS thread finished it: no in-between slot shown and the real picture "not presented")
+            // shows its real picture in the next free slot instead of never reaching the screen. Counted either way; the
+            // count is printed every 600 real frames with PS2X_NATIVE_WAIT_STATS=1 only.
+            static const bool showUnshown = envInt("PS2X_FRAME_RATE_WARP_SHOW_UNSHOWN", 0) != 0;
+            static const bool unshownLog = envInt("PS2X_NATIVE_WAIT_STATS", 0) != 0; // no periodic line in play logs
+            static uint64_t unFrames = 0, unZero = 0, unShown = 0, unHiddenWithShows = 0;
+            uint32_t frameShows = 0;
+            // fps-cap-1214 D1 PS2X_PRESENT_GRID (default 1; =0 as before): with the show thread and a frame rate (not unlocked), every show
+            // is presented at least one present spacing after the previous one, and an in-between whose slot has passed while a newer
+            // slot is also due is dropped (it would only queue behind it), so no show goes out above the frame rate.
+            static const bool gridKnob = envInt("PS2X_PRESENT_GRID", 1) != 0;
+            const bool gridOn = gridKnob && !c.sim && c.spaceMs > 1.0 && c.periodMs > 0.0 &&
+                                toa::render::warpShowThreadActive().load(std::memory_order_relaxed);
+            static uint64_t gridFrames = 0, gridDropped = 0;
+            // FIFO (PS2X_PCSX2_VSYNC=1: fps-cap D2 at the refresh): the swap chain paces the presents at the vblank; the floor sits a little
+            // under the spacing so a measured refresh a hair slower than the panel's never makes a show miss its vblank.
+            static const bool fifo = [] { const char *v = std::getenv("PS2X_PCSX2_VSYNC"); return v && *v && std::atoi(v) == 1; }();
+            const double gridGap = fifo ? 0.95 * c.spaceMs : c.spaceMs;
             const double t0 = msNow();
             m_native->Flush();
             if (!m_sink.WarpKeep(requestOf(regs, m_shotTick.load(std::memory_order_relaxed))))
@@ -1227,10 +1260,15 @@ namespace toa::render
             {
                 const bool threaded = toa::render::warpShowThreadActive().load(std::memory_order_relaxed);
                 if (threaded)
+                {
+                    // fps-cap-1214 D1: the presenter shows it at least one present spacing after the previous show (no spacing: unlocked).
+                    toa::render::warpShowGap().store(gridOn ? gridGap : -1.0, std::memory_order_relaxed);
                     toa::render::warpShowTarget().store(c.sim ? -1.0 : target, std::memory_order_relaxed);
+                }
                 else
                     WarpHold(target);
                 c.t = t;
+                ++frameShows;
                 const double s0 = msNow();
                 m_sink.WarpShow(request, t);
                 const double presented = msNow();
@@ -1309,12 +1347,62 @@ namespace toa::render
             static const int realKnob = envInt("PS2X_FRAME_RATE_WARP_REAL", 0);
             static const bool realSnap = realKnob == 1 || realKnob == 3;
             static uint64_t snapped = 0, snapSeen = 0, snapFrames = 0;
+            const double gridNow = gridOn ? msNow() : 0.0;
+            const bool gridPost = gridOn && toa::render::presentGridPost(); // fps-cap-1214 N2
+            static uint64_t gridPostLate = 0, gridQueued = 0;
+            // fps-cap-1214 h (b): see warp_show_link.h. The real picture and the ordinary presents are never left out here.
+            const double queueLimit = gridPost && toa::render::warpShowPredict() ? toa::render::presentGridQueueLimit() : 0.0;
+            if (static bool told = false; gridPost && !told)
+            {
+                told = true;
+                std::fprintf(stderr, "[gs] native present queue rules: end floor band %.3f spacings (PS2X_PRESENT_GRID_END_BAND), queue limit %.3f spacings "
+                                     "(PS2X_PRESENT_GRID_QUEUE_LIMIT; 0 = off)\n",
+                             toa::render::presentGridEndBand(), toa::render::presentGridQueueLimit());
+            }
             for (uint32_t i = 0; i < m_warpPendN; ++i)
             {
                 if (cutoff > 0.0 && m_warpPend[i].target > 0.0 && m_warpPend[i].target < cutoff)
                 {
                     toa::render::warpShowLateSkips().push_back(m_warpPend[i].target); // the device writes it to the stamp file
                     continue;
+                }
+                if (gridOn && i + 1u < m_warpPendN && m_warpPend[i + 1u].target > 0.0 && m_warpPend[i + 1u].target <= gridNow)
+                {
+                    ++gridDropped; // fps-cap-1214 D1: a newer slot is due too, this one would only queue behind it
+                    toa::render::warpShowLateSkips().push_back(m_warpPend[i].target);
+                    continue;
+                }
+                if (gridPost && m_warpPend[i].target > 0.0)
+                {
+                    // fps-cap-1214 N2: an in-between that cannot go out within half a spacing of its slot (the post grid or the clock is past
+                    // it, or the presenter's last show started more than half a spacing late) is not made. The presenter's queue then never
+                    // runs behind the clock (the drift that grew to 42 ms) and the shows that go out are the ones on time. The real picture
+                    // is always shown (the in-betweens after it give way).
+                    const double last = toa::render::warpShowGridPostLast().load(std::memory_order_relaxed);
+                    const double allowed = std::max(msNow(), last > 0.0 ? last + gridGap : 0.0);
+                    // fps-cap-1214 g1 PS2X_PRESENT_GRID_POST_LAG (default 0; =1 as build f): the presenter-late part of the rule. Off: a
+                    // GPU-bound presenter (present calls of 6-17 ms at Engeve) no longer makes every in-between give way (only reals at
+                    // 16.7 / 33 ms); skipping did not make the presenter faster.
+                    static const bool lagRule = envInt("PS2X_PRESENT_GRID_POST_LAG", 0) != 0;
+                    const bool late = allowed > m_warpPend[i].target + 0.5 * gridGap ||
+                                      (lagRule && toa::render::warpShowGridLag().load(std::memory_order_relaxed) > 0.5 * gridGap);
+                    if (late)
+                    {
+                        ++gridPostLate;
+                        toa::render::warpShowLateSkips().push_back(m_warpPend[i].target);
+                        continue;
+                    }
+                    if (queueLimit > 0.0)
+                    {
+                        // The device moves a post to one spacing after the previous one: compare with the slot it really gets.
+                        const double slot = std::max(m_warpPend[i].target, last > 0.0 ? last + gridGap : 0.0);
+                        if (toa::render::warpShowPredict()(gridGap) > slot + queueLimit * gridGap)
+                        {
+                            ++gridQueued;
+                            toa::render::warpShowLateSkips().push_back(m_warpPend[i].target);
+                            continue;
+                        }
+                    }
                 }
                 float slotT = m_warpCut ? 0.999f : m_warpPend[i].t;
                 if (realSnap)
@@ -1335,6 +1423,32 @@ namespace toa::render
             m_warpPendN = 0;
             m_passStart = -1.0;
             c.t = 1.0f;
+            if (gridOn && (++gridFrames % 600u == 0u || gridFrames == 30u) && ps2x::present_stats::logOn()) // also once early (short runs)
+                std::fprintf(stderr, "[gs] native present grid (PS2X_PRESENT_GRID): spacing %.3f ms, %llu late in-between slots dropped over %llu real frames\n",
+                             c.spaceMs, static_cast<unsigned long long>(gridDropped), static_cast<unsigned long long>(gridFrames));
+            if (gridPost && (gridFrames % 600u == 0u || gridFrames == 30u) && ps2x::present_stats::logOn())
+                std::fprintf(stderr, "[gs] native post grid (PS2X_PRESENT_GRID_POST): %llu in-betweens not made (past their slot or the presenter late by half a spacing) "
+                                     "over %llu real frames\n",
+                             static_cast<unsigned long long>(gridPostLate), static_cast<unsigned long long>(gridFrames));
+            if (queueLimit > 0.0 && (gridFrames % 600u == 0u || gridFrames == 30u) && ps2x::present_stats::logOn())
+                std::fprintf(stderr, "[gs] native present queue limit (PS2X_PRESENT_GRID_QUEUE_LIMIT): %llu in-betweens not made over %llu real frames\n",
+                             static_cast<unsigned long long>(gridQueued), static_cast<unsigned long long>(gridFrames));
+            ++unFrames;
+            if (c.realHidden && frameShows == 0u)
+                ++unZero;
+            else if (c.realHidden)
+                ++unHiddenWithShows;
+            if (unshownLog && unFrames % 600u == 0u)
+                std::fprintf(stderr, "[gs] native warp unshown frames (PS2X_FRAME_RATE_WARP_SHOW_UNSHOWN=%d): %llu real frames, %llu with no show (window past), "
+                                     "%llu of them shown in the next slot; %llu real pictures hidden after in-between shows\n",
+                             showUnshown ? 1 : 0, static_cast<unsigned long long>(unFrames), static_cast<unsigned long long>(unZero),
+                             static_cast<unsigned long long>(unShown), static_cast<unsigned long long>(unHiddenWithShows));
+            if (c.realHidden && showUnshown && frameShows == 0u)
+            {
+                c.realHidden = false; // shown below in the next free slot (c.target < 0 here: the slot rule picks it)
+                c.target = -1.0;
+                ++unShown;
+            }
             if (c.realHidden)
             {
                 // The last slot of the window is used: the real picture is not shown (kept, counted as at 60).
@@ -1362,6 +1476,16 @@ namespace toa::render
         {
             const bool ff = ps2x::ff::active();
             M3Clock &c = m_c;
+            if (toa::render::presentGridPost())
+            {
+                // fps-cap-1214 N1: the spacing the device stamps every post with (warp shows and the ordinary present alike); none while
+                // fast-forwarding, on the simulated clock, without the show thread or without a frame rate spacing (unlocked).
+                static const bool fifo = [] { const char *v = std::getenv("PS2X_PCSX2_VSYNC"); return v && *v && std::atoi(v) == 1; }();
+                const bool on = !ff && !c.sim && c.spaceMs > 1.0 && c.periodMs > 0.0 &&
+                                toa::render::warpShowThreadActive().load(std::memory_order_relaxed);
+                toa::render::warpShowGridPostGap().store(on ? (fifo ? 0.95 * c.spaceMs : c.spaceMs) : -1.0, std::memory_order_relaxed);
+            }
+            int fcSrc = 4; // fps-cap-1214 g (log only): why this ordinary present is posted (warpShowSource)
             if (m_warp && !ff)
             {
                 if (between)
@@ -1371,6 +1495,8 @@ namespace toa::render
                 }
                 if (m_frameShown && WarpReal(regs))
                     return;
+                if (m_frameShown)
+                    fcSrc = 3;
                 m_warpPendN = 0; // the device cannot (or no new frame): the ordinary present
             }
             if (!between && !m_frameShown && !ff)
@@ -1379,8 +1505,25 @@ namespace toa::render
                 // a present only when the screen has had none for about a field. Flushed data is a new image.
                 if (!(m_flushedGif && bypassTest().flushPresent) && c.lastPresent >= 0.0 && c.Now() - c.lastPresent < c.fieldMs * 0.9)
                     return;
+                // fps-cap-1214 g4 PS2X_PRESENT_GRID_POST_COVER (default 1, needs PS2X_PRESENT_GRID_POST; =0 as build f): with the show thread
+                // c.lastPresent is when the GS thread posted the window's shows, not when they go out; the shows still queued on the post
+                // grid cover the screen up to the last post's time. No ordinary present (the last image again) while they do: on the grid it
+                // took a slot, pushed every later show back (latency +7..+10 ms at field) and made in-betweens give way.
+                static const bool gridCover = envInt("PS2X_PRESENT_GRID_POST_COVER", 1) != 0;
+                static uint64_t coverSkips = 0;
+                if (gridCover && toa::render::presentGridPost() && toa::render::warpShowGridPostGap().load(std::memory_order_relaxed) > 0.0 &&
+                    !(m_flushedGif && bypassTest().flushPresent) &&
+                    toa::render::warpShowGridPostLast().load(std::memory_order_relaxed) > msNow() - c.fieldMs * 0.9)
+                {
+                    if ((++coverSkips % 1200u == 0u || coverSkips == 30u) && ps2x::present_stats::logOn())
+                        std::fprintf(stderr, "[gs] native post grid cover (PS2X_PRESENT_GRID_POST_COVER): %llu ordinary presents not posted (queued shows cover "
+                                             "the screen)\n",
+                                     static_cast<unsigned long long>(coverSkips));
+                    return;
+                }
                 c.target = -1.0;
                 c.t = 1.0f;
+                fcSrc = 1;
             }
             else if (!between && !ff && c.realHidden)
             {
@@ -1403,6 +1546,8 @@ namespace toa::render
                            slot < c.candStart + c.candLen + c.spaceMs)
                         slot += c.spaceMs;
                 c.target = slot;
+                if (fcSrc == 4)
+                    fcSrc = 2;
             }
             const double sendMs = m_passStart >= 0.0 ? msNow() - m_passStart : -1.0;
             const bool split = passSplitOn() && !ff && !c.sim && m_passStart >= 0.0;
@@ -1458,7 +1603,10 @@ namespace toa::render
             if (between)
                 m_sink.PresentBetween(requestOf(regs, m_shotTick.load(std::memory_order_relaxed)));
             else
+            {
+                toa::render::warpShowSource().store(fcSrc, std::memory_order_relaxed);
                 m_native->Present(requestOf(regs, m_shotTick.load(std::memory_order_relaxed)));
+            }
             m_flushedGif = false;
             const double presented = msNow();
             if (split)
@@ -2119,6 +2267,21 @@ namespace toa::render
         void FrameRateBackend::VSync(const GSVSyncRegs &regs)
         {
             m_lastRegs = regs;
+            // overlay-1212: a frame rate picked in the settings panel (above 60 only): the present period follows it.
+            if (const uint32_t live = live::frameRate.load(std::memory_order_relaxed); live && live != m_liveRate)
+            {
+                m_liveRate = live;
+                double hz = live == kUnlocked ? 0.0 : static_cast<double>(live);
+                if (const char *exact = std::getenv("PS2X_FRAME_RATE_HZ"); exact && *exact && hz > 0.0)
+                {
+                    const double h = std::atof(exact);
+                    if (h > hz * 0.95 && h < hz * 1.05)
+                        hz = h;
+                }
+                m_c.periodMs = hz > 0.0 ? 1000.0 / hz : 0.0;
+                m_c.spaceMs = m_budget.Spacing(m_c.periodMs, hostDisplayRefreshHz(), msNow());
+                std::fprintf(stderr, "[gs] native frame rate %u: set in the settings panel, present period %.3f ms\n", live, m_c.periodMs);
+            }
             if (m_cpuMark < 0)
             {
                 m_cpuMark = threadCpuNow(); // the first window of the GS thread CPU line (PS2X_WARP_STAMPS=1) starts here
@@ -2239,6 +2402,8 @@ namespace toa::render
 
     uint32_t nativeFrameRate()
     {
+        if (const uint32_t live = live::frameRate.load(std::memory_order_relaxed)) // overlay-1212: the panel's pick
+            return live;
         static const uint32_t rate = []
         {
             const char *v = std::getenv("PS2X_FRAME_RATE");

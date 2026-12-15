@@ -21,5 +21,8 @@ namespace pcsx2gs
     void SetOsd(const char *top, uint32_t topRgba, float topAlpha, const char *bottom);
     // In-game menu (pcsx2gs_api.h set_menu / menu_input); thread-safe.
     void SetMenu(Pcsx2GsMenuFn draw, void *user);
+    // The settings panel image (pcsx2gs_set_panel): RGBA straight alpha, top left at x/y in client pixels, over the
+    // screen dimmed with dimRgba (R in the low byte); rgba = NULL hides it. Thread-safe; the data is copied.
+    void SetPanel(const uint8_t *rgba, uint32_t width, uint32_t height, int32_t x, int32_t y, uint32_t dimRgba);
     void MenuInput(const Pcsx2GsMenuInput *input);
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Disc image tools for Tales of the Abyss (USA, SLUS-21386).
+"""Disc image tools for Tales of the Abyss (USA, SLUS-21386; Japan, SLPS-25586).
 
   python tools/disc.py check   <image.iso>            is this the supported disc, and a good dump?
   python tools/disc.py extract <image.iso> <outdir>   write the files the build needs to <outdir>
@@ -40,10 +40,31 @@ FILES = {
 # The one other digest accepted per file: SLUS_213.86 of an undubbed image made from the USA disc (one word differs,
 # which the recompiled code never reads).
 ALT = {'SLUS_213.86': '2084196b15f559e3ecd8a2d30694fc273cdf9fe5'}
+# The Japanese release (SLPS-25586, VER 1.05; toa_jp): the same files, its overlays without the _US suffix.
+JP_FILES = {
+    'SYSTEM.CNF': 'd982570ec80f4639d722844a9ab78a25d61fe2c2',  # TO7ROOT.CVM's copy (as on the USA disc), as extract takes it
+    'SLPS_255.86': '2d49d09817f38849273cbbf899a8387ebc808fd8',
+    'IOPRP300.IMG': '13e6a7b48c3af96840c6a7f6a2bd807c504a60a3',
+    'IRXARC.BIN': '30911d45c2b971a1e9e62b2243b9212337f66626',
+    'CEI.IRX': '187595b9c6432cdb7ea7c0847f3f20d22058e428',
+    'PFM.IRX': '2fa3e83a11bf0582ed8319257b2994cd0b9315e1',
+    'SDM.IRX': '081fdadeffd4ac9d9b00a6decbe232f1d3459e96',
+    'OV_PDVD_BTL.OVL': '7c144f542721ab1f136448e7d33507e972fa8d6d',
+    'OV_PDVD_FIELD.OVL': '9178be4cf6bc92705b11d1cddb2c9d97e5a7d233',
+    'OV_PDVD_SFD.OVL': '2f7598a940dd3cec9d3a2bd053a761ef2164c2e9',
+    'OV_PDVD_SKIT.OVL': '54e7d9922ae853bbd0a08c3d38ff31453717dc90',
+}
+# One entry per supported release, picked by the boot file in SYSTEM.CNF (extract, check) or by the main executable in
+# the folder (verify). No Redump record of the Japanese disc is checked yet: check hashes it and says so.
+PROFILES = {
+    'USA': {'serial': 'SLUS-21386', 'elf': 'SLUS_213.86', 'boot': BOOT, 'files': FILES, 'alt': ALT, 'redump': REDUMP},
+    'JP': {'serial': 'SLPS-25586', 'elf': 'SLPS_255.86', 'boot': b'cdrom0:\\SLPS_255.86;1', 'files': JP_FILES,
+           'alt': {}, 'redump': None},
+}
 
 
-def known(name, digest):
-    return digest in (FILES[name], ALT.get(name))
+def known(name, digest, prof=PROFILES['USA']):
+    return digest in (prof['files'][name], prof['alt'].get(name))
 
 
 class DiscError(Exception):
@@ -106,19 +127,22 @@ def open_disc(path):
         if 'SYSTEM.CNF' not in files:
             raise DiscError('no SYSTEM.CNF: not a PlayStation 2 disc image')
         cnf = read_at(f, 0, size, *files['SYSTEM.CNF'])
-        if BOOT not in cnf:
-            raise DiscError('SYSTEM.CNF does not boot SLUS_213.86: only the USA disc (SLUS-21386) is supported')
-        return f, size, files
+        for prof in PROFILES.values():
+            if prof['boot'] in cnf:
+                return f, size, files, prof
+        raise DiscError('SYSTEM.CNF boots neither SLUS_213.86 nor SLPS_255.86: only the USA disc (SLUS-21386) and the '
+                        'Japanese disc (SLPS-25586) are supported')
     except Exception:
         f.close()
         raise
 
 
 def check(args):
-    f, size, _ = open_disc(args.image)
+    f, size, _, prof = open_disc(args.image)
+    redump = prof['redump']
     with f:
-        print('disc     SLUS-21386 (SYSTEM.CNF boots %s)' % BOOT.decode())
-        print('size     %d bytes (Redump: %d)' % (size, REDUMP['size']))
+        print('disc     %s (SYSTEM.CNF boots %s)' % (prof['serial'], prof['boot'].decode()))
+        print('size     %d bytes (Redump: %s)' % (size, redump['size'] if redump else 'no record checked'))
         sha1, md5, crc, done = hashlib.sha1(), hashlib.md5(), 0, 0
         f.seek(0)
         while True:
@@ -136,7 +160,10 @@ def check(args):
     got = {'size': size, 'crc32': '%08x' % crc, 'md5': md5.hexdigest(), 'sha1': sha1.hexdigest()}
     for k in ('crc32', 'md5', 'sha1'):
         print('%-8s %s' % (k, got[k]))
-    if got == REDUMP:
+    if redump is None:
+        print('no Redump record of %s is checked here: extract still checks every file it needs.' % prof['serial'])
+        return 0
+    if got == redump:
         print('OK: matches the Redump dump of the USA disc, version 1.00')
         return 0
     print('DIFFERENT from the Redump dump (version 1.00): another revision, a modified image or a bad dump. '
@@ -154,7 +181,8 @@ def write_atomic(path, data):
 
 
 def extract(args):
-    f, size, files = open_disc(args.image)
+    f, size, files, prof = open_disc(args.image)
+    FILES = prof['files']
     with f:
         found = {}
         for path, (lba, n) in files.items():
@@ -178,13 +206,13 @@ def extract(args):
         for name in FILES:
             data = read_at(f, *found[name])
             digest = hashlib.sha1(data).hexdigest()
-            ok = FILES[name] is None or known(name, digest)
+            ok = FILES[name] is None or known(name, digest, prof)
             print('%-22s %9d  %s%s' % (name, len(data), digest, '' if ok else '  DIFFERS'))
             if not ok:
                 bad.append(name)
             blobs[name] = data
     if bad:
-        raise DiscError('%s differ from the retail USA disc; nothing was written' % ', '.join(bad))
+        raise DiscError('%s differ from the retail disc (%s); nothing was written' % (', '.join(bad), prof['serial']))
     os.makedirs(args.outdir, exist_ok=True)
     for name, data in blobs.items():
         write_atomic(os.path.join(args.outdir, name), data)
@@ -196,18 +224,20 @@ def verify(args):
     """The build's first check (tools/generate.sh): every file extract writes is in <outdir>, byte for byte the
     retail disc's."""
     hint = 'extract it from your disc image first: python tools/disc.py extract <image.iso> %s' % args.outdir
+    prof = next((p for p in PROFILES.values() if os.path.isfile(os.path.join(args.outdir, p['elf']))), PROFILES['USA'])
+    FILES = prof['files']
     missing = [n for n in FILES if not os.path.isfile(os.path.join(args.outdir, n))]
     if missing:
         raise DiscError('%s: missing %s; %s' % (args.outdir, ', '.join(missing), hint))
     bad = []
     for name in FILES:
         with open(os.path.join(args.outdir, name), 'rb') as fh:
-            if not known(name, hashlib.sha1(fh.read()).hexdigest()):
+            if not known(name, hashlib.sha1(fh.read()).hexdigest(), prof):
                 bad.append(name)
     if bad:
-        raise DiscError('%s: not the files of the retail USA disc (SLUS-21386, the only supported one): %s; %s'
-                        % (args.outdir, ', '.join(bad), hint))
-    print('%s: the %d files of SLUS-21386 are present and unchanged' % (args.outdir, len(FILES)))
+        raise DiscError('%s: not the files of the retail disc (%s): %s; %s'
+                        % (args.outdir, prof['serial'], ', '.join(bad), hint))
+    print('%s: the %d files of %s are present and unchanged' % (args.outdir, len(FILES), prof['serial']))
     return 0
 
 
@@ -226,7 +256,7 @@ def main():
     v.set_defaults(func=verify)
     args = p.parse_args()
     if args.cmd in ('check', 'extract') and not os.path.isfile(args.image):
-        print('error: disc image not found: %s (the Tales of the Abyss USA disc, SLUS-21386)' % args.image,
+        print('error: disc image not found: %s (the Tales of the Abyss USA or Japanese disc)' % args.image,
               file=sys.stderr)
         return 1
     try:

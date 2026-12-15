@@ -21,6 +21,7 @@ import sys
 CODE_SIZE = 16 * 1024
 PAIRS = CODE_SIZE // 8
 MAIN_ELF = 'SLUS_213.86'
+JP_MAIN_ELF = 'SLPS_255.86'  # the Japanese release (toa_jp): its disc-jp/ folder
 # DMA tag IDs whose data follows the tag: cnt, ret, end.
 DATA_TAG_IDS = (1, 6, 7)
 # VIF codes an upload packet may hold besides MPG (0x4A), with the words that follow each code.
@@ -106,7 +107,7 @@ def main(argv):
     disc_dir, out_dir = argv[1], argv[2]
     capture_dir = argv[3] if len(argv) == 4 else None
     try:
-        if not os.path.isfile(os.path.join(disc_dir, MAIN_ELF)):
+        if not any(os.path.isfile(os.path.join(disc_dir, n)) for n in (MAIN_ELF, JP_MAIN_ELF)):
             raise ScanError('%s has no %s: extract your disc first (python tools/disc.py extract <image.iso> %s)'
                             % (disc_dir, MAIN_ELF, disc_dir))
         images = {}

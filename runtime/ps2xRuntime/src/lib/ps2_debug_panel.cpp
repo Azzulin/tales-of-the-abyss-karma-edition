@@ -2211,7 +2211,8 @@ void PS2DebugPanel::draw(PS2Runtime &runtime)
         return;
     }
 
-    if (hostKeyPressed(HostKey::F1))
+    // Shift+F1 (overlay-1212: F1 alone opens the in-game settings panel)
+    if (hostKeyPressed(HostKey::F1) && (hostKeyDown(HostKey::LeftShift) || hostKeyDown(HostKey::RightShift)))
     {
         toggleVisible();
     }

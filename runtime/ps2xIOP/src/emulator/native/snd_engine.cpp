@@ -458,6 +458,28 @@ namespace ps2x::iop::detail
         adma = {};
         staged = {};
         reverb = {};
+        for (auto &core : m_admaAhead)
+            core.clear();
+        m_admaAheadRead = 0u;
+    }
+
+    void SndEngine::setAdmaAhead(bool on) noexcept
+    {
+        m_admaAheadOn = on;
+    }
+
+    void SndEngine::takeAdmaAhead(size_t frames)
+    {
+        if (m_admaAheadRead != 0u && m_admaAheadRead == m_admaAhead[0].size())
+        {
+            for (auto &core : m_admaAhead)
+                core.clear();
+            m_admaAheadRead = 0u;
+        }
+        // Frame by frame, core 0 then core 1, as mixCore / skip take them (the cores' streams are independent anyway).
+        for (size_t frame = 0u; frame < frames; ++frame)
+            for (uint32_t core = 0u; core < kCores; ++core)
+                m_admaAhead[core].push_back(admaSampleNow(core));
     }
 
     void SndEngine::skip(size_t frames)
@@ -693,6 +715,18 @@ namespace ps2x::iop::detail
     }
 
     std::array<int32_t, 2> SndEngine::admaSample(uint32_t core)
+    {
+        if (m_admaAheadOn && m_admaAheadRead < m_admaAhead[core].size())
+        {
+            const std::array<int32_t, 2> v = m_admaAhead[core][m_admaAheadRead];
+            if (core == kCores - 1u)
+                ++m_admaAheadRead; // a frame is done once the last core took it
+            return v;
+        }
+        return admaSampleNow(core);
+    }
+
+    std::array<int32_t, 2> SndEngine::admaSampleNow(uint32_t core)
     {
         if (input[core].source)
             return input[core].next();

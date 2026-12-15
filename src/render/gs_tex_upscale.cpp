@@ -4,6 +4,7 @@
 #include "gs_tex_cache.h"
 #include "gs_tex_disc.h"
 #include "gs_tex_prebake.h"
+#include "tex_pace_rate.h"
 
 #include <algorithm>
 #include <chrono>
@@ -536,8 +537,9 @@ namespace toa::render
             const auto at = [&](double q) { return ms[std::min(ms.size() - 1, static_cast<size_t>(q * static_cast<double>(ms.size())))]; };
             std::fprintf(stderr, "[tex-upscale] esrgan: %u pictures through the network on %s, ms p50 %.1f p99 %.1f max %.1f\n",
                          m_netScaled, m_net ? m_net->device().c_str() : "the stand-in", at(0.5), at(0.99), ms.back());
-            texPaceReport();
         }
+        if (m_mode == TexUpscaleMode::Esrgan)
+            texPaceReport(); // also when the network never ran (its budget's own line says why)
         itemAskReport();
         if (m_disk)
         {
@@ -823,21 +825,50 @@ namespace toa::render
                 static TexPace p;
                 return p;
             }
-            double cap() const { return m_cap; }
-            void presented(double interval)
+            // > 0: the budget is on (auto: its most; read without the lock: set once in the constructor); 0: off.
+            double cap() const { return m_fixed < 0.0 ? kTexPaceRateMax : m_fixed; }
+            void presented(double interval, bool fromShow)
             {
                 std::lock_guard<std::mutex> lock(m_mutex);
+                presentedLocked(interval, fromShow);
+            }
+            // The show thread's feed (one producer: the show thread; a restarted one follows the joined one). It never waits
+            // for the lock (the network thread holds it, at a lower priority): a busy lock parks the interval, the next
+            // present that gets the lock feeds the parked ones first, in order.
+            void presentedFromShow(double interval)
+            {
+                static std::array<double, 64> parked{};
+                static size_t parkedN = 0;
+                std::unique_lock<std::mutex> lock(m_mutex, std::try_to_lock);
+                if (!lock.owns_lock())
+                {
+                    if (parkedN < parked.size())
+                        parked[parkedN++] = interval;
+                    return;
+                }
+                for (size_t i = 0; i < parkedN; ++i)
+                    presentedLocked(parked[i], true);
+                parkedN = 0;
+                presentedLocked(interval, true);
+            }
+            void presentedLocked(double interval, bool fromShow)
+            {
                 m_last = std::chrono::steady_clock::now();
                 if (!(interval > 0.0) || !std::isfinite(interval))
                     return;
+                ++m_hist[std::min<size_t>(static_cast<size_t>(interval / kHistBin), m_hist.size() - 1u)];
+                m_fromShow += fromShow ? 1u : 0u;
                 bool late = false;
+                double median = 0.0;
+                const size_t samples = m_count;
                 if (m_count >= 8u)
                 {
                     std::array<double, 32> v{};
                     const size_t n = std::min<size_t>(m_count, v.size());
                     std::copy(m_recent.begin(), m_recent.begin() + static_cast<std::ptrdiff_t>(n), v.begin());
                     std::nth_element(v.begin(), v.begin() + static_cast<std::ptrdiff_t>(n / 2u), v.begin() + static_cast<std::ptrdiff_t>(n));
-                    late = interval > 1.5 * v[n / 2u] + 1.0;
+                    median = v[n / 2u];
+                    late = interval > 1.5 * median + 1.0;
                 }
                 m_recent[m_at] = interval;
                 m_at = (m_at + 1u) % m_recent.size();
@@ -858,7 +889,14 @@ namespace toa::render
                 else if (m_hold)
                     --m_hold;
                 else
+                {
+                    // pace-rate-1212: auto = clamp(real present period - 12.5 ms, 1, 4) (tex_pace_rate.h); a fixed
+                    // PS2X_NATIVE_TEX_PACE_MS wins.
+                    m_cap = m_fixed < 0.0 ? texPaceRateMs(median, samples) : m_fixed;
+                    m_paceSum += m_cap;
+                    ++m_paceN;
                     m_credit = std::min(m_credit + m_cap, 2.0 * m_cap);
+                }
                 m_wake.notify_all();
             }
             // An item picture waits for the network thread (true) or was taken / given up (false): a paced run waiting in
@@ -911,14 +949,43 @@ namespace toa::render
             void report()
             {
                 std::lock_guard<std::mutex> lock(m_mutex);
+                // Always (esrgan): what the budget saw, also when no slice ran (pace144-1212: at 144 it starved without a line).
+                if (m_presents)
+                    std::fprintf(stderr, "[tex-upscale] esrgan pacer: %llu presents fed (%llu by the show thread), %llu late holds, %llu held presents, "
+                                         "%llu slices, interval p10 %.2f p50 %.2f p90 %.2f ms; pace %s %.2f ms a present (last %.2f)\n",
+                                 static_cast<unsigned long long>(m_presents), static_cast<unsigned long long>(m_fromShow),
+                                 static_cast<unsigned long long>(m_lateHolds), static_cast<unsigned long long>(m_heldPresents),
+                                 static_cast<unsigned long long>(m_slices), histAtLocked(0.10), histAtLocked(0.50), histAtLocked(0.90),
+                                 m_fixed < 0.0 ? "auto (period - 12.5 ms, 1..4), mean" : "fixed (PS2X_NATIVE_TEX_PACE_MS)",
+                                 m_paceN ? m_paceSum / static_cast<double>(m_paceN) : m_cap, m_cap);
+                else
+                    std::fprintf(stderr, "[tex-upscale] esrgan pacer: no presents fed (%s)\n", cap() > 0.0 ? "none shown" : "pace off: PS2X_NATIVE_TEX_PACE_MS=0");
                 if (m_slices)
                     std::fprintf(stderr, "[tex-upscale] esrgan paced runner: %.2f ms a frame, %llu paced slices, %.0f ms spent, %llu late-present holds (%llu late presents without a slice of ours), %llu gave way to an item picture, %llu of %llu presents held (last interval p50 %.1f ms)\n",
-                                 m_cap, static_cast<unsigned long long>(m_slices), m_spentMs, static_cast<unsigned long long>(m_lateHolds),
+                                 m_paceN ? m_paceSum / static_cast<double>(m_paceN) : m_cap, static_cast<unsigned long long>(m_slices), m_spentMs, static_cast<unsigned long long>(m_lateHolds),
                                  static_cast<unsigned long long>(m_lateNotOurs), static_cast<unsigned long long>(m_yields), static_cast<unsigned long long>(m_heldPresents),
                                  static_cast<unsigned long long>(m_presents), medianLocked());
             }
 
         private:
+            // The fed intervals' share `q` from the histogram (kHistBin wide bins; the bin's middle; the last bin holds the rest).
+            double histAtLocked(double q) const
+            {
+                uint64_t n = 0;
+                for (uint32_t c : m_hist)
+                    n += c;
+                if (!n)
+                    return 0.0;
+                const uint64_t want = static_cast<uint64_t>(std::ceil(q * static_cast<double>(n)));
+                uint64_t seen = 0;
+                for (size_t i = 0; i < m_hist.size(); ++i)
+                {
+                    seen += m_hist[i];
+                    if (seen >= want && seen > 0u)
+                        return (static_cast<double>(i) + 0.5) * kHistBin;
+                }
+                return static_cast<double>(m_hist.size()) * kHistBin;
+            }
             double medianLocked() const
             {
                 std::array<double, 32> v{};
@@ -931,19 +998,30 @@ namespace toa::render
             }
             TexPace()
             {
+                // Unset or empty: auto (pace-rate-1212); a number: that many ms a present (0 = off), as before.
                 const char *v = std::getenv("PS2X_NATIVE_TEX_PACE_MS");
-                const double ms = v && *v ? std::strtod(v, nullptr) : 1.0;
-                m_cap = std::isfinite(ms) ? std::clamp(ms, 0.0, 50.0) : 1.0;
+                if (v && *v)
+                {
+                    const double ms = std::strtod(v, nullptr);
+                    m_fixed = std::isfinite(ms) ? std::clamp(ms, 0.0, 50.0) : 1.0;
+                }
+                m_cap = m_fixed < 0.0 ? kTexPaceRateMin : m_fixed;
             }
             std::mutex m_mutex;
             std::condition_variable m_wake;
-            double m_cap = 1.0, m_credit = 0.0, m_est = 0.0, m_spentMs = 0.0;
+            double m_fixed = -1.0;                   // PS2X_NATIVE_TEX_PACE_MS (< 0: auto); constant after the constructor
+            double m_cap = 1.0, m_credit = 0.0, m_est = 0.0, m_spentMs = 0.0; // m_cap: this present's pace (lock)
+            double m_paceSum = 0.0;
+            uint64_t m_paceN = 0;
             uint32_t m_hold = 0;
             uint64_t m_slices = 0, m_lateHolds = 0, m_yields = 0, m_presents = 0, m_heldPresents = 0, m_lateNotOurs = 0, m_sliceAt = 0;
             std::atomic<bool> m_urgentAsk{false};
             std::chrono::steady_clock::time_point m_last{};
             std::array<double, 32> m_recent{};
             size_t m_at = 0, m_count = 0;
+            static constexpr double kHistBin = 0.25; // ms
+            std::array<uint32_t, 512> m_hist{};      // fed intervals, 0..128 ms (the last bin: longer)
+            uint64_t m_fromShow = 0;                 // of them, fed by the show thread's real presents
         };
 
         void texPaceReport() { TexPace::get().report(); }
@@ -991,7 +1069,13 @@ namespace toa::render
     void texUpscalePresented(double intervalMs)
     {
         if (TexPace::get().cap() > 0.0)
-            TexPace::get().presented(intervalMs);
+            TexPace::get().presented(intervalMs, false);
+    }
+
+    void texUpscalePresentedShow(double intervalMs)
+    {
+        if (TexPace::get().cap() > 0.0)
+            TexPace::get().presentedFromShow(intervalMs);
     }
 
     double texUpscalePaceMs() { return TexPace::get().cap(); }

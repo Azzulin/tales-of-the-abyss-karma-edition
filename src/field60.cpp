@@ -1,13 +1,17 @@
 #include "field60.h"
+#include "runtime/ps2_hold.h"
+#include "field60_rules.h"
 
 #include "ps2_runtime.h"
 #include "ps2_runtime_macros.h"
 #include "runtime/ps2_audio.h"
 #include "ps2x/iop/iop_subsystem.h"
+#include "render/thread_cpu.h"
 
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <bit>
 #include <chrono>
 #include <mutex>
 #include <unordered_map>
@@ -57,6 +61,10 @@
 // ran dry in it, played over 50 ms pitched down for a speed dip, switched its time-stretch on, or its smoothed speed is
 // under 0.97 - the EE kept its frames but not real time. The first window after a map change or a retry is not judged
 // (a load leaves the queue low). Late stage "audio". PS2X_FIELD_60_GUARD_AUDIO=0: frame time only.
+// l27 (guard-fix-1212): the prediction scales the 30-tick CPU by the map's measured CPU ratio (60 / 30; Windows reads the
+// CPU from the thread's cycle counter), a map that never ran at 60 here probes under 17 ms, the frames right after an
+// entry / load / step up are settle frames (not measured, only a real stall falls back), and one fall-back moves a learned
+// ratio only part of the way.
 void sub_0032E140_0x32e140(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
 void sub_0028FED0_0x28fed0(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
 void sub_0028EC00_0x28ec00(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
@@ -73,15 +81,15 @@ namespace toa::field60
 namespace
 {
     constexpr uint32_t kRamMask = (32u << 20) - 1u;
-    constexpr uint32_t kTiming = 0x32E140u;     // Sys_UpdateFrameTiming
-    constexpr uint32_t kIntegrator = 0x28FED0u; // the NPC position integrator (census only)
-    constexpr uint32_t kVelocity = 0x28EC00u;   // oCNpc slot 19: sets the per-call move +0x30..0x38
-    constexpr uint32_t kSysPtr = 0x5D802Cu;     // g_Sys
-    constexpr uint32_t kCurrentMap = 0x5D7AE0u; // the field's current map (src/fast_load.cpp)
-    constexpr uint32_t kKickWait = 0x1A4430u; // the function that holds the EE's frame-kick wait (ee_idle_loops)
-    constexpr uint32_t kGamePtr = 0x5D7808u;    // g_Game: +0x3AC mode word
-    constexpr uint32_t kCount30 = 0x5D8074u;    // 30 / (n+1)
-    constexpr uint32_t kCount8 = 0x5D8070u;     // 8 / (n+1)
+    constexpr uint32_t kTiming = TOA_A(0x32E140u);     // Sys_UpdateFrameTiming
+    constexpr uint32_t kIntegrator = TOA_A(0x28FED0u); // the NPC position integrator (census only)
+    constexpr uint32_t kVelocity = TOA_A(0x28EC00u);   // oCNpc slot 19: sets the per-call move +0x30..0x38
+    constexpr uint32_t kSysPtr = TOA_A(0x5D802Cu);     // g_Sys
+    constexpr uint32_t kCurrentMap = TOA_A(0x5D7AE0u); // the field's current map (src/fast_load.cpp)
+    constexpr uint32_t kKickWait = TOA_A(0x1A4430u); // the function that holds the EE's frame-kick wait (ee_idle_loops)
+    constexpr uint32_t kGamePtr = TOA_A(0x5D7808u);    // g_Game: +0x3AC mode word
+    constexpr uint32_t kCount30 = TOA_A(0x5D8074u);    // 30 / (n+1)
+    constexpr uint32_t kCount8 = TOA_A(0x5D8070u);     // 8 / (n+1)
 
     int g_level = 0; // 1 = mode 6, 2 = modes 6 and 9
     std::vector<uint32_t> g_halve;
@@ -89,33 +97,64 @@ namespace
     std::atomic<uint64_t> g_remaps{0}, g_halved{0}, g_integrated{0}, g_integratedActive{0};
     // Test only (PS2X_FIELD_60_COUNT=1, also with the knob off): per 600 field frames, the share of oCNpc (0x5D0BD0)
     // updates whose integrator changed the position (walking vs standing), so the PC can compare the NPC pause share at 60 and 30.
-    constexpr uint32_t kNpcClass = 0x5D0BD0u;
+    constexpr uint32_t kNpcClass = TOA_A(0x5D0BD0u);
     bool g_npcCount = false;
     std::atomic<uint64_t> g_npcCalls{0}, g_npcMoving{0};
     std::unordered_map<uint32_t, std::array<uint8_t, 12>> g_lastPos; // oCNpc position at its last update (g_seenLock)
 
     using Clock = std::chrono::steady_clock;
-    constexpr uint32_t kFrameReturn = 0x11A288u; // Game_Frame's call of the timing function
+    constexpr uint32_t kFrameReturn = TOA_A(0x11A288u); // Game_Frame's call of the timing function
     bool g_guard = true;
     double g_limitMs = 20.8;      // a frame period over this missed its vblank (1.25 x 16.68 ms)
-    constexpr int kLateMax = 6;   // more late frames than this in a 60-frame window: fall back
+    using rules::kLateMax;        // more late frames than this in a 60-frame window: a late window (field60_rules.h)
     // A window whose mean game frame is over 17 ms runs under ~98 % of real time: the sound queue then drains even with few
     // frames over the late limit (PC 1208d: world map / engeve / sai fell back at means 17.9-21.2 ms after 1-3 s of
     // underruns). Such a window is too slow too.
-    constexpr double kMeanMax = 17.0;
-    // Rule a (l22): a dip on the VU / GS side (PC 1208f manor: EE CPU flat, wall 19.25 ms) drains the ~60 ms sound queue in
-    // ~0.4 s, before a 60-frame window ends. A 20-frame sub-window with a mean over kMeanMax, or 3 frames in a row over the
-    // late limit, ends the window early and is judged as too slow at once.
-    constexpr int kSubFrames = 20, kConsecLate = 3;
-    constexpr double kSubMeanMax = 18.5; // l24: a 20-frame mean over 17 ms is ordinary noise (PC 1208g: one 33 ms frame adds 0.8)
-    double g_subSum = 0.0;
-    int g_subN = 0, g_consec = 0;
+    using rules::kMeanMax;
+    // l22 rule a (a 20-frame sub-window / 3 late in a row ending a window early) is gone in l28: one short dip no longer
+    // falls back; a dip that drains the sound falls back on the sound verdict at the window's end, a real stall (3 frames
+    // in a row over twice the late limit) at once.
+    constexpr int kConsecLate = 3;
+    // l28: the 60-tick window's verdict (sustained late windows / consequences / stall, stage by the EE's need):
+    // rules::judge in field60_rules.h; g_lateHist = its late-window history since the step up.
+    uint32_t g_lateHist = 0u;
+    int g_hitches = 0;
+    int g_consec = 0;
     // At 30 one game frame is one tick of game work: the hold's mean EE work per frame predicts the 60-tick frame. A retry
     // waits (the hold goes on) while that is over 15.5 ms, so a map that cannot hold 60 is not retried into a sound cut.
     constexpr double kRetryWorkMax = 15.5;
+    // l27: a map that never ran at 60 on this machine (no CPU ratio and no fall-back ratio of its own) steps up while the
+    // prediction is under kProbeMax: its first 60 windows measure the real cost (a probe; the late rules still guard it).
+    constexpr double kProbeMax = 17.0;
+    // l27 transients: the first kEntrySettle field frames after a map entry or a load do not count toward the 30-tick
+    // window (the load's own work); the first kStepSettle frames after a step up are judged only by a hard rule (3 frames
+    // in a row over twice the late limit: a real stall), and teach nothing.
+    constexpr int kEntrySettle = 60, kStepSettle = 30;
+    int g_entrySettle = 0, g_stepSettle = 0, g_settleConsec = 0;
+    double g_stepCpuR = 1.0; // the CPU ratio the current 60 run stepped up with
     // The calling (EE) thread's CPU time in ms: the hold's EE work per tick at 30 is the CPU time over the window / ticks
     // (wall time minus the frame-kick wait would count the 30-tick idle as work).
+    // l27: Windows reads it from QueryThreadCycleTime (render/thread_cpu.h: TSC cycles while the thread ran, at the TSC rate
+    // measured against steady_clock), not GetThreadTimes: those are charged per clock tick to the thread that runs at the
+    // tick, which mis-counts a thread that runs in short bursts (the EE at 30). tickCpuMs() keeps the old clock for the
+    // diagnostic line. Linux / macOS: CLOCK_THREAD_CPUTIME_ID (exact) for both.
+    double tickCpuMs();
     double threadCpuMs()
+    {
+#if defined(_WIN32)
+        // Cycles since the calling thread started (the guard and the kick-wait hook read it on the EE thread only).
+        const double ms = toa::render::threadCpuMs(0, toa::render::threadCpuNow());
+        static double offset = -1.0; // the tick clock's value when the cycle clock became valid (one continuous scale)
+        if (ms < 0.0)
+            return tickCpuMs();
+        if (offset < 0.0)
+            offset = tickCpuMs() - ms;
+        return ms + offset;
+#else
+        return tickCpuMs();
+#endif
+    }
+    double tickCpuMs()
     {
 #if defined(_WIN32)
         FILETIME c, e, k, u;
@@ -139,6 +178,10 @@ namespace
     // field is spent in the same join, so the 30-tick measure cannot tell real wait from idle.
     double joinWaitMs() { return static_cast<double>(ps2x::iop::IopSubsystem::eeJoinWaitNs()) / 1e6; }
     double g_holdSpin0 = 0.0, g_holdSpinMs = 0.0;
+    double g_holdJoin0 = 0.0, g_holdJoinMs = 0.0; // l29: IOP join wait over the 30-tick window (an unseen map's join estimate)
+    Clock::time_point g_warmUntil{}; // l29: the warm-up after a state load / map entry ends here (field60_rules.h)
+    rules::Visit g_visit;             // l30: this map visit's warm-up counters
+    constexpr double kWarmRetryS = 5.0; // l29: the hold after a warm-up fall-back
     double g_holdCpu0 = 0.0;   // thread CPU ms at the hold window's start
     double g_winCpu0 = 0.0;    // thread CPU ms at the 60-tick window's start
     double g_winJoin0 = 0.0;   // l26: IOP join wait at the window's start
@@ -223,12 +266,65 @@ namespace
     uint32_t g_map = 0xFFFFFFFFu;
     int g_mapFalls = 0;
     bool g_mapLocked = false;
-    // Late stage: wall time the EE spends in the frame-kick wait (sub_001A4430) per frame; the rest of the frame period
-    // is EE work. A window whose mean EE work alone is over the 60-tick frame period (16.67 ms) is "EE" (no wait could
-    // make it fit); else the wait made it late: "GS / present". (Compared with the 20.8 ms late limit before: a mean of
-    // 19.7 ms EE work with no wait was labelled "GS / present".)
-    constexpr double kFrame60Ms = 1000.0 / 60.0;
+    // Late stage (l28): a window whose EE need (CPU without the IOP join spin + IOP join wait per frame) is over the
+    // 60-tick frame period is "EE"; else something else made it late (GS / VU blocking, present): "GS / present". The
+    // frame-kick wait (sub_001A4430) wall time is still measured (log lines, the window lines).
     std::atomic<uint64_t> g_kickWaitUs{0};
+    std::atomic<uint64_t> g_kickCpuNs{0}; // l27: EE thread CPU inside the frame-kick wait (the 30-tick idle field runs there)
+    // l27 test knobs: PS2X_FIELD_60_GUARD_DIAG=1 prints one "[field60] window:" line per 60 field frames at one rate (per
+    // tick: EE CPU on both clocks, IOP join spin, CPU and wall time in the frame-kick wait, IOP join wait, frame period);
+    // PS2X_FIELD_60_GUARD_ALT=<5..120 s> alternates the field between 30 and 60 every that many seconds, with no guard
+    // decision and no learning (both rates measured in one run of one scene).
+    bool g_diag = false;
+    double g_altS = 0.0;
+    bool g_prevAllow = true; // what guardTick returned for the frame that just ended
+    struct DiagWindow
+    {
+        int n = 0;
+        bool at60 = false;
+        uint32_t map = 0xFFFFFFFFu;
+        double cpu0 = 0.0, tick0 = 0.0, spin0 = 0.0, join0 = 0.0, wallMs = 0.0, kickWallMs = 0.0;
+        uint64_t kickCpu0 = 0u;
+    } g_dw;
+    double tickCpuMs();
+    double threadCpuMs();
+    double joinSpinMs();
+    double joinWaitMs();
+    void diagStart(bool at60, uint32_t map)
+    {
+        g_dw.n = 0;
+        g_dw.at60 = at60;
+        g_dw.map = map;
+        g_dw.cpu0 = threadCpuMs();
+        g_dw.tick0 = tickCpuMs();
+        g_dw.spin0 = joinSpinMs();
+        g_dw.join0 = joinWaitMs();
+        g_dw.kickCpu0 = g_kickCpuNs.load(std::memory_order_relaxed);
+        g_dw.wallMs = 0.0;
+        g_dw.kickWallMs = 0.0;
+    }
+    // One game frame ended: it ran at the rate guardTick returned for it (g_prevAllow). A window restarts on a rate change,
+    // a map change, a non-field frame or a frame over 100 ms (a load).
+    void diagFrame(bool field, uint32_t map, double ms, double waitMs)
+    {
+        if (!g_diag)
+            return;
+        if (!field || ms <= 0.0 || ms > 100.0 || map != g_dw.map || g_prevAllow != g_dw.at60)
+        {
+            diagStart(g_prevAllow, map);
+            return;
+        }
+        g_dw.wallMs += ms;
+        g_dw.kickWallMs += waitMs;
+        if (++g_dw.n < 60)
+            return;
+        const double n = static_cast<double>(g_dw.n);
+        const double kickCpu = static_cast<double>(g_kickCpuNs.load(std::memory_order_relaxed) - g_dw.kickCpu0) / 1e6;
+        std::fprintf(stderr, "[field60] window: map %u at %d, %d frames, per tick ms: EE CPU %.2f (tick clock %.2f), IOP join spin %.2f, kick-wait CPU %.2f, kick-wait wall %.2f, IOP join wait %.2f, frame %.2f\n",
+                     map, g_dw.at60 ? 60 : 30, g_dw.n, (threadCpuMs() - g_dw.cpu0) / n, (tickCpuMs() - g_dw.tick0) / n, (joinSpinMs() - g_dw.spin0) / n,
+                     kickCpu / n, g_dw.kickWallMs / n, (joinWaitMs() - g_dw.join0) / n, g_dw.wallMs / n);
+        diagStart(g_dw.at60, map);
+    }
     double g_waitSumMs = 0.0;
     uint64_t g_falls = 0u;
     std::mutex g_seenLock;
@@ -265,9 +361,17 @@ namespace
     }
 
     // One game frame ended (Game_Frame's timing call). Returns whether the field may run at 60 now.
+    bool guardDecide(bool field, uint32_t map);
     bool guardTick(bool field, uint32_t map)
     {
-        const Clock::time_point now = Clock::now();
+        g_prevAllow = guardDecide(field, map);
+        return g_prevAllow;
+    }
+    bool guardDecide(bool field, uint32_t map)
+    {
+        // The settings panel's pause (overlay-1212) does not count: a clock that stands while the game is held, so a
+        // hold is neither a gap ("state load" over 1 s) nor time that runs the holds and retries out.
+        const Clock::time_point now = ps2x::hold::gameNow();
         const bool had = g_last != Clock::time_point{};
         const double ms = had ? std::chrono::duration<double, std::milli>(now - g_last).count() : 0.0;
         const double waitMs = static_cast<double>(g_kickWaitUs.exchange(0u, std::memory_order_relaxed)) / 1000.0;
@@ -275,8 +379,24 @@ namespace
         g_periodMs = ms;
         if (ms > 250.0 || (g_guard && field && map != g_map))
             g_periodSkip = 60; // a state load or a map change: its hitch is not a field frame
+        if (ms > 1000.0 || (g_guard && field && map != g_map))
+        {
+            // l29 warm-up, l30: armed by a state load (> 1 s) or a map entry only, not by a rate switch's hitch
+            g_warmUntil = now + std::chrono::milliseconds(static_cast<int64_t>(rules::kWarmUpS * 1000.0));
+            g_visit = rules::Visit{};
+        }
+        diagFrame(field, map, ms, waitMs);
         if (!g_guard)
             return true;
+        if (g_altS > 0.0)
+        {
+            static Clock::time_point altStart{};
+            if (!field)
+                return true;
+            if (altStart == Clock::time_point{})
+                altStart = now;
+            return static_cast<int64_t>(std::chrono::duration<double>(now - altStart).count() / g_altS) % 2 == 1; // 30 first
+        }
         if (field && map != g_map)
         {
             if (g_mapLocked)
@@ -308,6 +428,7 @@ namespace
         {
             g_entryMap = map;
             g_entry = true;
+            g_entrySettle = kEntrySettle;
             g_fallback = true;
             g_holdUntil = now;
             g_holdWorkMs = 0.0;
@@ -323,36 +444,64 @@ namespace
                 g_holdN = 0;
                 g_holdWorkMs = 0.0;
                 g_holdSpinMs = 0.0;
+                g_holdJoinMs = 0.0;
+                if (ms > 1000.0)
+                    g_entrySettle = kEntrySettle;
+            }
+            else if (g_entrySettle > 0) // l27: a load's / map entry's own frames are not the map's cost
+            {
+                --g_entrySettle;
+                g_holdN = 0;
+                g_holdWorkMs = 0.0;
+                g_holdSpinMs = 0.0;
+                g_holdJoinMs = 0.0;
             }
             else if (g_holdN++ == 0)
             {
                 g_holdCpu0 = eeWorkMs(); // this frame starts the window: CPU without the IOP join spin over the next ticks
                 g_holdSpin0 = joinSpinMs();
+                g_holdJoin0 = joinWaitMs();
             }
             else
             {
                 g_holdWorkMs = eeWorkMs() - g_holdCpu0;
                 g_holdSpinMs = joinSpinMs() - g_holdSpin0;
+                g_holdJoinMs = joinWaitMs() - g_holdJoin0;
             }
             if (now < g_holdUntil || g_holdN < 60) // no full window at 30 yet: no prediction, no step up
                 return false;
             const double holdCpu = g_holdN >= 60 ? g_holdWorkMs / (g_holdN - 1) : 0.0;
             const double holdSpin = g_holdN >= 60 ? g_holdSpinMs / (g_holdN - 1) : 0.0;
             bool joinKnown = false;
-            const double holdJoin = learn::joinFor(g_learn, map, joinKnown); // measured at 60 on this map, else the default
-            const double holdBase = holdCpu + holdJoin;      // the 60-tick frame's EE need: its CPU and its IOP join wait
-            const double holdWork = holdBase * ratioFor(map); // the predicted 60-tick EE work on this machine
-            if (holdWork > kRetryWorkMax)
+            double holdJoin = learn::joinFor(g_learn, map, joinKnown); // measured at 60 on this map, else the default
+            // l29: no map measured yet (the default is 0): half the 30-tick join wait per tick (PC: 3.6 at 30, 1.4-1.7 at 60)
+            const bool joinEst = !joinKnown && !(g_learn.joinDef > 0.0) && g_holdN >= 60;
+            if (joinEst)
+                holdJoin = 0.5 * g_holdJoinMs / (g_holdN - 1);
+            bool cpuKnown = false;
+            const double cpuR = learn::cpuFor(g_learn, map, cpuKnown);  // l27: CPU at 60 / CPU at 30, measured on this map or the default
+            const double holdBase = holdCpu * cpuR + holdJoin; // the 60-tick frame's EE need: its CPU and its IOP join wait
+            const double holdWork = holdBase * ratioFor(map);  // the predicted 60-tick EE work on this machine
+            const auto own = g_learn.maps.find(map);
+            // l29: a map counts as known (the 15.5 limit) once its CPU ratio is measured; a fall-back ratio alone (no good
+            // 60 window yet, e.g. a warm-up fall-back) leaves it a probe (17.0) - PC l28: CPU 14.86 x the default 1.00
+            // + join 1.65 = 16.5 waited for good while the real 60-tick need was ~14.
+            const bool ranAt60 = cpuKnown;
+            (void)own;
+            const double limit = ranAt60 ? kRetryWorkMax : kProbeMax;
+            char cpuText[64];
+            std::snprintf(cpuText, sizeof cpuText, "CPU %.2f x %.2f %s", holdCpu, cpuR, cpuKnown ? "measured" : "default");
+            if (holdWork > limit)
             {
                 if (!g_retryNoted && g_entry)
                 {
                     ++g_entryHeld;
-                    std::fprintf(stderr, "[field60] guard: entry held at 30 (map %u, EE work at 30 %.2f ms per tick, over %.1f; (CPU %.2f + IOP join %.2f %s) x ratio %.2f (%s), IOP join spin %.2f left out), entry hold #%llu\n", map,
-                                 holdWork, kRetryWorkMax, holdCpu, holdJoin, joinKnown ? "measured" : "default", ratioFor(map), learn::className(g_class), holdSpin, static_cast<unsigned long long>(g_entryHeld));
+                    std::fprintf(stderr, "[field60] guard: entry held at 30 (map %u, EE work at 30 %.2f ms per tick, over %.1f (%s); (%s + IOP join %.2f %s) x ratio %.2f (%s), IOP join spin %.2f left out), entry hold #%llu\n", map,
+                                 holdWork, limit, ranAt60 ? "known map" : "probe", cpuText, holdJoin, joinKnown ? "measured" : joinEst ? "estimate" : "default", ratioFor(map), learn::className(g_class), holdSpin, static_cast<unsigned long long>(g_entryHeld));
                 }
                 else if (!g_retryNoted)
-                    std::fprintf(stderr, "[field60] guard: retry waits (map %u, EE work at 30 %.2f ms per tick, over %.1f; (CPU %.2f + IOP join %.2f %s) x ratio %.2f (%s), IOP join spin %.2f left out)\n", map, holdWork,
-                                 kRetryWorkMax, holdCpu, holdJoin, joinKnown ? "measured" : "default", ratioFor(map), learn::className(g_class), holdSpin);
+                    std::fprintf(stderr, "[field60] guard: retry waits (map %u, EE work at 30 %.2f ms per tick, over %.1f (%s); (%s + IOP join %.2f %s) x ratio %.2f (%s), IOP join spin %.2f left out)\n", map, holdWork,
+                                 limit, ranAt60 ? "known map" : "probe", cpuText, holdJoin, joinKnown ? "measured" : joinEst ? "estimate" : "default", ratioFor(map), learn::className(g_class), holdSpin);
                 g_retryNoted = true;
                 g_holdWorkMs = 0.0;
                 g_holdN = 0;
@@ -369,16 +518,20 @@ namespace
             g_audArmed = false;
             g_stepPred = holdBase;
             g_stepCpu = holdCpu;
+            g_stepCpuR = cpuR;
+            g_stepSettle = kStepSettle;
+            g_settleConsec = 0;
+            g_lateHist = 0u;
             if (g_entry)
             {
                 g_entry = false;
-                std::fprintf(stderr, "[field60] guard: entry steps up to 60 (map %u, EE work at 30 %.2f ms per tick; (CPU %.2f + IOP join %.2f %s) x ratio %.2f (%s), IOP join spin %.2f left out)\n", map, holdWork, holdCpu,
-                             holdJoin, joinKnown ? "measured" : "default", ratioFor(map), learn::className(g_class), holdSpin);
+                std::fprintf(stderr, "[field60] guard: entry steps up to 60 (map %u, EE work at 30 %.2f ms per tick, under %.1f (%s); (%s + IOP join %.2f %s) x ratio %.2f (%s), IOP join spin %.2f left out)\n", map, holdWork,
+                             limit, ranAt60 ? "known map" : "probe", cpuText, holdJoin, joinKnown ? "measured" : joinEst ? "estimate" : "default", ratioFor(map), learn::className(g_class), holdSpin);
                 return true;
             }
             g_retryAt = now;
-            std::fprintf(stderr, "[field60] guard: retry 60 after a %.0f s hold (map %u, EE work at 30 %.2f ms per tick; (CPU %.2f + IOP join %.2f %s) x ratio %.2f (%s), IOP join spin %.2f left out)\n", g_holdS, map,
-                         holdWork, holdCpu, holdJoin, joinKnown ? "measured" : "default", ratioFor(map), learn::className(g_class), holdSpin);
+            std::fprintf(stderr, "[field60] guard: retry 60 after a %.0f s hold (map %u, EE work at 30 %.2f ms per tick, under %.1f (%s); (%s + IOP join %.2f %s) x ratio %.2f (%s), IOP join spin %.2f left out)\n", g_holdS, map,
+                         holdWork, limit, ranAt60 ? "known map" : "probe", cpuText, holdJoin, joinKnown ? "measured" : joinEst ? "estimate" : "default", ratioFor(map), learn::className(g_class), holdSpin);
             return true;
         }
         if (!field || !had)
@@ -390,81 +543,127 @@ namespace
             g_audArmed = false;
             return !field; // the very first field frame waits for its entry window too (no 60-tick frame in a load)
         }
+        if (g_stepSettle > 0)
+        {
+            // l27: the frames right after a step up (the switch itself, caches, the pipelines filling): only a real stall
+            // falls back, and it teaches nothing and does not count toward the map's lock.
+            --g_stepSettle;
+            g_settleConsec = ms > 2.0 * g_limitMs ? g_settleConsec + 1 : 0;
+            if (g_settleConsec >= kConsecLate)
+            {
+                g_stepSettle = 0;
+                g_stepPred = 0.0;
+                g_fallback = true;
+                g_holdWorkMs = 0.0;
+                g_holdN = 0;
+                g_holdUntil = now + std::chrono::milliseconds(static_cast<int64_t>(g_holdS * 1000.0));
+                ++g_falls;
+                std::fprintf(stderr, "[field60] guard: fall back to 30 (settle: %d frames in a row over %.1f ms right after the step up; teaches nothing), hold %d s, fall-back #%llu\n",
+                             kConsecLate, 2.0 * g_limitMs, static_cast<int>(g_holdS), static_cast<unsigned long long>(g_falls));
+                return false;
+            }
+            g_sumMs = 0.0;
+            g_waitSumMs = 0.0;
+            g_count = 0;
+            g_late = 0;
+            g_audArmed = false;
+            return true;
+        }
         if (g_count == 0 && !g_audArmed)
             g_aud0 = ps2_audio::health(); // the first window's start: judged from the next window on
         if (g_count == 0)
         {
             g_winCpu0 = eeWorkMs();
             g_winJoin0 = joinWaitMs();
-            g_subSum = 0.0;
-            g_subN = 0;
             g_consec = 0;
+            g_hitches = 0;
         }
         g_sumMs += ms < 100.0 ? ms : 100.0;
         g_waitSumMs += waitMs < 100.0 ? waitMs : 100.0;
         if (ms > g_limitMs)
             ++g_late;
-        g_consec = ms > g_limitMs ? g_consec + 1 : 0;
-        g_subSum += ms < 100.0 ? ms : 100.0;
-        const char *early = nullptr;
-        if (g_consec >= kConsecLate)
-            early = "3 late in a row";
-        if (++g_subN >= kSubFrames)
-        {
-            if (g_subSum / g_subN > kSubMeanMax)
-                early = "20-frame mean";
-            g_subSum = 0.0;
-            g_subN = 0;
-        }
-        if (++g_count < 60 && !early)
+        if (ms > rules::kHitchMs)
+            ++g_hitches;
+        // l28: only a real stall ends a window early (3 frames in a row over twice the late limit); it falls back but
+        // teaches nothing (one stall is not the map's cost).
+        g_consec = ms > 2.0 * g_limitMs ? g_consec + 1 : 0;
+        const bool stall = g_consec >= kConsecLate;
+        if (++g_count < 60 && !stall)
             return true;
         const int frames = g_count;
         const double mean = g_sumMs / g_count;
         const double waitMean = g_waitSumMs / g_count;
         const int late = g_late;
+        const int hitches = g_hitches;
         g_sumMs = 0.0;
         g_waitSumMs = 0.0;
         g_count = 0;
         g_late = 0;
-        const double cpu60 = (eeWorkMs() - g_winCpu0) / frames;
-        const double join60 = (joinWaitMs() - g_winJoin0) / frames;
+        const double cpu60 = (eeWorkMs() - g_winCpu0) / frames;   // EE CPU per frame without the IOP join spin
+        const double join60 = (joinWaitMs() - g_winJoin0) / frames; // IOP join wait per frame
+        const double need = cpu60 + join60; // l28: what the EE really needs per 60-tick frame (no GS / VU blocking in it)
         const std::string audio = audioVerdict();
-        const bool slowMean = mean > kMeanMax || early != nullptr;
-        if (late <= kLateMax && !slowMean && audio.empty())
+        rules::Window win;
+        win.frames = frames;
+        win.late = late;
+        win.hitches = hitches;
+        win.mean = mean;
+        win.cpu = cpu60;
+        win.join = join60;
+        win.stall = stall;
+        win.audio = !audio.empty();
+        win.warm = now < g_warmUntil;
+        win.underrun = audio.find("underrun") != std::string::npos;
+        win.speed = ps2_audio::health().speed;
+        const rules::Verdict verdict = rules::judge(g_lateHist, win, g_visit);
+        const int lateRecent = verdict.lateRecent;
+        if (verdict.kind == rules::Kind::LateIgnored)
+        {
+            if (verdict.why == rules::Why::Warm)
+                std::fprintf(stderr, "[field60] guard: warm-up window ignored (%d of %d frames over %.1f ms, mean %.2f ms; EE need %.2f = CPU %.2f + IOP join %.2f%s%s)\n",
+                             late, frames, g_limitMs, mean, need, cpu60, join60, audio.empty() ? "" : "; audio: ", audio.c_str());
+            else
+                std::fprintf(stderr, "[field60] guard: late window ignored (%d of %d frames over %.1f ms, mean %.2f ms; EE need %.2f = CPU %.2f + IOP join %.2f; %d of the last %d windows late)\n",
+                             late, frames, g_limitMs, mean, need, cpu60, join60, lateRecent, rules::kSustainSpan);
+            return true; // neither good nor a fall-back: teaches nothing
+        }
+        if (verdict.kind == rules::Kind::Good && win.warm)
+            return true; // l29: a good warm-up window teaches nothing either (its CPU is not the map's)
+        if (verdict.kind == rules::Kind::Good)
         {
             if (g_retryAt != Clock::time_point{} && now - g_retryAt > std::chrono::seconds(60))
                 g_holdS = kHoldFirst; // stable for a minute: the next fall-back starts from the first hold again
-            // A good 60 window: a lower real ratio than the learned one pulls it down a little (a lighter load, a faster PC).
+            // A good 60 window: the measured CPU ratio, the map's IOP join, and the ratio decays toward the real need.
             if (g_stepPred > 0.5)
             {
-                const bool fresh = learn::learnJoin(g_learn, map, join60); // a new map / first 60 window this session: save now
-                if (g_stepCpu + join60 > 0.5)
-                    learn::learnGood(g_learn, g_class, map, (mean - waitMean) / (g_stepCpu + join60));
+                bool fresh = learn::learnJoin(g_learn, map, join60); // a new map / first 60 window this session: save now
+                if (g_stepCpu > 0.5 && learn::learnCpu(g_learn, map, cpu60 / g_stepCpu)) // l27: the measured CPU ratio
+                    fresh = true;
+                if (g_stepCpu * g_stepCpuR + join60 > 0.5)
+                    learn::learnGood(g_learn, g_class, map, need / (g_stepCpu * g_stepCpuR + join60));
                 if (fresh || ++g_goodSinceSave >= 30 || std::fabs(ratioNow() - g_savedRatio) >= 0.05) // ~30 s, or a real move
                     learnSave();
             }
             return true;
         }
         const bool soon = g_retryAt != Clock::time_point{} && now - g_retryAt < std::chrono::seconds(60);
-        g_holdS = soon ? (g_holdS * 2.0 > kHoldMax ? kHoldMax : g_holdS * 2.0) : kHoldFirst;
-        const double work = mean - waitMean;
-        const bool lock = ++g_mapFalls >= kFallsPerMap;
-        if (g_stepPred > 0.5 && (late > kLateMax || slowMean) && work > kFrame60Ms)
+        g_holdS = verdict.why == rules::Why::WarmUnderrun ? kWarmRetryS // l29: a short hold; the retry still needs a prediction under the limit
+                  : soon ? (g_holdS * 2.0 > kHoldMax ? kHoldMax : g_holdS * 2.0) : kHoldFirst;
+        const bool eeStage = verdict.eeStage;
+        // A confirmed fall-back (sustained or with a consequence, not a stall) counts toward the map's lock; one for the
+        // EE (its need over the frame) teaches the ratio by at most a capped step (field60_learn.h).
+        const bool lock = verdict.confirmed && (++g_mapFalls >= kFallsPerMap || verdict.lockNow); // l30: GS-bound: at once
+        if (verdict.teach && g_stepPred > 0.5)
         {
-            // Every fall-back for the EE's work teaches the ratio (an early one, a few frames only, by half as much); one
-            // for the GS / present (the EE's work fits the frame) or the sound teaches nothing.
             const double before = ratioFor(map);
             bool known0 = false;
-            const bool measured = frames >= 20; // 20+ frames: its join is a measure (3 late frames alone are a stall)
-            if (measured)
-                learn::learnJoin(g_learn, map, join60);
-            const double base = g_stepCpu + (measured ? join60 : learn::joinFor(g_learn, map, known0));
-            const double observed = base > 0.5 ? work / base : learn::kRatioMax; // no prediction under it: the largest
-            const bool shortWindow = early != nullptr && frames < 20; // a few late frames may be one stall: half weight
-            learn::learnFall(g_learn, g_class, map, observed, shortWindow);
-            std::fprintf(stderr, "[field60] learn: map %u, prediction %.2f ms, real EE work %.2f ms (x%.2f) -> ratio %.2f -> %.2f (%s; class %.2f)%s; real EE CPU %.2f + IOP join %.2f, IOP join for this map %.2f; stepped up at %.2f\n",
-                         map, base, work, observed, before, ratioFor(map), learn::className(g_class), ratioNow(), shortWindow ? ", short window: half weight" : "", cpu60, join60,
-                         learn::joinFor(g_learn, map, known0), g_stepPred);
+            learn::learnJoin(g_learn, map, join60); // no CPU ratio from a late window (a blocked EE reads low CPU per tick)
+            const double base = g_stepCpu * g_stepCpuR + join60;
+            const double observed = base > 0.5 ? need / base : learn::kRatioMax;
+            learn::learnFall(g_learn, g_class, map, observed, false);
+            std::fprintf(stderr, "[field60] learn: map %u, prediction %.2f ms, real EE need %.2f ms (x%.2f) -> ratio %.2f -> %.2f (%s; class %.2f); real EE CPU %.2f + IOP join %.2f, IOP join for this map %.2f, CPU ratio %.2f; stepped up at %.2f\n",
+                         map, base, need, observed, before, ratioFor(map), learn::className(g_class), ratioNow(), cpu60, join60,
+                         learn::joinFor(g_learn, map, known0), learn::cpuFor(g_learn, map, known0), g_stepPred);
         }
         if (lock)
         {
@@ -477,15 +676,20 @@ namespace
         g_fallback = true;
         g_holdWorkMs = 0.0;
         g_holdN = 0;
+        g_lateHist = 0u;
         g_holdUntil = now + std::chrono::milliseconds(static_cast<int64_t>(g_holdS * 1000.0));
         ++g_falls;
         if (!audio.empty())
             ++g_audioFalls;
-        std::fprintf(stderr, "[field60] guard: fall back to 30 (%d of %d frames over %.1f ms, mean %.2f ms: EE work %.2f, kick wait %.2f, EE CPU %.2f; late: %s), %s, fall-back #%llu%s\n",
-                     late, frames, g_limitMs, mean, work, waitMean, cpu60,
-                     late > kLateMax || slowMean ? (work > kFrame60Ms ? "EE" : "GS / present") : ("audio: " + audio).c_str(),
+        const std::string why = verdict.why == rules::Why::Stall ? std::string("stall: 3 frames in a row over ") + std::to_string(static_cast<int>(2.0 * g_limitMs)) + " ms; teaches nothing"
+                                : verdict.why == rules::Why::Audio ? "audio: " + audio
+                                : verdict.why == rules::Why::WarmUnderrun ? "warm-up: " + audio + "; teaches nothing"
+                                : verdict.why == rules::Why::Hitches ? std::to_string(hitches) + " frames over " + std::to_string(static_cast<int>(rules::kHitchMs)) + " ms"
+                                                                     : std::to_string(lateRecent) + " of the last " + std::to_string(rules::kSustainSpan) + " windows late";
+        std::fprintf(stderr, "[field60] guard: fall back to 30 (%d of %d frames over %.1f ms, mean %.2f ms: EE need %.2f = CPU %.2f + IOP join %.2f, kick wait %.2f; late: %s; %s%s), %s, fall-back #%llu\n",
+                     late, frames, g_limitMs, mean, need, cpu60, join60, waitMean, eeStage ? "EE" : "GS / present", why.c_str(), verdict.gsBound ? "; GS-bound" : "",
                      lock ? "this map stays at 30" : (std::string("hold ") + std::to_string(static_cast<int>(g_holdS)) + " s").c_str(),
-                     static_cast<unsigned long long>(g_falls), early ? (std::string(" (early: ") + early + ")").c_str() : "");
+                     static_cast<unsigned long long>(g_falls));
         if (lock)
             g_mapLocked = true;
         return false;
@@ -585,7 +789,11 @@ namespace
     void kickWait(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     {
         const Clock::time_point t0 = Clock::now();
+        const double c0 = threadCpuMs();
         g_kickOrig(rdram, ctx, runtime);
+        const double cpu = threadCpuMs() - c0;
+        if (cpu > 0.0)
+            g_kickCpuNs.fetch_add(static_cast<uint64_t>(cpu * 1e6), std::memory_order_relaxed);
         g_kickWaitUs.fetch_add(static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - t0).count()),
                                std::memory_order_relaxed);
     }
@@ -741,7 +949,7 @@ namespace
     // World map (FIELD overlay field_sub_00685FF0): each tick the party moves by the stick velocity turned by the
     // camera yaw in sub 0x6BC100 (called from 0x6885DC), then the result is added to the party position (M+0x5C8 /
     // 0x5D0, M+0x574 / 0x57C). At 60 ticks the turned step is halved, so the party keeps its 30-tick wall-clock speed.
-    constexpr uint32_t kWmTurn = 0x6BC100u, kWmMoveReturn = 0x6885E4u;
+    constexpr uint32_t kWmTurn = TOA_A(0x6BC100u), kWmMoveReturn = TOA_A(0x6885E4u);
     PS2Runtime::RecompiledFunction g_wmTurnOrig = nullptr;
     std::atomic<uint64_t> g_wmHalved{0};
     void wmTurn(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
@@ -779,8 +987,8 @@ namespace
     // +0x4C44 down. At 60 ticks the mover and the spawner run on every second tick, the mover's step is halved (see
     // wmSymbols) and the three counters are put back on the other tick, so symbols spawn, roam and meet the party at
     // their 30-tick wall-clock rate.
-    constexpr uint32_t kWmParty = 0x685FF0u, kWmSymbols = 0x69DFA0u, kWmSpawn = 0x6A0A40u, kWmContact = 0x679980u;
-    constexpr uint32_t kWmMgr = 0x5D9008u, kWmSlots = 5u, kWmSlotSize = 0xCF0u;
+    constexpr uint32_t kWmParty = TOA_A(0x685FF0u), kWmSymbols = TOA_A(0x69DFA0u), kWmSpawn = TOA_A(0x6A0A40u), kWmContact = TOA_A(0x679980u);
+    constexpr uint32_t kWmMgr = TOA_A(0x5D9008u), kWmSlots = 5u, kWmSlotSize = 0xCF0u;
     PS2Runtime::RecompiledFunction g_wmPartyOrig = nullptr, g_wmSymbolsOrig = nullptr, g_wmSpawnOrig = nullptr,
                                    g_wmContactOrig = nullptr;
     std::atomic<uint32_t> g_wmTick{0};
@@ -901,7 +1109,7 @@ namespace
     // the move scaled to 30 ticks (x 2 / step) and the real move is put back after, so walk and run switch at the same
     // stick as at 30. The only run-state setter by speed in the field (0x302 is set only here and in 0x21BC30, a reset);
     // NPCs get motions from scripts and the world map party picks run from the stick (> 0.9, FIELD 0x685FF0).
-    constexpr uint32_t kWalkRun = 0x21C320u;
+    constexpr uint32_t kWalkRun = TOA_A(0x21C320u);
     std::atomic<uint64_t> g_walkRunScaled{0};
     void walkRun(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     {
@@ -931,7 +1139,7 @@ namespace
     // The leader's push-through (collision test sub_0028DDB0): while the leader (flag 0x20) keeps walking into a pushable
     // actor the global 0x5D7BC0 counts up once per blocked tick; at 30 (0x1E) the move goes through. At 60 ticks that is
     // 0.5 s instead of 1 s, so at 60 the game sees half of a host-side count (60 blocked ticks = 1 s go through).
-    constexpr uint32_t kPushTest = 0x28DDB0u, kPushCount = 0x5D7BC0u;
+    constexpr uint32_t kPushTest = TOA_A(0x28DDB0u), kPushCount = TOA_A(0x5D7BC0u);
     uint32_t g_pushTicks = 0u; // EE thread only
     void pushTest(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     {
@@ -1038,11 +1246,27 @@ void install(PS2Runtime &runtime)
     if (const char *h = std::getenv("PS2X_FIELD_60_HALVE"))
         g_halve = std::string_view(h) == "none" ? std::vector<uint32_t>{} : parseList(h);
     else
-        g_halve = {0x5D0BD0u};
+        g_halve = {TOA_A(0x5D0BD0u)};
     if (const char *g = std::getenv("PS2X_FIELD_60_GUARD"); g && std::string_view(g) == "0")
         g_guard = false;
     if (const char *g = std::getenv("PS2X_FIELD_60_GUARD_AUDIO"); g && std::string_view(g) == "0")
         g_guardAudio = false;
+    if (const char *g = std::getenv("PS2X_FIELD_60_GUARD_DIAG"); g && std::string_view(g) == "1")
+    {
+        g_diag = true;
+        std::fprintf(stderr, "[field60] guard window lines on (PS2X_FIELD_60_GUARD_DIAG=1)\n");
+    }
+    if (const char *g = std::getenv("PS2X_FIELD_60_GUARD_ALT"); g && *g)
+    {
+        const double sec = std::strtod(g, nullptr);
+        if (sec >= 5.0 && sec <= 120.0 && g_guard)
+        {
+            g_altS = sec;
+            std::fprintf(stderr, "[field60] guard test: the field alternates 30 / 60 every %.0f s (PS2X_FIELD_60_GUARD_ALT): no guard decision, no learning\n", sec);
+        }
+        else
+            std::fprintf(stderr, "[field60] PS2X_FIELD_60_GUARD_ALT=%s: not 5..120 s with the guard on, ignored\n", g);
+    }
     if (const char *g = std::getenv("PS2X_FIELD_60_GUARD_MS"))
     {
         const double ms = std::strtod(g, nullptr);
@@ -1061,7 +1285,8 @@ void install(PS2Runtime &runtime)
         g_class = learn::rateClass(hz);
         const char *lv = std::getenv("PS2X_FIELD_60_LEARN");
         const char *mtvu = std::getenv("PS2X_MTVU");
-        const char *off = lv && std::string_view(lv) == "0" ? "PS2X_FIELD_60_LEARN=0"
+        const char *off = g_altS > 0.0 ? "PS2X_FIELD_60_GUARD_ALT test"
+                          : lv && std::string_view(lv) == "0" ? "PS2X_FIELD_60_LEARN=0"
                           : mtvu && std::string_view(mtvu) == "0" ? "PS2X_MTVU=0, the gates' --det"
                           : g_learnFile.empty() ? "no data folder" : nullptr;
         if (off)
@@ -1075,9 +1300,9 @@ void install(PS2Runtime &runtime)
             g_learn = learn::load(g_learnFile, g_exeId, why);
             learn::startSession(g_learn);
             g_writer = new learn::Writer(g_learnFile); // never freed: its thread may still write at the process end
-            std::fprintf(stderr, "[field60] learn: %s, %s, session %u, ratio %.2f (%s; %u fall-back(s) learned), %zu map(s) kept at 30, IOP join %.2f ms for an unmeasured map (%zu map(s) known)\n",
+            std::fprintf(stderr, "[field60] learn: %s, %s, session %u, ratio %.2f (%s; %u fall-back(s) learned), %zu map(s) kept at 30, IOP join %.2f ms for an unmeasured map (%zu map(s) known), CPU ratio %.2f for an unmeasured map\n",
                          g_learnFile.filename().string().c_str(), why.c_str(), g_learn.session, ratioNow(),
-                         learn::className(g_class), g_learn.falls[g_class], g_learn.locks.size(), g_learn.joinDef, g_learn.maps.size());
+                         learn::className(g_class), g_learn.falls[g_class], g_learn.locks.size(), g_learn.joinDef, g_learn.maps.size(), g_learn.cpuDef);
             learnSave();
         }
         g_kickOrig = runtime.lookupFunction(kKickWait);

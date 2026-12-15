@@ -30,6 +30,26 @@ REGIONS = (
     ('.data', 0x005D0540, 0x005D7800),    # that table, more data
 )
 
+# The Japanese release (SLPS_255.86, VER 1.05; toa_jp): the same layout, found by matching the USA ranges' bytes
+# (the VU microcode is byte-identical, 0x5700 higher); its text ends 0x10 after the USA one moved up (a function at
+# 0x003C9720 the static initialisers call).
+JP = {
+    'sha1': '2d49d09817f38849273cbbf899a8387ebc808fd8',
+    'image': (0x00100000, 0x00100, 0x004D9900),
+    'bss_end': 0x0064E000,
+    'regions': (
+        ('.text', 0x00100000, 0x003C9740),
+        ('.data', 0x003C9740, 0x003C9780),
+        ('.vutext', 0x003C9780, 0x003F5540),
+        ('.data', 0x003F5540, 0x003F5778),
+        ('.text', 0x003F5778, 0x003F5A50),
+        ('.data', 0x003F5A50, 0x003F5DE8),
+        ('.text', 0x003F5DE8, 0x003F6CA0),
+        ('.data', 0x003F6CA0, 0x005CAE00),
+        ('.text', 0x005CAE00, 0x005D2490),  # 289 static initialisers, table at 0x005D2490
+        ('.data', 0x005D2490, 0x005D9900),
+    ),
+}
 SHT_PROGBITS, SHT_NOBITS, SHT_STRTAB = 1, 8, 3
 SHF_WRITE, SHF_ALLOC, SHF_EXECINSTR = 1, 2, 4
 FLAGS = {'.text': SHF_ALLOC | SHF_EXECINSTR, '.vutext': SHF_ALLOC | SHF_EXECINSTR,
@@ -42,16 +62,22 @@ def main():
         return 2
     src, dst = sys.argv[1], sys.argv[2]
     data = open(src, 'rb').read()
-    if hashlib.sha1(data).hexdigest() != SHA1:
-        print('error: %s is not SLUS_213.86 of the USA disc (run tools/disc.py extract)' % src, file=sys.stderr)
+    digest = hashlib.sha1(data).hexdigest()
+    if digest == JP['sha1']:
+        image, bss_end, regions = JP['image'], JP['bss_end'], JP['regions']
+    elif digest == SHA1:
+        image, bss_end, regions = IMAGE, BSS_END, REGIONS
+    else:
+        print('error: %s is neither SLUS_213.86 of the USA disc nor SLPS_255.86 of the Japanese disc (run tools/disc.py '
+              'extract)' % src, file=sys.stderr)
         return 1
-    addr, off, size = IMAGE
-    assert REGIONS[0][1] == addr and REGIONS[-1][2] == addr + size
-    assert all(a[2] == b[1] for a, b in zip(REGIONS, REGIONS[1:]))
+    addr, off, size = image
+    assert regions[0][1] == addr and regions[-1][2] == addr + size
+    assert all(a[2] == b[1] for a, b in zip(regions, regions[1:]))
 
     names = b'\0'
     name_off = {}
-    for n in ['.shstrtab'] + sorted({r[0] for r in REGIONS} | {'.bss'}):
+    for n in ['.shstrtab'] + sorted({r[0] for r in regions} | {'.bss'}):
         name_off[n] = len(names)
         names += n.encode() + b'\0'
 
@@ -65,11 +91,11 @@ def main():
     shoff = len(out)
 
     sh = [struct.pack('<10I', *([0] * 10))]
-    for n, lo, hi in REGIONS:
+    for n, lo, hi in regions:
         sh.append(struct.pack('<10I', name_off[n], SHT_PROGBITS, FLAGS[n], lo, off + lo - addr, hi - lo, 0, 0,
                               8 if n == '.vutext' else 4, 0))
     end = addr + size
-    sh.append(struct.pack('<10I', name_off['.bss'], SHT_NOBITS, FLAGS['.bss'], end, off + size, BSS_END - end,
+    sh.append(struct.pack('<10I', name_off['.bss'], SHT_NOBITS, FLAGS['.bss'], end, off + size, bss_end - end,
                           0, 0, 16, 0))
     shstrndx = len(sh)
     sh.append(struct.pack('<10I', name_off['.shstrtab'], SHT_STRTAB, 0, 0, strtab_off, len(names), 0, 0, 1, 0))
@@ -83,9 +109,9 @@ def main():
     with open(tmp, 'wb') as o:
         o.write(out)
     os.replace(tmp, dst)
-    for n, lo, hi in REGIONS:
+    for n, lo, hi in regions:
         print('%-8s %08X-%08X %8d bytes' % (n, lo, hi, hi - lo))
-    print('.bss     %08X-%08X %8d bytes' % (end, BSS_END, BSS_END - end))
+    print('.bss     %08X-%08X %8d bytes' % (end, bss_end, bss_end - end))
     print('wrote', dst)
     return 0
 

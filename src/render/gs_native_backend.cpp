@@ -1,3 +1,4 @@
+#include "runtime/gs/gs_live_backend.h"
 #include "gs_native_backend.h"
 
 #include "gs_memory.h"
@@ -217,7 +218,7 @@ namespace toa::render
         // also goes to the native renderer (its own copy of GS memory, GSMemory), and Present shows the renderer's
         // frame buffer at PS2X_GS_SCALE through the same read circuits. When the GPU path fails it says why once and
         // the CPU GS's frames are shown from then on.
-        class NativeBackend final : public GSRasterBackend, public GSBackendStateAccess, public NativeFrameSink
+        class NativeBackend final : public GSRasterBackend, public GSBackendStateAccess, public NativeFrameSink, public GSLiveBackend
         {
         public:
             NativeBackend(std::unique_ptr<Device> device, uint32_t scale, bool exact, bool swRounding, bool gpuTextures, const char *comparePath, bool uploadKnobsDefault)
@@ -979,6 +980,8 @@ namespace toa::render
             // returned); else the CPU merge.
             PresentationFrame Present(const GSPresentationRequest &request) override
             {
+                m_lastRequest = request; // overlay-1212: a re-present while the EE is held merges this one again
+                m_haveLastRequest = true;
                 lbTouch(); lbReport(false); lbFlights(); // level B
                 const Timed timed(m_ft, Timed::Field); // PS2X_NATIVE_FRAME_TIMING=1 only
                 const bool attached = m_presenter && m_presenter->attached();
@@ -1052,6 +1055,27 @@ namespace toa::render
             }
 
             bool PresentsItself() const override { return m_presenter && m_presenter->attached(); }
+            bool RepresentLast() override
+            {
+                if (!m_presenter || !m_presenter->attached())
+                    return false;
+                if (m_presenter->representLast())
+                    return true; // the warp ring's newest picture, or the CPU path's last one
+                // A plain GPU merge: merged again from the last present's request (targets looked up, synced and
+                // refreshed as for a present; between: no field counted, no timing summary).
+                return m_haveLastRequest && gpuPresent(m_lastRequest, true);
+            }
+            bool LiveSetting(const char *key, int value) override
+            {
+                const char *renderer = std::getenv("PS2X_GS_RENDERER"); // Vulkan only, as at start (makeGsBackend)
+                if (!key || std::strcmp(key, "texUpscale") != 0 || value < 0 || value > 2 || // esrgan: at start only
+                    m_renderer->texUpscaleMode() == TexUpscaleMode::Esrgan ||
+                    (renderer && std::strcmp(renderer, "native-dx12") == 0))
+                    return false;
+                static constexpr TexUpscaleMode kModes[] = {TexUpscaleMode::Off, TexUpscaleMode::Xbrz2, TexUpscaleMode::Hybrid2};
+                m_renderer->switchTexUpscale(kModes[value]);
+                return true;
+            }
 
             // h1 (PS2X_FRAME_RATE above 60, gs_native_frame_rate.cpp): an in-between image into the window, merged as a
             // field's but without its bookkeeping (field count, report, fail/compare checks, read-back). Only while the
@@ -1059,6 +1083,8 @@ namespace toa::render
             // only): else the field's own present alone.
             void PresentBetween(const GSPresentationRequest &request) override
             {
+                m_lastRequest = request; // overlay-1212 (RepresentLast)
+                m_haveLastRequest = true;
                 lbTouch(); // level B
                 if (!BetweenShown())
                     return; // nothing shown: no in-between row (the real frame's row keeps running)
@@ -1087,6 +1113,8 @@ namespace toa::render
 
             bool WarpKeep(const GSPresentationRequest &request) override
             {
+                m_lastRequest = request; // overlay-1212 (RepresentLast)
+                m_haveLastRequest = true;
                 lbTouch(); // level B
                 if (!WarpSupported())
                     return false;
@@ -1825,6 +1853,9 @@ namespace toa::render
             }
 
             // n3 S5a: the next asked screenshot is due at this real field.
+            GSPresentationRequest m_lastRequest{}; // overlay-1212 (RepresentLast)
+            bool m_haveLastRequest = false;
+
             bool shotDue(const GSPresentationRequest &request) const
             {
                 return !m_shotFields.empty() && request.vsyncTick >= m_shotFields.back();

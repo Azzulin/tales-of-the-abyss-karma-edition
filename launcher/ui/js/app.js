@@ -17,6 +17,7 @@ export const state = {
   states: [],
   running: false,
   startedAt: 0,
+  stopping: null, // after Stop until the launcher reports the end: { since, overdue }
   lastRun: null,
   page: 'play',
   texImporting: false, // settings.js: a texture pack import runs (Play is off)
@@ -74,7 +75,15 @@ const renderers = {
   tools: renderTools,
 };
 
+// Pages that depend on the chosen disc's release follow it in the rail (Cheats: both releases since cheats-jp).
+function syncRail() {
+  const item = document.querySelector('.rail__item[data-page="cheats"]');
+  if (item) item.hidden = !cheatsShown();
+}
+
 export function rerender(page = state.page) {
+  syncRail();
+  if (page === 'cheats' && !cheatsShown()) { show('play'); return; }
   const section = document.getElementById(`page-${page}`);
   if (section && state.init) renderers[page](section);
 }
@@ -135,6 +144,30 @@ function appendLog(lines) {
   if (count) count.textContent = `${logLines.toLocaleString()} lines`;
 }
 
+// The processor check (src/cpu_check.h, the same one toa runs at its start): false only when this computer's processor
+// lacks an instruction set the game needs. Play stays off and the page says why.
+function cpuBlocked() {
+  return state.init?.cpu?.ok === false;
+}
+
+function cpuNotice() {
+  if (!cpuBlocked()) return null;
+  return h('div', { class: 'notice notice--error cpu-notice', role: 'alert' }, icon('error'),
+    h('div', {},
+      h('div', { class: 'notice__title' }, 'Processor not supported'),
+      h('div', {}, state.init.cpu.message)));
+}
+
+// The chosen release's memory card folder next to the game (memcards, or memcards-jp for the Japanese disc).
+export function cardFolder() {
+  return state.disc?.release?.cardFolder ?? 'memcards';
+}
+
+// The game program of the chosen disc's release (toa.exe, or toa_jp.exe for the Japanese disc).
+export function gameName() {
+  return state.disc?.release?.game ?? host.game;
+}
+
 function discReady() {
   const disc = state.disc;
   return Boolean(disc?.ok && disc.discFolder && disc.gameExe);
@@ -162,7 +195,7 @@ function gameFilesNotice(disc) {
   // First run (no disc image yet) is a plain step, not a warning: no red mark.
   return h('div', { class: disc.iso ? 'notice notice--warning' : 'notice' }, icon(disc.iso ? 'warning' : 'disc'),
     h('div', {}, h('div', { class: 'notice__title' }, 'The game\'s files are not here yet'),
-      'They are copied from your disc image once it is chosen: choose your copy of the USA disc.'), null);
+      'They are copied from your disc image once it is chosen: choose your copy of the USA or Japanese disc.'), null);
 }
 
 async function retryExtract() {
@@ -182,9 +215,11 @@ function discCard() {
   const disc = state.disc ?? {};
   const ready = disc.ok;
   const checks = [];
+  // The release chip: which game this image is, so a player with both discs sees which one Play starts.
   if (disc.exists && disc.serial) {
-    checks.push(h('span', { class: `chip ${ready ? 'chip--ok' : 'chip--error'}` },
-      icon(ready ? 'check-circle' : 'error'), disc.serial));
+    const release = ready ? disc.release : null;
+    checks.push(h('span', { class: `chip ${ready ? 'chip--ok' : 'chip--error'}`, title: release ? `Starts ${release.game}` : null },
+      icon(ready ? 'check-circle' : 'error'), release ? `${release.label} · ${disc.serial}` : disc.serial));
   }
   if (disc.exists) checks.push(h('span', { class: 'chip' }, bytes(disc.size)));
   const extract = disc.extract ?? {};
@@ -198,15 +233,18 @@ function discCard() {
 
   const notices = [];
   if (!disc.gameExe) {
+    // The Japanese disc runs on its own program, which a USA-only download does not have.
+    const jp = disc.release?.id === 'jp';
     notices.push(h('div', { class: 'notice notice--error' }, icon('error'),
-      h('div', {}, h('div', { class: 'notice__title' }, `${host.game} is missing`),
-        'It belongs in the same folder as the launcher.'), null));
+      h('div', {}, h('div', { class: 'notice__title' }, `${gameName()} is missing`),
+        jp ? `The Japanese disc runs on its own program, ${gameName()}. Put it in the same folder as the launcher, or choose your USA disc.`
+          : 'It belongs in the same folder as the launcher.'), null));
   }
   // No disc image chosen yet (first run) is not an error: the game files notice below asks for one.
   if (disc.iso && (disc.exists === false || disc.error)) {
     notices.push(h('div', { class: 'notice notice--error' }, icon('error'),
       h('div', {}, h('div', { class: 'notice__title' }, disc.exists === false ? 'Disc image not found' : 'This disc image cannot be used'),
-        disc.error || 'Choose your copy of the USA disc.'), null));
+        disc.error || 'Choose your copy of the USA or Japanese disc.'), null));
   }
   // Linux: no Vulkan loader (the host checks for libvulkan.so.1); the game would start in its slow fallback renderer.
   if (disc.vulkanMissing) {
@@ -253,6 +291,25 @@ function handleIsoResult(result) {
 // The hero's one action: Play, or the running game's time and Stop. A blocked Play says what is missing.
 // (Starting from a save state is on the Saves page; [Launcher] Resume / State in an older toa.ini are ignored.)
 function primaryAction() {
+  if (state.running && state.stopping) {
+    // Stop was asked: the game is ending. The page asks the launcher every second (watchGame), so it comes back to
+    // Play even if the end event got lost; past a minute it says so and offers Stop again.
+    const late = state.stopping.overdue;
+    return h('div', { class: 'hero__go' },
+      h('button', { class: 'button button--filled button--hero', type: 'button', disabled: true },
+        icon('stop'), late ? 'Still closing' : 'Closing the game…'),
+      late
+        ? h('div', { class: 'hero__running' },
+          h('span', { class: 'hero__hint hero__hint--look' }, icon('warning', 'icon--sm'),
+            `${gameName()} has not ended after a minute.`),
+          h('div', { class: 'hero__actions' },
+            h('button', { class: 'button button--danger-text button--small', type: 'button', onclick: stopAgain },
+              icon('stop', 'icon--sm'), 'Stop again'),
+            h('button', { class: 'button button--text button--small', type: 'button', onclick: () => open('log') },
+              'Open log')))
+        : h('div', { class: 'hero__running' },
+          h('span', { class: 'hero__hint' }, `Waiting for ${gameName()} to end`)));
+  }
   if (state.running) {
     return h('div', { class: 'hero__go' },
       h('button', { class: 'button button--filled button--hero', type: 'button', disabled: true },
@@ -263,6 +320,11 @@ function primaryAction() {
           icon('stop', 'icon--sm'), 'Stop game')));
   }
   const ready = discReady();
+  if (cpuBlocked()) {
+    return h('div', { class: 'hero__go' },
+      h('button', { class: 'button button--filled button--hero', type: 'button', disabled: true }, icon('play'), 'Play'),
+      h('div', { class: 'hero__hint hero__hint--blocked' }, icon('error', 'icon--sm'), 'The processor lacks what the game needs: see below'));
+  }
   return h('div', { class: 'hero__go' },
     h('button', {
       class: 'button button--filled button--hero', type: 'button', disabled: !ready || state.texImporting,
@@ -289,6 +351,9 @@ setInterval(() => {
 function runReport() {
   const run = state.lastRun;
   if (!run || !run.failed) return null;
+  // The processor notice above says it already: toa's check (exit 76), an illegal instruction (Windows 0xC000001D, Linux
+  // SIGILL = 128 + 4).
+  if (cpuBlocked() && [76, 0xC000001D, 132].includes(run.code)) return null;
   return h('div', { class: 'notice notice--error run-report' }, icon('error'),
     h('div', {},
       h('div', { class: 'notice__title' }, 'The game stopped'),
@@ -324,11 +389,11 @@ function renderPlay(section) {
   clear(section).append(
     ...[
       backdrop,
-      h('header', { class: `hero ${state.running ? 'is-running' : ''}` },
+      h('header', { class: `hero ${state.running ? 'is-running' : ''} ${state.stopping ? 'is-closing' : ''}` },
         h('div', { class: 'hero__text' },
           h('div', { class: 'hero__overline' },
-            h('span', { class: 'serial' }, 'SLUS-21386'),
-            h('span', {}, 'PlayStation 2 · NTSC-U · PC port')),
+            h('span', { class: 'serial' }, state.disc?.release?.serial ?? 'SLUS-21386'),
+            h('span', {}, `PlayStation 2 · ${state.disc?.release?.id === 'jp' ? 'NTSC-J' : 'NTSC-U'} · PC port`)),
           h('h1', { id: 'play-title' }, 'Tales of the Abyss'),
           primaryAction(),
           h('div', { class: 'summary', 'aria-label': 'Current settings' },
@@ -341,6 +406,7 @@ function renderPlay(section) {
               icon('code'), `Cheats on (${cheatsOn()})`) : null)),
         h('div', { class: `disc ${discReady() ? '' : 'is-missing'} ${state.running ? 'is-spinning' : ''}`, 'aria-hidden': 'true' },
           h('div', { class: 'disc__label' }))),
+      cpuNotice(),
       runReport(),
       discCard(),
       logCard(),
@@ -348,6 +414,10 @@ function renderPlay(section) {
 }
 
 async function play(resume, stateName) {
+  if (cpuBlocked()) {
+    snackbar(state.init.cpu.message);
+    return;
+  }
   try {
     await flushSettings();
     await call('play', { resume, state: stateName });
@@ -363,8 +433,8 @@ async function stopGame() {
     // Windows ends toa at once (TerminateProcess); macOS and Linux send SIGTERM: toa closes as from its window (the
     // memory cards commit) and is killed only after 16 s.
     body: paragraphs(host.sep === '\\'
-      ? `${host.game} is closed at once. Progress since your last save is lost.`
-      : `${host.game} is asked to close, as with its window's close button; a save that is being written is finished `
+      ? `${gameName()} is closed at once. Progress since your last save is lost.`
+      : `${gameName()} is asked to close, as with its window's close button; a save that is being written is finished `
         + 'first. If it has not closed after 16 seconds, it is closed at once. Progress since your last save is lost.',
       'Use this when the game does not respond.'),
     actions: [
@@ -377,8 +447,59 @@ async function stopGame() {
     await call('stop');
   } catch (error) {
     snackbar(error.message);
+    return;
+  }
+  if (!state.running) return; // ended meanwhile
+  state.stopping ??= { since: Date.now(), overdue: false };
+  rerender();
+  watchGame();
+}
+
+async function stopAgain() {
+  try {
+    await call('stop');
+  } catch (error) {
+    snackbar(error.message);
+    return;
+  }
+  if (!state.running) return;
+  state.stopping = { since: Date.now(), overdue: false };
+  rerender();
+  watchGame();
+}
+
+// The launcher's word on the game ('game': running, lastRun), not only its events: an event sent while the page
+// reloads or sleeps is lost. Every 2 s while the game runs, every second after Stop (2 s past the minute), and when
+// the window comes back into view.
+let watchTimer = 0;
+function watchGame() {
+  clearTimeout(watchTimer);
+  watchTimer = 0;
+  if (!state.running) return;
+  const wait = state.stopping && !state.stopping.overdue ? 1000 : 2000;
+  watchTimer = setTimeout(async () => {
+    watchTimer = 0;
+    await syncGame();
+    if (state.running && state.stopping && !state.stopping.overdue && Date.now() - state.stopping.since >= 60000) {
+      state.stopping.overdue = true;
+      rerender();
+    }
+    if (!watchTimer) watchGame();
+  }, wait);
+}
+
+async function syncGame() {
+  if (!state.running) return;
+  try {
+    const game = await call('game', {}, 5000);
+    if (!game.running && state.running) gameEnded(game.lastRun || { message: `${gameName()} has ended.` });
+  } catch {
+    // no answer this time: the next round asks again
   }
 }
+
+document.addEventListener('visibilitychange', () => { if (!document.hidden) syncGame(); });
+window.addEventListener('focus', () => syncGame());
 
 export async function open(what) {
   try {
@@ -486,13 +607,13 @@ function renderTools(section) {
         h('ul', { class: 'tree__list' },
           treeRow('toa.ini', 'Every setting of the game and this launcher.',
             h('button', { class: 'button button--text button--small', type: 'button', onclick: () => open('ini') }, icon('open', 'icon--sm'), 'Open')),
-          treeRow(`logs${host.sep}`, `last_run.log is everything ${host.game} printed; previous_run.log is the run before.`, [
+          treeRow(`logs${host.sep}`, `last_run.log is everything ${gameName()} printed; previous_run.log is the run before.`, [
             h('button', { class: 'button button--text button--small', type: 'button', onclick: () => open('log') }, icon('log', 'icon--sm'), 'Open log'),
             folderButton('logs', 'Open the logs folder')]),
           wantedFormat() === 'card' ? null
             : treeRow(`savedata${host.sep}`, 'Your save games, one file per save.', folderButton('savedata', 'Open the save folder')),
           wantedFormat() === 'card'
-            ? treeRow(`memcards${host.sep}`, 'The memory cards the game saves to.', folderButton('memcards', 'Open the memory card folder')) : null,
+            ? treeRow(`${cardFolder()}${host.sep}`, 'The memory cards the game saves to.', folderButton('memcards', 'Open the memory card folder')) : null,
           treeRow(`backups${host.sep}`, `Made on the Saves page. ${backupText(wantedFormat(), savesData())}`, folderButton('backups', 'Open the backups folder')))),
       h('div', { class: 'tools-layout' },
         h('div', { class: 'card list tools' },
@@ -510,7 +631,7 @@ function renderTools(section) {
           themeGroup()),
         updateCard()),
     h('div', { class: 'about' },
-      h('p', {}, 'Runs your own copy of the USA disc. No game data is included. ',
+      h('p', {}, 'Runs your own copy of the USA or Japanese disc. No game data is included. ',
         h('button', { class: 'button button--text button--small', type: 'button', onclick: () => open('licenses') }, 'Licenses'))));
 }
 
@@ -537,23 +658,39 @@ on('discExtract', async (progress) => {
 
 on('gameStarted', () => {
   state.running = true;
+  state.stopping = null;
   state.startedAt = Date.now();
   state.lastRun = null;
   logLines = 0;
   clear(logElement);
   document.getElementById('rail-status').hidden = false;
   rerender();
+  watchGame();
 });
 
-on('gameExited', (run) => {
+// The game ended: from the launcher's gameExited event, or from watchGame when that event got lost. Once per run.
+function gameEnded(run) {
+  if (!state.running) return;
   state.running = false;
+  state.stopping = null;
+  clearTimeout(watchTimer);
+  watchTimer = 0;
   state.lastRun = run;
   document.getElementById('rail-status').hidden = true;
   if (run.failed) go('play');
   else snackbar(run.message || `The game closed after ${duration(run.seconds)}.`);
   refreshStates();
   rerender();
-});
+  // The game's own settings panel may have written toa.ini: the pages show the file again (a change of the launcher's
+  // own still on its way keeps its value). A launcher without the command keeps what it has.
+  call('settings', {}, 5000).then((fresh) => {
+    if (!fresh?.settings) return;
+    state.settings = { ...fresh.settings, ...dirty };
+    rerender();
+  }).catch(() => {});
+}
+
+on('gameExited', (run) => gameEnded(run));
 
 on('closeRequested', async ({ running, busy, installing }) => {
   if (installing) {
@@ -629,17 +766,18 @@ async function start() {
   }
   const init = await call('init');
   setHost(init.platform);
-  if (!cheatsShown()) document.querySelector('.rail__item[data-page="cheats"]')?.remove();
-  logElement.setAttribute('aria-label', `${host.game} output`);
-  logElement.dataset.empty = `${host.game} writes here while it runs. The whole log is kept in logs${host.sep}last_run.log.`;
   state.init = init;
   state.settings = { ...init.settings };
-  if (cheatsShown()) refreshCheats(); // the Play chip counts the cheats that will really be on
   state.pad = { ...init.pad };
   state.disc = init.disc;
+  syncRail();
+  if (cheatsShown()) refreshCheats(); // the Play chip counts the cheats that will really be on
+  logElement.setAttribute('aria-label', `${gameName()} output`);
+  logElement.dataset.empty = `${gameName()} writes here while it runs. The whole log is kept in logs${host.sep}last_run.log.`;
   state.states = init.states;
   state.running = init.running;
   state.lastRun = init.lastRun;
+  if (state.running) watchGame(); // a page loaded (or reloaded) while the game runs
   testMode = Boolean(init.test);
   if (init.test?.theme) state.settings['Launcher.Theme'] = init.test.theme;
   // HD audio is the only mode since the Audio quality row went: the pair that row wrote for "Original" goes back to

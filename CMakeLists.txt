@@ -6,7 +6,7 @@ if(CMAKE_HOST_APPLE)
     set(CMAKE_OSX_DEPLOYMENT_TARGET 14.4 CACHE STRING "Minimum macOS version")
 endif()
 # VERSION: the one version of the port (toa_launcher.exe's resources and manifest, the launcher pages, the macOS bundle).
-project(TalesOfTheAbyssPC VERSION 0.4.0 LANGUAGES C CXX)
+project(TalesOfTheAbyssPC VERSION 0.5.0 LANGUAGES C CXX)
 if(APPLE)
     enable_language(OBJC) # SDL3 Cocoa video (.m) calls enable_language(OBJC) in a function scope; must be global
     enable_language(OBJCXX) # the launcher's host (launcher/macos/host.mm)
@@ -60,11 +60,39 @@ set(PS2X_ENABLE_DEBUG_UI ${TOA_DEBUG_UI} CACHE BOOL "" FORCE)
 set(PS2X_ENABLE_FFMPEG OFF CACHE BOOL "" FORCE)
 set(PS2X_ENABLE_AGRESSIVE_LOGS OFF CACHE BOOL "" FORCE)
 set(PS2X_ENABLE_SCCACHE OFF CACHE BOOL "" FORCE)
+# Which release the game is built for (src/region/region.h): USA (SLUS-21386: toa, generated/) or JP (SLPS-25586:
+# toa_jp, generated-jp/, written by tools/generate.sh --region jp from disc-jp/). One build folder per release.
+set(TOA_REGION "USA" CACHE STRING "Release the game is built for: USA (toa) or JP (toa_jp)")
+set_property(CACHE TOA_REGION PROPERTY STRINGS USA JP)
+if(TOA_REGION STREQUAL "JP")
+    set(TOA_GENERATED_NAME generated-jp)
+elseif(TOA_REGION STREQUAL "USA")
+    set(TOA_GENERATED_NAME generated)
+else()
+    message(FATAL_ERROR "TOA_REGION must be USA or JP, not ${TOA_REGION}")
+endif()
 add_subdirectory(runtime EXCLUDE_FROM_ALL)
+# The release's guest addresses and names (src/region/region.h, TOA_REGION), force-included into host code (never into
+# generated/). The USA header gives every TOA_A / TOA_S its own argument, so toa is the same program as without it.
+function(toa_force_region_header)
+    set(header "${CMAKE_SOURCE_DIR}/src/region/region.h")
+    foreach(region_target ${ARGN})
+        if(TARGET ${region_target})
+            if(MSVC)
+                target_compile_options(${region_target} PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:/FI${header}>")
+            else()
+                target_compile_options(${region_target} PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:-include${header}>")
+            endif()
+            if(TOA_REGION STREQUAL "JP")
+                target_compile_definitions(${region_target} PRIVATE TOA_REGION_JP=1)
+            endif()
+        endif()
+    endforeach()
+endfunction()
 # Guest RAM fast path (recomp/*.toml ram_fast = "fast", ramfast-1211): that generated code needs PS2X_RAMFAST_FAST
 # (else it does not compile). The define follows generated/ itself: crt0 (sub_00100008) registers its zero $gp / $sp
 # windows only in that mode, so the toml setting stays the only switch.
-set(TOA_CRT0_FILE "${CMAKE_SOURCE_DIR}/generated/sub_00100008_0x100008.cpp")
+set(TOA_CRT0_FILE "${CMAKE_SOURCE_DIR}/${TOA_GENERATED_NAME}/sub_00100008_0x100008.cpp")
 if(EXISTS "${TOA_CRT0_FILE}")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${TOA_CRT0_FILE}")
     file(STRINGS "${TOA_CRT0_FILE}" TOA_RAMFAST_LINE LIMIT_COUNT 1 REGEX "RAMFAST_ZERO_WINDOW")
@@ -98,6 +126,7 @@ if(TOA_TOOLS_ONLY)
     add_library(pcsx2gs_api INTERFACE)
     target_include_directories(pcsx2gs_api INTERFACE "${CMAKE_SOURCE_DIR}/thirdparty/pcsx2-gs/include")
     target_link_libraries(ps2_runtime PRIVATE pcsx2gs_api)
+    toa_force_region_header(ps2_runtime ps2_iop) # with the game: src/CMakeLists.txt
     return()
 endif()
 
@@ -112,9 +141,14 @@ else()
 endif()
 target_link_libraries(ps2_runtime PRIVATE pcsx2gs_api)
 
-# The game needs the recompiled code; build.bat writes generated/ before it builds toa.
-if(EXISTS "${CMAKE_SOURCE_DIR}/generated/register_functions.cpp")
+# The game needs the recompiled code; build.bat writes generated/ before it builds toa. A generated/ written by an older
+# version lacks undub_talk_variant.inc (tools/gen_undub_talk.py, USA only). No error for that here: build.bat configures
+# first to build the recompilers, which then write it.
+if(EXISTS "${CMAKE_SOURCE_DIR}/${TOA_GENERATED_NAME}/register_functions.cpp" AND (TOA_REGION STREQUAL "JP" OR
+   EXISTS "${CMAKE_SOURCE_DIR}/${TOA_GENERATED_NAME}/undub_talk_variant.inc"))
     add_subdirectory(src)
 else()
-    message(STATUS "generated/ is empty: only ps2_recomp can be built until build.bat has recompiled the game")
+    message(STATUS "${TOA_GENERATED_NAME}/ is empty or from an older version: only ps2_recomp can be built until "
+                   "build.bat (or tools/generate.sh) has recompiled the game")
+    toa_force_region_header(ps2_runtime ps2_iop) # with the game: src/CMakeLists.txt
 endif()

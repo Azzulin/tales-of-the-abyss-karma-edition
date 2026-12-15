@@ -68,6 +68,11 @@ namespace ps2x::iop::detail
         void dmaRead(uint32_t core, uint8_t *destination, size_t bytes, uint64_t cycle);
 
         void advanceTo(uint64_t cycle);
+        // PS2X_SPU2_LAZY (default on, =0 off; iop-join-1212 c1, native engine only): the batch end's advance. The SPU2 time
+        // and the ADMA / host-input side (input pulls, ADMA reads of IOP RAM) move now, exactly as in advanceTo; the
+        // voices and the mix wait until the IOP touches the SPU2 (every register, DMA and ADMA path calls advanceTo
+        // first), a state is saved or loaded, or the host output chunk is full (the chunk goes out at the same point).
+        void advanceLazy(uint64_t cycle);
 
         // Every register write, in order, while a log is set (tests, the sound-native test tool, shadow checks).
         struct RegisterWrite
@@ -91,6 +96,7 @@ namespace ps2x::iop::detail
         template <typename Ar>
         void serialize(Ar &ar)
         {
+            renderLazy(); // PS2X_SPU2_LAZY: the frames taken ahead are mixed first (save and load alike)
             // A save state holds this class's fields in every mode, so it loads in any mode.
             if constexpr (!Ar::kLoading)
                 engineStateOut();
@@ -143,6 +149,15 @@ namespace ps2x::iop::detail
         uint16_t readOwn(uint32_t offset);
         void writeOwn(uint32_t offset, uint16_t value, uint64_t cycle);
         void renderNative(uint64_t samples);
+        void advance(uint64_t cycle, bool lazy);
+        void renderLazy();
+        bool lazyActive() const noexcept;
+        static bool lazyFromEnv()
+        {
+            static const bool on = [] { const char *v = std::getenv("PS2X_SPU2_LAZY"); return !v || *v != '0'; }();
+            return on;
+        }
+        uint64_t m_lazyPending = 0u; // frames whose ADMA / input side was taken, not yet mixed
         void engineStateOut();
         void reportSystemBank() const; // after a state load: one log line when SYS.SE2's BD is not what the disc has (finding 014)
         void engineStateIn(bool transient);

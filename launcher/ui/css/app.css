@@ -383,7 +383,7 @@ button { font: inherit; }
 .log-card.is-collapsed .log { display: none; }
 .log-card.is-collapsed [data-action="toggle-log"] .icon { transform: rotate(-90deg); }
 
-.run-report { margin-bottom: 16px; }
+.run-report, .cpu-notice { margin-bottom: 16px; }
 
 /* ---- Page banner (Settings, Controls, Saves, Tools) --------------------------------------------------------
    The Play hero's smaller sibling: the title on the left, and on the right one instrument that shows the page's
@@ -447,6 +447,11 @@ button { font: inherit; }
   transition: transform var(--md-sys-motion-duration-medium4) var(--md-sys-motion-spring-fast-spatial);
 }
 .preview.is-stretched .preview__picture { transform: scaleX(1.34); }
+/* Widescreen (settings.js paintPreview): the 4:3 picture widened to --ws-w x 140 (more to the sides, same height), drawn at
+   --ws-k to fit the 16:9 screen; 21:9 and 32:9 come out letterboxed, as the game keeps the ratio */
+.preview.is-wide .preview__picture { width: calc(var(--ws-w) * var(--ws-k)); height: calc(140px * var(--ws-k)); }
+.preview.is-wide .preview__wedge { left: calc((14px + var(--ws-side)) * var(--ws-k)); bottom: calc(14px * var(--ws-k)); width: calc(104px * var(--ws-k)); height: calc(104px * var(--ws-k)); }
+.preview.is-wide .preview__dot { top: calc(16px * var(--ws-k)); right: calc((16px + var(--ws-side)) * var(--ws-k)); width: calc(44px * var(--ws-k)); height: calc(44px * var(--ws-k)); box-shadow: inset 0 0 0 calc(6px * var(--ws-k)) var(--md-sys-color-tertiary); }
 .preview__wedge {
   position: absolute;
   left: 14px;
@@ -1106,3 +1111,6 @@ button { font: inherit; }
   #page-play > .hero { grid-column: 1; grid-row: span 3; align-self: start; }
 }
 @media (min-width: 1200px) and (prefers-reduced-motion: reduce) { .side-tabs__item { transition: none; } }
+/* Stop asked: the disc stops turning while the launcher waits for the game to end. */
+.hero.is-closing .disc.is-spinning .disc__label { animation-play-state: paused; }
+.hero__actions { display: flex; flex-wrap: wrap; gap: 4px 8px; margin-left: -12px; }

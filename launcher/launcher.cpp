@@ -13,6 +13,7 @@
 // TOA_LAUNCHER_SIZE=<width>x<height>) saves the rendered page as an image and exits (launcher-shots).
 #include "com.h"
 #include "cheats_json.h"
+#include "../src/cpu_check.h"
 #include "config.h"
 #include "disc.h"
 #include "display_auto.h"
@@ -20,6 +21,7 @@
 #include "json.h"
 #include "memcard.h"
 #include "prebake.h"
+#include "release.h"
 #include "quiver.h"
 #include "saves.h"
 #include "texpack.h"
@@ -101,7 +103,7 @@ namespace
                                           "PS2X_NATIVE_HD_TEXT", "PS2X_NATIVE_TEX_FILTER",
                                           "PS2X_NATIVE_TEX_UPSCALE", "PS2X_NATIVE_HD_ICONS", "PS2X_PCSX2_TEXTURES",
                                           "PS2X_PCSX2_TEXTURE_PRECACHE", "PS2X_PCSX2_TEXTURE_DUMP",
-                                          "PS2X_NATIVE_TEXTURE_PACK"};
+                                          "PS2X_NATIVE_TEXTURE_PACK", "PS2X_WIDESCREEN"};
 
     // The page's surface and on-surface colours (launcher/ui/css/tokens.css), for the title bar and the first frame.
     constexpr COLORREF kSurfaceLight = RGB(0xFC, 0xF9, 0xF3);
@@ -116,6 +118,7 @@ namespace
         std::thread reader;
         ULONGLONG startedTick = 0;
         bool stoppedByUser = false;
+        std::atomic<ULONGLONG> stopTick{0}; // when the player's Stop ended the process (0: not stopped); the footer's times
         std::mutex mutex; // pending, dropped, tail: filled by the reader thread
         std::deque<std::string> pending;
         size_t dropped = 0;
@@ -196,7 +199,12 @@ namespace
     // ---- Paths and facts ------------------------------------------------------------------------------------------
 
     fs::path iniPath() { return g.exeDir / L"toa.ini"; }
-    fs::path gameExe() { return g.exeDir / L"toa.exe"; }
+    // The release of the chosen disc image (release.h): set by discStatus, read by the paths below. USA until a
+    // Japanese image is chosen.
+    std::atomic<const Release *> g_release{&usaRelease()};
+    const Release &release() { return *g_release.load(); }
+    fs::path gameExe() { return g.exeDir / (widen(release().game) + L".exe"); }
+    fs::path cardsDir() { return g.exeDir / widen(release().cardFolder); } // memcards | memcards-jp
     fs::path logsDir() { return g.exeDir / L"logs"; }
     fs::path uiDir() { return g.exeDir / L"launcher-ui"; }
     fs::path artDir() { return g.exeDir / L"launcher-art"; }
@@ -221,7 +229,7 @@ namespace
     fs::path cheatsDir() { return dataDir() / L"cheats"; }
 
     // The PCSX2 GS texture pack folder toa.exe reads by default (gs_pcsx2_backend.cpp): a fixed path, never one from toa.ini.
-    fs::path texPackDir() { return dataDir() / L"textures" / L"SLUS-21386" / L"replacements"; }
+    fs::path texPackDir() { return dataDir() / L"textures" / widen(release().serial) / L"replacements"; }
 
     // toa.exe's files in the texture cache (src/render/gs_tex_prebake.h): the running bake's progress, written whole
     // ("state=<state> pid=<pid>" and its last line of each kind), and the launcher's requests to a background bake.
@@ -331,7 +339,7 @@ namespace
         entry.dwSize = sizeof(entry);
         for (BOOL more = Process32FirstW(snapshot, &entry); more && !found; more = Process32NextW(snapshot, &entry))
         {
-            if (_wcsicmp(entry.szExeFile, L"toa.exe") != 0 || entry.th32ProcessID == g.game.pid ||
+            if (_wcsicmp(entry.szExeFile, gameExe().filename().c_str()) != 0 || entry.th32ProcessID == g.game.pid ||
                 entry.th32ProcessID == g.prebake.pid || entry.th32ProcessID == bakePid)
                 continue;
             HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, entry.th32ProcessID);
@@ -491,8 +499,19 @@ namespace
     Value discStatus(const config::Loaded &ini)
     {
         const IsoChoice iso = effectiveIso(ini);
-        const fs::path discFolder = findDiscFolder(g.exeDir);
+        // The image decides the release first: the program, the game files folder and the data folders follow it.
+        const DiscInfo disc = iso.path.empty() ? DiscInfo{} : inspectDisc(iso.path);
+        const Release *chosen = releaseForSerial(disc.serial);
+        if (chosen)
+            g_release.store(chosen);
+        const fs::path discFolder = findReleaseDiscFolder(release(), g.exeDir);
         Value status = Value::object();
+        status.set("release", Value::object()
+                                  .set("id", release().id)
+                                  .set("label", release().label)
+                                  .set("serial", release().serial)
+                                  .set("game", std::string(release().game) + ".exe")
+                                  .set("cardFolder", release().cardFolder));
         status.set("iso", utf8(iso.path)).set("source", iso.source);
         status.set("gameExe", fileInfo(gameExe()).exists);
         status.set("discFolder", utf8(discFolder));
@@ -511,12 +530,23 @@ namespace
             status.set("exists", false).set("ok", false).set("error", "No disc image chosen.");
             return status;
         }
-        const DiscInfo disc = inspectDisc(iso.path);
         status.set("exists", disc.exists).set("size", disc.size).set("serial", disc.serial).set("volume", disc.volume);
         std::string error = disc.error;
-        if (error.empty() && disc.serial != kSerial)
-            error = "This is " + disc.serial + ". The port runs the USA release, SLUS-21386.";
+        if (error.empty() && !chosen)
+            error = "This is " + disc.serial + ". The port runs " + supportedReleases() + ".";
         status.set("ok", error.empty()).set("error", error);
+        // A disc folder taken from another image (the player picked another one since): extracted again from this one
+        // (startExtraction with replace; Play waits as for a first extraction). Never a TOA_DISC folder or one found
+        // outside the launcher's own folder.
+        if (error.empty() && environmentValue("TOA_DISC").empty())
+        {
+            const fs::path found = pathFromUtf8(status["discFolder"].string());
+            std::error_code same;
+            // USA only: discFolderState knows the USA files (the launcher builds with the USA table).
+            if (&release() == &usaRelease() && !found.empty() && fs::equivalent(found, g.exeDir / "disc", same) &&
+                discFolderState(iso.path, found) == DiscFolderState::Stale)
+                status.set("discFolder", std::string()).set("stale", true);
+        }
         return status;
     }
 
@@ -549,6 +579,7 @@ namespace
         if (!status["ok"].boolean() || !status["discFolder"].string().empty())
             return false;
         const fs::path iso = pathFromUtf8(status["iso"].string());
+        const bool replace = status["stale"].boolean();
         {
             std::lock_guard<std::mutex> lock(g.extractMutex);
             App::Extraction &run = g.extraction;
@@ -556,15 +587,16 @@ namespace
                 return false;
             run = {};
             run.running = true;
-            run.total = static_cast<int>(std::size(kRetailFiles));
+            run.total = static_cast<int>(release().fileCount);
             run.iso = iso;
         }
-        std::thread([iso]
+        const Release &r = release();
+        std::thread([iso, replace, &r]
         {
             ExtractResult result;
             try
             {
-                result = extractDiscFiles(iso, g.exeDir / L"disc", kRetailFiles, std::size(kRetailFiles), extractProgress);
+                result = extractDiscFiles(iso, g.exeDir / r.discFolder, r.files, r.fileCount, extractProgress, nullptr, replace);
             }
             catch (const std::exception &e)
             {
@@ -655,21 +687,26 @@ namespace
         return display;
     }
 
-    Value initJson()
+    // The settings as the pages show them (init, and settings: toa.ini again after the game's own panel wrote it).
+    Value settingsJson(const config::Loaded &ini)
     {
-        const config::Loaded ini = config::load(iniPath());
         Value settings = Value::object();
-        Value defaults = Value::object();
         for (const config::Setting &setting : config::settings())
-        {
-            const std::string key = std::string(setting.section) + "." + setting.key;
-            settings.set(key, settingValue(ini, setting.section, setting.key, setting.fallback));
-            defaults.set(key, setting.fallback);
-        }
+            settings.set(std::string(setting.section) + "." + setting.key, settingValue(ini, setting.section, setting.key, setting.fallback));
         // Display mode: [Display] Mode wins; without it the old Fullscreen=1 reads as borderless (toa.exe does the same).
         if (!ini.values.count("Display") || !ini.values.at("Display").count("Mode"))
             if (settingValue(ini, "Display", "Fullscreen", "0") == "1")
                 settings.set("Display.Mode", std::string("borderless"));
+        return settings;
+    }
+
+    Value initJson()
+    {
+        const config::Loaded ini = config::load(iniPath());
+        Value settings = settingsJson(ini);
+        Value defaults = Value::object();
+        for (const config::Setting &setting : config::settings())
+            defaults.set(std::string(setting.section) + "." + setting.key, setting.fallback);
         Value rejected = Value::array();
         for (const std::string &entry : ini.rejected)
             rejected.push(entry);
@@ -694,6 +731,11 @@ namespace
         init.set("disc", discStatusChecked(ini)).set("states", statesJson());
         init.set("running", gameRunning()).set("art", artJson());
         init.set("lastRun", g.lastRun);
+        // The processor check toa runs at its own start (src/cpu_check.h): the Play page says it before Play.
+        {
+            const unsigned missing = toa::cpu::check();
+            init.set("cpu", Value::object().set("ok", missing == toa::cpu::kNone).set("message", toa::cpu::message(missing)));
+        }
         init.set("prebake", prebakeStatus(prebakeHold()));
         if (!g.capturePath.empty())
         {
@@ -712,8 +754,8 @@ namespace
         Value result = Value::object();
         const DiscInfo disc = inspectDisc(path);
         std::string error = disc.error;
-        if (error.empty() && disc.serial != kSerial)
-            error = "This is " + disc.serial + ", not the USA release (SLUS-21386) the port runs.";
+        if (error.empty() && !releaseForSerial(disc.serial))
+            error = "This is " + disc.serial + ". The port runs " + supportedReleases() + ".";
         if (error.empty() && !config::validSetting("Game", "Iso", utf8(path)))
             error = "The path cannot be stored in toa.ini (it must be absolute, at most 1024 bytes, without \").";
         if (error.empty() && !config::save(iniPath(), {{"Game", "Iso", utf8(path)}}, error))
@@ -760,16 +802,48 @@ namespace
     }
 
     // Reads toa.exe's output until it closes, into logs\last_run.log and the page's queue, then reports the end.
+    // The pipe closes when the last handle to its write end goes; that is toa.exe's own, unless another program holds
+    // a copy. So a watcher waits on our process handle: once toa.exe has ended and the pipe is still open 2 s later,
+    // it cancels the read (only this thread's own ReadFile), and the end is reported anyway.
     void readerMain(HANDLE pipe, HANDLE log, HANDLE process)
     {
+        HANDLE self = nullptr;
+        DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &self, 0, FALSE, DUPLICATE_SAME_ACCESS);
+        std::atomic<bool> readDone{false};
+        std::atomic<bool> cancelled{false};
+        std::atomic<ULONGLONG> endTick{0};
+        const auto watch = [&] {
+            if (WaitForSingleObject(process, INFINITE) != WAIT_OBJECT_0)
+                return;
+            endTick = GetTickCount64();
+            const ULONGLONG giveUp = endTick + 2000u;
+            while (!readDone)
+            {
+                if (GetTickCount64() >= giveUp && self)
+                {
+                    cancelled = true;
+                    CancelSynchronousIo(self); // fails harmlessly (ERROR_NOT_FOUND) between two reads: tried again
+                }
+                Sleep(50);
+            }
+        };
+        std::thread watcher;
+        try
+        {
+            watcher = std::thread(watch);
+        }
+        catch (const std::system_error &)
+        {
+            // no watcher: the end is reported when the pipe closes, as before
+        }
         uint64_t logged = 0;
         std::string partial;
         std::vector<char> buffer(16384);
         for (;;)
         {
             DWORD got = 0;
-            if (!ReadFile(pipe, buffer.data(), static_cast<DWORD>(buffer.size()), &got, nullptr) || got == 0)
-                break; // ERROR_BROKEN_PIPE: toa.exe has exited
+            if (cancelled || !ReadFile(pipe, buffer.data(), static_cast<DWORD>(buffer.size()), &got, nullptr) || got == 0)
+                break; // ERROR_BROKEN_PIPE: toa.exe has exited; ERROR_OPERATION_ABORTED: the watcher gave up on the pipe
             if (logged < kMaxLogBytes)
             {
                 writeAll(log, std::string(buffer.data(), got));
@@ -788,13 +862,30 @@ namespace
                 partial.clear();
             }
         }
+        const ULONGLONG pipeTick = GetTickCount64();
         if (!partial.empty())
             pushLine(partial);
         WaitForSingleObject(process, INFINITE);
+        readDone = true;
+        if (watcher.joinable())
+            watcher.join();
+        if (self)
+            CloseHandle(self);
         DWORD code = 0;
         GetExitCodeProcess(process, &code);
-        char footer[96];
-        std::snprintf(footer, sizeof(footer), "\r\n[toa_launcher] toa.exe ended with code %lu (0x%08lX)\r\n", code, code);
+        char footer[256];
+        int n = std::snprintf(footer, sizeof(footer), "\r\n[toa_launcher] toa.exe ended with code %lu (0x%08lX)", code, code);
+        const ULONGLONG stop = g.game.stopTick;
+        if (stop && n > 0 && n < static_cast<int>(sizeof(footer)))
+        {
+            const auto after = [stop](ULONGLONG tick) { return tick > stop ? static_cast<unsigned long long>(tick - stop) : 0ull; };
+            n += std::snprintf(footer + n, sizeof(footer) - n, "; Stop -> process end %llu ms, output closed %llu ms",
+                               after(endTick ? endTick.load() : pipeTick), after(pipeTick));
+        }
+        if (cancelled && n > 0 && n < static_cast<int>(sizeof(footer)))
+            n += std::snprintf(footer + n, sizeof(footer) - n, "; its output stayed open after it ended (reading stopped)");
+        if (n > 0 && n < static_cast<int>(sizeof(footer)))
+            std::snprintf(footer + n, sizeof(footer) - n, "\r\n");
         writeAll(log, footer);
         CloseHandle(pipe);
         if (log)
@@ -885,6 +976,13 @@ namespace
 
     bool startGame(bool resume, const std::string &state, std::string &error)
     {
+        // The processor check toa runs at its start (src/cpu_check.h): every way to start (Play, a resume, the command
+        // line, another instance) stops here with the same text.
+        if (std::string cpu = toa::cpu::message(toa::cpu::check()); !cpu.empty())
+        {
+            error = std::move(cpu);
+            return false;
+        }
         if (gameRunning())
         {
             error = "The game is already running.";
@@ -895,9 +993,17 @@ namespace
             error = "Wait until the file operation has finished.";
             return false;
         }
+        {
+            std::lock_guard<std::mutex> lock(g.extractMutex); // the game's files are being copied (or swapped)
+            if (g.extraction.running)
+            {
+                error = "Wait until the game's files are copied from the disc image.";
+                return false;
+            }
+        }
         if (!fileInfo(gameExe()).exists)
         {
-            error = "toa.exe is missing: it belongs next to toa_launcher.exe (" + utf8(g.exeDir) + ").";
+            error = utf8(gameExe().filename()) + " is missing: it belongs next to toa_launcher.exe (" + utf8(g.exeDir) + ").";
             return false;
         }
         if (const DWORD pid = otherGameProcess())
@@ -956,6 +1062,7 @@ namespace
         g.game.pid = info.dwProcessId;
         g.game.startedTick = GetTickCount64();
         g.game.stoppedByUser = false;
+        g.game.stopTick = 0;
         {
             std::lock_guard<std::mutex> lock(g.game.mutex);
             g.game.pending.clear();
@@ -977,6 +1084,16 @@ namespace
         case 0: return {};
         case 1: return "toa.exe stopped with an error. The log has the details.";
         case 2: return "toa.exe could not find the game's files or the disc image. The log has the details.";
+        case toa::cpu::kExitCode: // toa's processor check (src/cpu_check.h)
+        {
+            const std::string text = toa::cpu::message(toa::cpu::check());
+            return text.empty() ? "toa.exe stopped at its processor check (exit code 76) though this launcher finds the processor fine. The log has the details." : text;
+        }
+        case 0xC000001Du: // an instruction this processor does not have
+        {
+            const std::string text = toa::cpu::message(toa::cpu::check());
+            return text.empty() ? "toa.exe crashed (illegal instruction, 0xC000001D)." : text;
+        }
         case 0xC0000005u: return "toa.exe crashed (access violation, 0xC0000005).";
         case 0xC00000FDu: return "toa.exe crashed (stack overflow, 0xC00000FD).";
         case 0xC0000409u: return "toa.exe stopped itself (fail-fast, 0xC0000409).";
@@ -1543,6 +1660,12 @@ namespace
         prebakeSync(); // the page is up: the bake starts when it is due
     }
 
+    // toa.ini's settings again (the game's settings panel writes it while the launcher is open, overlay-1212).
+    void cmdSettings(double id, const Value &)
+    {
+        reply(id, Value::object().set("settings", settingsJson(config::load(iniPath()))));
+    }
+
     void cmdSaveSettings(double id, const Value &args)
     {
         std::vector<config::Update> updates;
@@ -1621,7 +1744,7 @@ namespace
     void cmdChooseIso(double id, const Value &)
     {
         const IsoChoice current = effectiveIso(config::load(iniPath()));
-        const auto path = pickPath(false, L"Choose your Tales of the Abyss (USA) disc image",
+        const auto path = pickPath(false, L"Choose your Tales of the Abyss disc image (USA or Japan)",
                                    {{L"Disc images (*.iso)", L"*.iso"}, {L"All files", L"*.*"}},
                                    current.path.parent_path());
         if (!path)
@@ -1701,11 +1824,32 @@ namespace
             reply(id, Value::object());
             return;
         }
+        // "Stop again" (the page offers it when the end takes long) keeps the first Stop's mark and time.
+        const bool firstStop = !g.game.stoppedByUser;
         g.game.stoppedByUser = true;
+        if (firstStop)
+            g.game.stopTick = GetTickCount64();
         if (!TerminateProcess(g.game.process, 1))
         {
+            const DWORD error = GetLastError();
+            if (WaitForSingleObject(g.game.process, 0) == WAIT_OBJECT_0)
+            {
+                if (firstStop) // it ended by itself just before: its own end report, not "stopped"
+                {
+                    g.game.stoppedByUser = false;
+                    g.game.stopTick = 0;
+                }
+                reply(id, Value::object()); // its end is on the way
+                return;
+            }
+            if (!firstStop)
+            {
+                reply(id, Value::object()); // Stop again while Windows still tears it down (access denied): it is ending
+                return;
+            }
             g.game.stoppedByUser = false;
-            fail(id, "toa.exe could not be stopped: " + systemMessage(GetLastError()));
+            g.game.stopTick = 0;
+            fail(id, "toa.exe could not be stopped: " + systemMessage(error));
             return;
         }
         reply(id, Value::object());
@@ -1748,8 +1892,8 @@ namespace
     Value saveDataJson()
     {
         Value result = Value::object();
-        const fs::path folder = g.exeDir / L"savedata" / L"SLUS-21386";
-        result.set("exists", fileInfo(folder).directory).set("folder", std::string("savedata\\SLUS-21386"));
+        const fs::path folder = g.exeDir / L"savedata" / widen(release().serial);
+        result.set("exists", fileInfo(folder).directory).set("folder", std::string("savedata\\") + release().serial);
         Value saves = Value::array();
         uint64_t files = 0;
         uint64_t bytes = 0;
@@ -1835,12 +1979,12 @@ namespace
         {
             Value result = Value::object();
             Value cards = Value::array();
-            cards.push(cardJson(g.exeDir / L"memcards" / L"Mcd001.ps2", 1));
-            cards.push(cardJson(g.exeDir / L"memcards" / L"Mcd002.ps2", 2));
+            cards.push(cardJson(cardsDir() / L"Mcd001.ps2", 1));
+            cards.push(cardJson(cardsDir() / L"Mcd002.ps2", 2));
             Value folders = Value::array();
             for (const wchar_t *name : {L"mc0", L"mc1"})
             {
-                const fs::path folder = g.exeDir / L"memcards" / name;
+                const fs::path folder = cardsDir() / name;
                 if (!fileInfo(folder).directory)
                     continue;
                 uint64_t files = 0;
@@ -1888,7 +2032,7 @@ namespace
         const int slot = args["slot"].number(1) == 2 ? 2 : 1;
         runJob(id, [slot](std::string &error) -> Value
         {
-            if (!formatBlankCard(g.exeDir / L"memcards" / (slot == 2 ? L"Mcd002.ps2" : L"Mcd001.ps2"), error))
+            if (!formatBlankCard(cardsDir() / (slot == 2 ? L"Mcd002.ps2" : L"Mcd001.ps2"), error))
                 return Value();
             return Value::object().set("slot", slot);
         });
@@ -1938,7 +2082,7 @@ namespace
         runJob(id, [file](std::string &error) -> Value
         {
             std::string kept;
-            if (!saves::swapSystem(g.exeDir, file, kept, error))
+            if (!saves::swapSystem(g.exeDir, release().serial, file, kept, error))
                 return Value();
             return Value::object().set("used", file).set("kept", kept);
         });
@@ -1957,7 +2101,7 @@ namespace
         char name[32];
         std::snprintf(name, sizeof(name), "save-%03d.png", static_cast<int>(slot));
         std::string error;
-        const auto bytes = readFile(g.exeDir / L"savedata" / L"SLUS-21386" / widen(name), 512u * 1024u, error);
+        const auto bytes = readFile(g.exeDir / L"savedata" / widen(release().serial) / widen(name), 512u * 1024u, error);
         static const unsigned char kSignature[8] = {0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A};
         if (!bytes || bytes->size() < 64u || std::memcmp(bytes->data(), kSignature, sizeof(kSignature)) != 0)
         {
@@ -1990,7 +2134,9 @@ namespace
             path = g.exeDir;
         else if (what == "logs")
             path = logsDir();
-        else if (what == "memcards" || what == "savedata" || what == "states" || what == "backups")
+        else if (what == "memcards")
+            path = cardsDir();
+        else if (what == "savedata" || what == "states" || what == "backups")
             path = g.exeDir / widen(what);
         else if (what == "shaders")
             path = shaderCache();
@@ -2081,7 +2227,7 @@ namespace
     // texpack::countFiles caches the walk (the page asks on every redraw); an import or Open folder forgets it.
     void cmdCheats(double id, const Value &)
     {
-        reply(id, cheats::pageJson(cheatsDir()));
+        reply(id, cheats::pageJson(cheatsDir(), &release() == &jpRelease()));
     }
 
     void cmdTexPackInfo(double id, const Value &)
@@ -2506,9 +2652,16 @@ namespace
         reply(id, Value::object().set("saved", saved).set("error", saved ? std::string() : "toa.ini could not be saved: " + error));
     }
 
+    // The game's state, cheap (no disc check): the page asks after Stop and when it comes back into view, so a lost
+    // gameExited event (a page reload, a hidden page) can never leave it on "In game".
+    void cmdGame(double id, const Value &)
+    {
+        reply(id, Value::object().set("running", gameRunning()).set("lastRun", g.lastRun));
+    }
+
     const std::pair<const char *, Command> kCommands[] = {
-        {"init", cmdInit},       {"saveSettings", cmdSaveSettings}, {"savePad", cmdSavePad}, {"chooseIso", cmdChooseIso},
-        {"disc", cmdDisc},       {"play", cmdPlay},                 {"stop", cmdStop},       {"saves", cmdSaves},
+        {"init", cmdInit},       {"settings", cmdSettings},         {"saveSettings", cmdSaveSettings}, {"savePad", cmdSavePad}, {"chooseIso", cmdChooseIso},
+        {"disc", cmdDisc},       {"play", cmdPlay},                 {"stop", cmdStop}, {"game", cmdGame},       {"saves", cmdSaves},
         {"backup", cmdBackup},   {"formatCard", cmdFormatCard}, {"restore", cmdRestore},
         {"open", cmdOpen},       {"thumb", cmdThumb},       {"swapSystem", cmdSwapSystem},       {"shortcut", cmdShortcut},         {"cacheInfo", cmdCacheInfo}, {"texPackInfo", cmdTexPackInfo}, {"cheats", cmdCheats}, {"texImportPick", cmdTexImportPick}, {"texImportRun", cmdTexImportRun}, {"texImportCancel", cmdTexImportCancel}, {"texImportProgress", cmdTexImportProgress}, {"texImportDiscard", cmdTexImportDiscard},
         {"clearCache", cmdClearCache}, {"keepOpen", cmdKeepOpen},         {"quit", cmdQuit},       {"ready", cmdReady},

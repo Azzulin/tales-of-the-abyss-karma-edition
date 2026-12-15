@@ -12,6 +12,7 @@
 // semaphores aside: they were signalled and never waited). Everything the worker touches is behind mu_ or atomic.
 #pragma once
 
+#include "runtime/gs/present_stats.h" // fps-cap-1214: present interval lines (log only)
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -38,6 +39,8 @@ namespace toa::render
         ShowImage image;
         double targetMs = -1.0; // present no earlier than this (the hooks' nowMs clock)
         bool paced = false;     // a warp show: also at least minGap after the previous present
+        double gapMs = -1.0;    // fps-cap-1214 D1: paced, also at least this after the previous show's time (< 0: minGap only)
+        bool endGrid = false;   // fps-cap-1214 N1b: the spacing also from the previous present call's end (less the usual call time)
         double postMs = 0.0;    // when the GS thread posted it (stamped by post(); for the stamp file)
     };
 
@@ -59,7 +62,7 @@ namespace toa::render
 
     struct ShowThreadStats
     {
-        std::atomic<uint64_t> presents{0}, wallMicros{0}, cpuMicros{0}, maxWallMicros{0}, paceMicros{0}, lateMicros{0};
+        std::atomic<uint64_t> presents{0}, wallMicros{0}, cpuMicros{0}, maxWallMicros{0}, paceMicros{0}, lateMicros{0}, gridHeld{0}, endHeld{0};
         std::atomic<uint64_t> acquires{0}, acquireLater{0}, outOfDate{0}, suboptimal{0}, failures{0};
         std::atomic<uint64_t> readyWaits{0}, readyWaitMicros{0}, posted{0}, depthMax{0};
     };
@@ -73,6 +76,13 @@ namespace toa::render
             std::function<ShowPresentResult(const ShowJob &, double &, double &)> present;       // worker thread: wall ms, cpu ms
             std::function<double()> nowMs;                                                        // any thread: the clock of targetMs
             std::function<void(double)> sleepFor;                                                 // worker thread: about this many ms
+            // Optional, worker thread: after each present that showed (Ok / Suboptimal), the ms since the previous one that showed
+            // (pace144-1212: the texture network's frame budget is fed from here while this thread runs).
+            std::function<void(double)> shown;
+            // Optional, worker thread: after each present that showed (fps-cap-1214 D3: the FPS counter).
+            std::function<void()> counted;
+            // Optional, worker thread: the display's refresh period in ms (0 = unknown), for the present interval lines (fps-cap-1214).
+            std::function<double()> refreshMs;
         };
 
         ShowPresenter() = default;
@@ -95,6 +105,10 @@ namespace toa::render
             m_blocked = false;
             m_laterUntil = std::chrono::steady_clock::time_point{};
             m_lastEnd = -1.0e18;
+            m_gridAt = -1.0;
+            m_startedGrid = -1.0;
+            m_waiting = false;
+            m_lastShownEnd = -1.0;
             m_dirty.store(false);
             m_failed.store(false);
             m_subopt.store(false);
@@ -202,6 +216,22 @@ namespace toa::render
             return m_jobs.size();
         }
 
+        // fps-cap-1214 h (b), any thread: the earliest start of a show posted now: the last started show's time, then one spacing per
+        // show not started yet (or its target when that is later). < 0: no paced show started before (nothing to queue behind).
+        double predictStart(double gapMs) const
+        {
+            std::lock_guard<std::mutex> lk(m_mu);
+            double at = m_startedGrid;
+            if (m_waiting)
+                at = std::max(m_waitingTarget, at >= 0.0 ? at + gapMs : at);
+            for (const ShowJob &j : m_jobs)
+                at = std::max(j.targetMs, at >= 0.0 ? at + gapMs : at);
+            return at >= 0.0 ? at + gapMs : -1.0;
+        }
+
+        // fps-cap-1214 h (a): the end floor's dead band, in spacings (0: none). Call before start().
+        void setEndBand(double spacings) { m_endBand = spacings; }
+
         // Worker-side conditions the GS thread acts on (stop, make the swapchain again, fall back).
         bool dirty() const { return m_dirty.load(); }
         bool failed() const { return m_failed.load(); }
@@ -280,6 +310,8 @@ namespace toa::render
                         {
                             job = m_jobs.front();
                             m_jobs.pop_front();
+                            m_waiting = true; // taken, not started yet (predictStart)
+                            m_waitingTarget = job.targetMs;
                             have = true;
                             break;
                         }
@@ -357,7 +389,32 @@ namespace toa::render
 
         void presentOne(const ShowJob &job)
         {
-            const double at = job.paced ? std::max(job.targetMs, m_lastEnd + m_minGap) : -1.0;
+            double at = job.paced ? std::max(job.targetMs, m_lastEnd + m_minGap) : -1.0;
+            // fps-cap-1214 D1: never earlier than one present spacing after the previous show's time (the time it was due, or when it
+            // started if that was later), so a show posted after its slot does not go out a minimum gap after the last one (above the
+            // frame rate: the mailbox swap chain drops one of two images inside one refresh). No catch-up: the wrapper drops late slots.
+            if (job.paced && job.gapMs > 0.0 && m_gridAt >= 0.0)
+            {
+                const double floor = m_gridAt + job.gapMs;
+                if (floor > at)
+                {
+                    at = floor;
+                    stats.gridHeld.fetch_add(1, std::memory_order_relaxed);
+                }
+            }
+            if (job.paced && job.endGrid && job.gapMs > 0.0 && m_lastEnd > 0.0)
+            {
+                // fps-cap-1214 N1b: a present call that blocked (the image's GPU work ran late) puts that image on screen at its end, not
+                // at its start: the next one waits a spacing from that end (less the usual call time, so a steady call time keeps the
+                // grid as it is). Without it two images land inside one refresh after a slow frame although their starts were spaced.
+                // h (a): not for a difference inside the band (the call time's own jitter): that moved the grid later again and again.
+                const double floor = m_lastEnd + job.gapMs - std::min(std::max(m_wallEma, 0.0), 0.5 * job.gapMs);
+                if (floor > at + m_endBand * job.gapMs)
+                {
+                    at = floor;
+                    stats.endHeld.fetch_add(1, std::memory_order_relaxed);
+                }
+            }
             if (at > 0.0)
             {
                 const double t0 = m_hooks.nowMs();
@@ -377,8 +434,19 @@ namespace toa::render
             }
             double wall = 0.0, cpu = 0.0;
             const double startMs = m_hooks.nowMs();
+            m_gridAt = job.paced && job.gapMs > 0.0 ? (startMs - at > 0.5 * job.gapMs ? startMs : at) : -1.0; // fps-cap-1214 D1: the next show's floor
+            {
+                std::lock_guard<std::mutex> lk(m_mu);
+                m_startedGrid = m_gridAt;
+                m_waiting = false;
+            }
             const ShowPresentResult r = m_hooks.present(job, wall, cpu);
             m_lastEnd = m_hooks.nowMs();
+            if (job.endGrid) // N1b: the usual present call time (moving mean)
+            {
+                const double callMs = std::max(0.0, m_lastEnd - startMs);
+                m_wallEma = m_wallEma < 0.0 ? callMs : 0.9 * m_wallEma + 0.1 * callMs;
+            }
             if (m_logOn.load(std::memory_order_relaxed))
             {
                 char row[200];
@@ -393,6 +461,17 @@ namespace toa::render
             uint64_t seen = stats.maxWallMicros.load(std::memory_order_relaxed);
             while (wallUs > seen && !stats.maxWallMicros.compare_exchange_weak(seen, wallUs, std::memory_order_relaxed))
             {
+            }
+            if ((r == ShowPresentResult::Ok || r == ShowPresentResult::Suboptimal) && m_hooks.counted)
+                m_hooks.counted();
+            if ((r == ShowPresentResult::Ok || r == ShowPresentResult::Suboptimal) && !m_stopping.load())
+                m_pstats.add(m_lastEnd, m_lastEnd - job.postMs, m_hooks.refreshMs ? m_hooks.refreshMs() : 0.0);
+            // Not while stop() presents the jobs still posted back to back (no pacing then: not real present spacing).
+            if ((r == ShowPresentResult::Ok || r == ShowPresentResult::Suboptimal) && m_hooks.shown && !m_stopping.load())
+            {
+                if (m_lastShownEnd >= 0.0)
+                    m_hooks.shown(m_lastEnd - m_lastShownEnd);
+                m_lastShownEnd = m_lastEnd;
             }
             if (r == ShowPresentResult::Ok)
                 return;
@@ -423,9 +502,17 @@ namespace toa::render
         Hooks m_hooks;
         std::deque<ShowJob> m_jobs;
         std::deque<ShowImage> m_readyList;
+        bool m_waiting = false;        // m_mu: h (b), a job was taken and its show has not started
+        double m_waitingTarget = -1.0; // m_mu: that job's target
+        double m_startedGrid = -1.0;   // m_mu: m_gridAt of the last started show (< 0: none)
         uint32_t m_depth = 1;
         double m_minGap = 0.0;
+        ps2x::present_stats::Window m_pstats{"native show thread", "post to present"}; // worker only (fps-cap-1214)
+        double m_endBand = 0.0;     // set before start()
+        double m_gridAt = -1.0;     // worker only: fps-cap-1214 D1, the last gridded show's time (< 0: none)
+        double m_wallEma = -1.0;    // worker only: fps-cap-1214 N1b, the present call time's moving mean (< 0: none yet)
         double m_lastEnd = -1.0e18; // worker only
+        double m_lastShownEnd = -1.0; // worker only: the end of the last present that showed (< 0: none since start)
         bool m_stop = false, m_running = false, m_blocked = false;
         std::chrono::steady_clock::time_point m_laterUntil{};
         std::atomic<bool> m_stopping{false}, m_dirty{false}, m_failed{false}, m_subopt{false};

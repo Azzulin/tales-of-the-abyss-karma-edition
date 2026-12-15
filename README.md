@@ -17,7 +17,8 @@
 C++ ahead of time and runs on native code in place of the console's hardware: no emulator, no BIOS.
 
 > [!IMPORTANT]
-> Bring your own disc: you need a disc image of the **USA release (SLUS-21386)**. Nothing from the game is included.
+> Bring your own disc: you need a disc image of the **USA release (SLUS-21386)** or, on Windows and Linux, the
+> **Japanese release (SLPS-25586, experimental)**. Nothing from the game is included.
 
 <p align="center">
   <img src="docs/images/launcher-play.png" width="49%" alt="The launcher's Play page: disc image check and the Play button">
@@ -65,7 +66,8 @@ Python 3: [docs/BUILDING.md](docs/BUILDING.md).
 - This repository and its releases contain **no game data**: no disc image, no files from the disc, no graphics,
   sound, music or movies. The game's executable holds the game's program translated to native code only; at every
   start it reads the game's data from your disc image.
-- To play you need your own copy of the USA disc. Other regions are not supported.
+- To play you need your own copy of the USA disc or, on Windows and Linux, the Japanese disc. Other releases are not
+  supported.
 - The project sells nothing.
 
 ## Credits and licence

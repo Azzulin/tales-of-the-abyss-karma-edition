@@ -4,10 +4,14 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cerrno>
+#include <cstdlib>
 #include <cstdio>
 #include <cstring>
 #include <map>
 #include <memory>
+#include <mutex>
+#include <optional>
 #include <system_error>
 #include <vector>
 
@@ -303,17 +307,17 @@ namespace toa
     }
 
     const DiscFile kRetailFiles[11] = {
-        {"SYSTEM.CNF", "d982570ec80f4639d722844a9ab78a25d61fe2c2"},
-        {"IOPRP300.IMG", "13e6a7b48c3af96840c6a7f6a2bd807c504a60a3"},
-        {"IRXARC.BIN", "30911d45c2b971a1e9e62b2243b9212337f66626"},
-        {"CEI.IRX", "d8b4bf2c50ad562c7f2484457516e912fca77faa"},
-        {"PFM.IRX", "87371b3924bfca183ea682d60e144e0a2a5d0715"},
-        {"SDM.IRX", "8590d26f8038f5c161c85a6aedcff5d5fd98e238"},
-        {"OV_PDVD_BTL_US.OVL", "187902b1495ad7f4b61d68738c748b0bdd02430c"},
-        {"OV_PDVD_FIELD_US.OVL", "2d019c6db8afe9436ac38d283f20657ddc98eca3"},
-        {"OV_PDVD_SFD_US.OVL", "28acbd182fb42f87dfe5d9a79345a79b60bb0701"},
-        {"OV_PDVD_SKIT_US.OVL", "dd4d5760f7f556a18478030770e5392b47513e82"},
-        {"SLUS_213.86", "14433ab91a8d93a83a34cefba41b93d843912bb2", "2084196b15f559e3ecd8a2d30694fc273cdf9fe5"},
+        {TOA_S("SYSTEM.CNF"), TOA_S("d982570ec80f4639d722844a9ab78a25d61fe2c2")},
+        {TOA_S("IOPRP300.IMG"), TOA_S("13e6a7b48c3af96840c6a7f6a2bd807c504a60a3")},
+        {TOA_S("IRXARC.BIN"), TOA_S("30911d45c2b971a1e9e62b2243b9212337f66626")},
+        {TOA_S("CEI.IRX"), TOA_S("d8b4bf2c50ad562c7f2484457516e912fca77faa")},
+        {TOA_S("PFM.IRX"), TOA_S("87371b3924bfca183ea682d60e144e0a2a5d0715")},
+        {TOA_S("SDM.IRX"), TOA_S("8590d26f8038f5c161c85a6aedcff5d5fd98e238")},
+        {TOA_S("OV_PDVD_BTL_US.OVL"), TOA_S("187902b1495ad7f4b61d68738c748b0bdd02430c")},
+        {TOA_S("OV_PDVD_FIELD_US.OVL"), TOA_S("2d019c6db8afe9436ac38d283f20657ddc98eca3")},
+        {TOA_S("OV_PDVD_SFD_US.OVL"), TOA_S("28acbd182fb42f87dfe5d9a79345a79b60bb0701")},
+        {TOA_S("OV_PDVD_SKIT_US.OVL"), TOA_S("dd4d5760f7f556a18478030770e5392b47513e82")},
+        {TOA_S("SLUS_213.86"), TOA_S("14433ab91a8d93a83a34cefba41b93d843912bb2"), TOA_S("2084196b15f559e3ecd8a2d30694fc273cdf9fe5")},
     };
 
     bool discDigestKnown(const DiscFile &file, const std::string &hex)
@@ -494,13 +498,207 @@ namespace toa
         return info;
     }
 
+    namespace
+    {
+        // disc\image.stamp: the image the folder was extracted from, and the ELF it holds then (stat values only, so a
+        // match needs no read). Written after every extraction; a missing, unreadable or odd stamp counts as none.
+        constexpr const char *kStampName = "image.stamp";
+
+        struct Stamp
+        {
+            std::string iso; // pathKey of the image
+            uint64_t isoSize = 0;
+            int64_t isoModifiedMs = 0;
+            uint64_t elfSize = 0;
+            int64_t elfModifiedMs = 0;
+            std::string elfSha1;
+        };
+
+        // The image's path as the stamp keeps it: absolute, normal form; ASCII lower case on Windows (its paths ignore
+        // case). A path that differs only in other letters' case just costs a content check.
+        std::string pathKey(const fs::path &path)
+        {
+            std::error_code ec;
+            const fs::path absolute = fs::absolute(path, ec);
+            std::string key = utf8((ec ? path : absolute).lexically_normal());
+#ifdef _WIN32
+            for (char &c : key)
+                if (c >= 'A' && c <= 'Z')
+                    c = static_cast<char>(c - 'A' + 'a');
+#endif
+            return key;
+        }
+
+        bool lowerHex40(const std::string &text)
+        {
+            return text.size() == 40u &&
+                   std::all_of(text.begin(), text.end(), [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); });
+        }
+
+        std::optional<Stamp> readStamp(const fs::path &outDir)
+        {
+            std::string error;
+            const std::optional<std::string> text = readFile(outDir / kStampName, 64u * 1024u, error);
+            if (!text)
+                return std::nullopt;
+            std::map<std::string, std::string> values;
+            size_t at = 0;
+            while (at < text->size())
+            {
+                size_t end = text->find('\n', at);
+                if (end == std::string::npos)
+                    end = text->size();
+                const std::string line = text->substr(at, end - at);
+                at = end + 1u;
+                const size_t equal = line.find('=');
+                if (equal != std::string::npos)
+                    values[line.substr(0, equal)] = line.substr(equal + 1u);
+            }
+            const auto number = [&values](const char *key, uint64_t &out)
+            {
+                const auto it = values.find(key);
+                if (it == values.end() || it->second.empty() || it->second.size() > 20u ||
+                    !std::all_of(it->second.begin(), it->second.end(), [](char c) { return c >= '0' && c <= '9'; }))
+                    return false;
+                errno = 0;
+                char *end = nullptr;
+                out = std::strtoull(it->second.c_str(), &end, 10);
+                return errno == 0 && end && *end == '\0';
+            };
+            Stamp stamp;
+            uint64_t isoMs = 0, elfMs = 0;
+            const auto iso = values.find("iso");
+            const auto sha = values.find("elf_sha1");
+            if (iso == values.end() || iso->second.empty() || sha == values.end() || !lowerHex40(sha->second) ||
+                !number("iso_size", stamp.isoSize) || !number("iso_mtime_ms", isoMs) || !number("elf_size", stamp.elfSize) ||
+                !number("elf_mtime_ms", elfMs))
+                return std::nullopt;
+            stamp.iso = iso->second;
+            stamp.isoModifiedMs = static_cast<int64_t>(isoMs);
+            stamp.elfModifiedMs = static_cast<int64_t>(elfMs);
+            stamp.elfSha1 = sha->second;
+            return stamp;
+        }
+
+        // After an extraction (every digest checked) or a content check that matched: never on its own.
+        void writeStamp(const fs::path &image, const fs::path &outDir, const std::string &elfSha1)
+        {
+            const FileInfo iso = fileInfo(image);
+            const FileInfo elf = fileInfo(outDir / kBootElf);
+            if (!iso.exists || !elf.exists || iso.modifiedMs < 0 || elf.modifiedMs < 0)
+                return;
+            const std::string text = "iso=" + pathKey(image) + "\niso_size=" + std::to_string(iso.size) +
+                                     "\niso_mtime_ms=" + std::to_string(iso.modifiedMs) + "\nelf_size=" + std::to_string(elf.size) +
+                                     "\nelf_mtime_ms=" + std::to_string(elf.modifiedMs) + "\nelf_sha1=" + elfSha1 + "\n";
+            std::string error;
+            writeFileAtomic(outDir / kStampName, text, error); // no stamp: the next check reads the files again
+        }
+
+        bool sha1OfRange(const Image &file, uint64_t offset, uint64_t size, std::string &hex)
+        {
+            std::vector<unsigned char> buffer(1u << 20);
+            Sha1 sha;
+            for (uint64_t done = 0; done < size;)
+            {
+                const uint32_t piece = static_cast<uint32_t>(std::min<uint64_t>(buffer.size(), size - done));
+                if (!file.read(offset + done, buffer.data(), piece))
+                    return false;
+                sha.update(buffer.data(), piece);
+                done += piece;
+            }
+            hex = sha.hex();
+            return true;
+        }
+
+        // The SHA-1 of the image's own SLUS_213.86 (root folder).
+        bool imageElfSha1(const fs::path &image, std::string &hex)
+        {
+            const Image disc(image);
+            if (!disc.open())
+                return false;
+            const uint64_t imageSize = disc.size();
+            std::map<std::string, Extent> root;
+            std::string error;
+            if (!readVolume(disc, 0, imageSize, root, error))
+                return false;
+            const auto it = root.find(kBootElf);
+            if (it == root.end())
+                return false;
+            const uint64_t start = it->second.base + uint64_t{it->second.sector} * kSector;
+            return start + it->second.size <= it->second.limit && sha1OfRange(disc, start, it->second.size, hex);
+        }
+
+        bool fileSha1(const fs::path &path, std::string &hex)
+        {
+            const Image file(path);
+            return file.open() && sha1OfRange(file, 0, file.size(), hex);
+        }
+    }
+
+    DiscFolderState discFolderState(const fs::path &image, const fs::path &outDir, const char **why)
+    {
+        const char *unused = nullptr;
+        const char *&reason = why ? *why : unused;
+        reason = "unreadable";
+        const FileInfo iso = fileInfo(image);
+        const FileInfo elf = fileInfo(outDir / kBootElf);
+        if (!iso.exists || iso.directory || !elf.exists || elf.directory)
+            return DiscFolderState::Unknown;
+        for (const DiscFile &file : kRetailFiles) // a folder short of a file (an interrupted swap) is redone
+            if (!fileInfo(outDir / file.name).exists)
+            {
+                reason = "a file is missing";
+                return DiscFolderState::Stale;
+            }
+        const std::string key = pathKey(image);
+        if (const std::optional<Stamp> stamp = readStamp(outDir);
+            stamp && stamp->iso == key && stamp->isoSize == iso.size && stamp->isoModifiedMs == iso.modifiedMs &&
+            stamp->elfSize == elf.size && stamp->elfModifiedMs == elf.modifiedMs)
+        {
+            reason = "stamp";
+            return DiscFolderState::Current;
+        }
+        // The content check reads about 10 MB; a page that asks again for the same files gets the last answer (Stale or
+        // Unknown only: Current writes the stamp, so the next check needs no read).
+        static std::mutex memoMutex;
+        static std::string memoKey;
+        static DiscFolderState memoState = DiscFolderState::Unknown;
+        const std::string memo = key + '|' + std::to_string(iso.size) + '|' + std::to_string(iso.modifiedMs) + '|' +
+                                 utf8(outDir) + '|' + std::to_string(elf.size) + '|' + std::to_string(elf.modifiedMs);
+        {
+            std::lock_guard<std::mutex> lock(memoMutex);
+            if (memo == memoKey)
+            {
+                reason = "same as the last check";
+                return memoState;
+            }
+        }
+        std::string fromImage, inFolder;
+        DiscFolderState state = DiscFolderState::Unknown;
+        if (imageElfSha1(image, fromImage) && fileSha1(outDir / kBootElf, inFolder))
+        {
+            // Same ELF and a known one: the folder fits this image (the other 10 files have one digest on every image
+            // accepted). Anything else is extracted again, where every digest is checked.
+            state = fromImage == inFolder && discDigestKnown(kRetailFiles[std::size(kRetailFiles) - 1u], inFolder)
+                        ? DiscFolderState::Current
+                        : DiscFolderState::Stale;
+            reason = state == DiscFolderState::Current ? "content check, stamp written" : "another image's ELF";
+            if (state == DiscFolderState::Current)
+                writeStamp(image, outDir, inFolder);
+        }
+        std::lock_guard<std::mutex> lock(memoMutex);
+        memoKey = state == DiscFolderState::Current ? std::string() : memo;
+        memoState = state;
+        return state;
+    }
+
     fs::path findDiscFolder(const fs::path &exeDir)
     {
         fs::path dir = exeDir;
         for (int level = 0; level < 4 && !dir.empty(); ++level)
         {
-            if (fileInfo(dir / "disc" / kBootElf).exists)
-                return dir / "disc";
+            if (fileInfo(dir / TOA_S("disc") / kBootElf).exists)
+                return dir / TOA_S("disc");
             const fs::path parent = dir.parent_path();
             if (parent == dir)
                 break;
@@ -510,10 +708,10 @@ namespace toa
     }
 
     ExtractResult extractDiscFiles(const fs::path &image, const fs::path &outDir, const DiscFile *files, size_t count,
-                                   ExtractProgress progress, void *context)
+                                   ExtractProgress progress, void *context, bool replace)
     {
         ExtractResult result;
-        if (fileInfo(outDir / kBootElf).exists)
+        if (!replace && fileInfo(outDir / kBootElf).exists)
         {
             result.ok = result.alreadyThere = true;
             return result;
@@ -575,6 +773,7 @@ namespace toa
                 fs::remove(outDir, ignored); // only when it is empty again
         };
         std::vector<unsigned char> buffer(1u << 20);
+        std::string elfSha1;
         for (size_t i = 0; i < count; ++i)
         {
             const DiscFile &file = files[i];
@@ -626,7 +825,10 @@ namespace toa
                 ok = false;
                 what = std::string(file.name) + " cannot be written: " + systemMessage(lastSystemError()) + ".";
             }
-            if (ok && !discDigestKnown(file, sha.hex()))
+            const std::string digest = ok ? sha.hex() : std::string();
+            if (ok && std::strcmp(file.name, kBootElf) == 0)
+                elfSha1 = digest;
+            if (ok && !discDigestKnown(file, digest))
             {
                 ok = false;
                 what = std::string(file.name) + " differs from the retail USA disc (SLUS-21386, version 1.00): the "
@@ -636,26 +838,55 @@ namespace toa
             {
                 out.finish();
                 removePartials();
-                result.error = what + " Nothing was written.";
+                result.error = what + (replace ? " The game's files from the image used before are kept: choose the "
+                                                 "USA disc (SLUS-21386) or an undub made from it."
+                                               : " Nothing was written.");
                 return result;
             }
         }
         // All digests match: the partial files take their names. kRetailFiles ends with SLUS_213.86, which marks the
-        // folder as complete for findDiscFolder, so an interrupted rename never looks like a finished folder.
+        // folder as complete for findDiscFolder, so an interrupted rename never looks like a finished folder. A file
+        // already there (a folder from another image) is parked as <name>.old first and put back if any step fails, so
+        // a failed swap leaves the folder as it was; the stamp goes first, so a swap cut short is checked again.
+        deleteFile(outDir / kStampName);
+        std::vector<char> parked(count, 0), placed(count, 0);
         for (size_t i = 0; i < count; ++i)
         {
             const fs::path target = outDir / files[i].name;
-            if (!moveFile(partials[i], target, true))
+            const fs::path old = outDir / (std::string(files[i].name) + ".old");
+            bool ok = true;
+            if (fileInfo(target).exists)
+            {
+                ok = moveFile(target, old, true);
+                parked[i] = ok;
+            }
+            if (ok)
+            {
+                ok = moveFile(partials[i], target, true);
+                placed[i] = ok;
+            }
+            if (!ok)
             {
                 const SystemError code = lastSystemError();
-                for (size_t j = 0; j < i; ++j) // the files already renamed go too: the folder is left without them
-                    deleteFile(outDir / files[j].name);
+                for (size_t j = i + 1; j-- > 0;)
+                {
+                    const fs::path back = outDir / files[j].name;
+                    if (placed[j])
+                        deleteFile(back);
+                    if (parked[j])
+                        moveFile(outDir / (std::string(files[j].name) + ".old"), back, true);
+                }
                 removePartials();
                 result.error = std::string(files[i].name) + " cannot be put in place in " + utf8(outDir) + ": " +
-                               systemMessage(code) + ".";
+                               systemMessage(code) + "." + (replace ? " The game's files from the image used before are kept." : "");
                 return result;
             }
         }
+        for (size_t i = 0; i < count; ++i)
+            if (parked[i])
+                deleteFile(outDir / (std::string(files[i].name) + ".old"));
+        if (!elfSha1.empty())
+            writeStamp(image, outDir, elfSha1);
         result.ok = true;
         return result;
     }

@@ -27,6 +27,11 @@ namespace ps2_audio_sink
     uint32_t sampleRate();                // the device's rate in Hz (0 when closed): PS2X_AUDIO_SINK_RATE, else its native one
     void removeSource(int id);            // returns after any callback using the source has finished
     void setMute(bool mute);
+    // The in-game settings panel's pause (overlay-1212): while held no source is pulled at all (the game's queue, the CRI
+    // ring and FMV keep what they have, nothing underruns) and the device gets zeros; the callback going into the hold
+    // fades out, the first one after it fades in. Also honoured by the raylib stream fallback (ps2_audio.cpp).
+    void setHold(bool hold);
+    bool hold();
     // The SPU2's limiter rule on the device's sum (off by default: the sum is only clamped). The CRI music in real time
     // (src/cri_audio, PS2X_CRI_REALTIME) turns it on, as it joins the SPU2's output after the SPU2's own limiter.
     void setSumLimiter(bool on);

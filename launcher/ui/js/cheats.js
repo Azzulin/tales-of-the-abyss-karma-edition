@@ -29,14 +29,17 @@ export function refreshCheats() {
 
 const items = (key) => (state.settings[key] ?? '').split(/[,;]/).map((item) => item.trim()).filter(Boolean);
 
-// The Mac launcher has no Cheats page yet (launcher/macos has no 'cheats' command): no rail item, chip or page.
-export const cheatsShown = () => host.platform !== 'macos';
+// Every launcher (Windows, Linux, macOS) answers 'cheats': the rail item, chip and page show everywhere.
+// The Japanese disc has its own list (cheats_builtin_jp.inc, Japanese addresses) and keys (cheats-jp).
+export const cheatsShown = () => true; // both releases have a list (cheats-jp); the Japanese one uses its own keys
+// toa.ini keys of the chosen release: toa_jp reads BuiltinJP / FilesJP, so a USA choice never runs on the Japanese disc.
+const key = (k) => `Cheats.${k}${state.disc?.release?.id === 'jp' ? 'JP' : ''}`;
 
 // How many cheats toa.exe will turn on (the Play page's chip). With the list read: known ids, one per choice (the first
 // named, as src/cheats_list.h chosen()), and files still in the folder; before that the toa.ini lists as they are.
 export function cheatsOn() {
-  const ids = items('Cheats.Builtin');
-  const files = items('Cheats.Files');
+  const ids = items(key('Builtin'));
+  const files = items(key('Files'));
   if (!data || data.error) return ids.length + files.length;
   const choices = new Set();
   const known = ids.filter((id, index) => {
@@ -51,7 +54,7 @@ export function cheatsOn() {
 }
 
 function setBuiltin(entry, on) {
-  let ids = items('Cheats.Builtin').filter((id) => id !== entry.id);
+  let ids = items(key('Builtin')).filter((id) => id !== entry.id);
   if (on) {
     // One pick per choice (the two EXP cheats, the two Capacity Core cheats): turning one on turns the other off.
     if (entry.choice) {
@@ -60,14 +63,14 @@ function setBuiltin(entry, on) {
     }
     ids.push(entry.id);
   }
-  setSetting('Cheats.Builtin', ids.join(','));
+  setSetting(key('Builtin'), ids.join(','));
   rerender('cheats');
 }
 
 function setFile(name, on) {
-  const names = items('Cheats.Files').filter((item) => item !== name);
+  const names = items(key('Files')).filter((item) => item !== name);
   if (on) names.push(name);
-  setSetting('Cheats.Files', names.join(';'));
+  setSetting(key('Files'), names.join(';'));
   rerender('cheats');
 }
 
@@ -101,7 +104,7 @@ function card(id, title, line, rows) {
 }
 
 function filesCard() {
-  const chosen = items('Cheats.Files');
+  const chosen = items(key('Files'));
   const present = new Set(data.files);
   const names = [...data.files, ...chosen.filter((name) => !present.has(name))];
   const full = chosen.length >= (data.max ?? 32); // toa.ini takes 32 files (config.cpp): more on is refused
@@ -125,7 +128,7 @@ function filesCard() {
 
 export function renderCheats(section) {
   if (!data) refreshCheats();
-  const on = new Set(items('Cheats.Builtin'));
+  const on = new Set(items(key('Builtin')));
   const count = cheatsOn();
   const body = [];
   if (!data) {

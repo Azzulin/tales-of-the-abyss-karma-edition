@@ -4,7 +4,9 @@
 set(TOA_LAUNCHER_ICNS "${CMAKE_SOURCE_DIR}/resources/toa.icns" CACHE FILEPATH "Icon (.icns) for Tales of the Abyss.app")
 
 add_executable(toa_launcher_mac MACOSX_BUNDLE
-    host.mm util_posix.cpp ../config.cpp ../disc.cpp ../memcard.cpp ../saves.cpp)
+    host.mm util_posix.cpp ../config.cpp ../disc.cpp ../release.cpp ../memcard.cpp ../saves.cpp)
+# disc.cpp names the USA release through TOA_S (src/region/region.h); the Japanese one is in release.cpp (src/region/region_jp.h).
+target_compile_options(toa_launcher_mac PRIVATE "$<$<COMPILE_LANGUAGE:CXX,OBJCXX>:-include${CMAKE_SOURCE_DIR}/src/region/region.h>")
 target_include_directories(toa_launcher_mac PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.." "${CMAKE_SOURCE_DIR}/src")
 target_compile_options(toa_launcher_mac PRIVATE -Wall -Wextra $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
 target_link_libraries(toa_launcher_mac PRIVATE "-framework Cocoa" "-framework WebKit" "-framework CoreFoundation" "-framework UniformTypeIdentifiers")
@@ -33,3 +35,6 @@ add_custom_command(TARGET toa_launcher_mac POST_BUILD
             "$<TARGET_BUNDLE_CONTENT_DIR:toa_launcher_mac>/Resources/launcher-ui"
     COMMAND codesign --force --sign - "$<TARGET_BUNDLE_DIR:toa_launcher_mac>"
     COMMENT "launcher-ui into Tales of the Abyss.app, ad-hoc signature")
+# cheats-jp: both built-in lists (cheats_list.h builtinTextJp), the page shows the chosen release's.
+target_compile_definitions(toa_launcher_mac PRIVATE TOA_CHEATS_BOTH_LISTS)
+target_sources(toa_launcher_mac PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../src/cheats_crc_jp.cpp) # the JP page marks files made for another disc

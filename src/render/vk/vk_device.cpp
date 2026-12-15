@@ -7,6 +7,10 @@
 #include "../native_frame_timing.h"
 #include "../gs_native_frame_rate.h"
 #include "../warp_show_link.h"
+#include "../gs_tex_upscale.h" // texUpscalePresentedShow: the show thread feeds the texture network's frame budget
+#include "../live_knobs.h" // overlay-1212: PS2X_NATIVE_PRESENT_SHARP switched while the game runs
+#include "runtime/ps2_display_options.h" // fps-cap-1214 D3: noteSelfPresent from the show thread
+#include "ps2_host_backend.h"                // fps-cap-1214: hostDisplayRefreshHz (present interval lines)
 #include "show_presenter.h"
 #include "runtime/gs/gs_levelb.h" // level B (PS2X_LEVELB): flight GPU times
 
@@ -1060,6 +1064,8 @@ namespace toa::render
             {
                 uint64_t dropped = 0, queueLockWaits = 0, queueLockMicros = 0, submitCalls = 0, submitMicros = 0, submitMaxMicros = 0, stops = 0, fallbacks = 0;
             } m_showCounters;
+            std::atomic<uint64_t> m_gridPostMoved{0}, m_gridPostUntargeted{0};
+            std::atomic<uint64_t> m_untargetedBy[5] = {}; // fps-cap-1214 g (log only): untargeted posts per warpShowSource() // fps-cap-1214 N1 (GS thread writes, exit line reads)
             std::atomic<uint64_t> m_showLastWall{0}, m_showLastCpu{0};
             std::unique_lock<std::mutex> lockQueue();
             void noteSubmit(std::chrono::steady_clock::time_point from);
@@ -4472,6 +4478,22 @@ namespace toa::render
                              m_showCounters.submitCalls ? m_showCounters.submitMicros / 1000.0 / static_cast<double>(m_showCounters.submitCalls) : 0.0,
                              static_cast<unsigned long long>(m_showCounters.submitCalls), m_showCounters.submitMaxMicros / 1000.0,
                              static_cast<unsigned long long>(m_showCounters.stops), static_cast<unsigned long long>(m_showCounters.fallbacks));
+                if (t.gridHeld.load())
+                    std::fprintf(stderr, "[gs] native show thread: %llu shows held to one present spacing after the previous one (PS2X_PRESENT_GRID)\n",
+                                 static_cast<unsigned long long>(t.gridHeld.load()));
+                if (t.endHeld.load())
+                    std::fprintf(stderr, "[gs] native show thread: %llu shows held to one spacing after the previous present call's end "
+                                         "(PS2X_PRESENT_GRID_POST)\n", static_cast<unsigned long long>(t.endHeld.load()));
+                if (m_gridPostMoved.load() || m_gridPostUntargeted.load())
+                    std::fprintf(stderr, "[gs] native post grid (PS2X_PRESENT_GRID_POST): %llu posts moved to one spacing after the previous post, "
+                                         "%llu posts without a target given one\n",
+                                 static_cast<unsigned long long>(m_gridPostMoved.load()), static_cast<unsigned long long>(m_gridPostUntargeted.load()));
+                if (m_gridPostUntargeted.load())
+                    std::fprintf(stderr, "[gs] native post grid untargeted posts by source: no new frame %llu, frame without in-betweens %llu, "
+                                         "warp declined %llu, other %llu, outside the frame rate path %llu\n",
+                                 static_cast<unsigned long long>(m_untargetedBy[1].load()), static_cast<unsigned long long>(m_untargetedBy[2].load()),
+                                 static_cast<unsigned long long>(m_untargetedBy[3].load()), static_cast<unsigned long long>(m_untargetedBy[4].load()),
+                                 static_cast<unsigned long long>(m_untargetedBy[0].load()));
             }
             if (const PresentStats &p = m_presentStats; p.swapchains)
                 std::fprintf(stderr,
@@ -4924,6 +4946,7 @@ namespace toa::render
         {
             if (!m_show.running())
                 return;
+            warpShowPredict() = nullptr;
             const std::vector<ShowImage> left = m_show.stop();
             for (const ShowImage &l : left)
                 taintAcqSem(l.sem);
@@ -4993,8 +5016,12 @@ namespace toa::render
                 m_showResult.store(static_cast<int>(r));
                 return ShowAcquireResult::Failed;
             };
+            hooks.shown = [](double intervalMs) { texUpscalePresentedShow(intervalMs); };
             hooks.present = [this](const ShowJob &job, double &wallMs, double &cpuMs)
             {
+                if (job.endGrid) // fps-cap-1214 N2: how far behind its target this show starts (the wrapper drops in-betweens while it lags)
+                    warpShowGridLag().store(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count() - job.targetMs,
+                                            std::memory_order_relaxed);
                 VkPresentInfoKHR pi{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
                 pi.waitSemaphoreCount = 1;
                 pi.pWaitSemaphores = &m_renderDone[job.image.index];
@@ -5031,10 +5058,25 @@ namespace toa::render
                 m_showStampSet = true;
                 m_show.setStampFile(sp); // the presenter's own present times (default off), see ShowPresenter::setStampFile
             }
+            hooks.refreshMs = [] // fps-cap-1214: the present interval lines' refresh period
+            {
+                const float hz = hostDisplayRefreshHz();
+                return hz > 1.0f ? 1000.0 / static_cast<double>(hz) : 0.0;
+            };
+            if (presentCountShown()) // fps-cap-1214 D3: the FPS counter counts the presents this thread makes
+                hooks.counted = []
+                {
+                    warpShowShownCount().fetch_add(1, std::memory_order_relaxed);
+                    ps2_host_display::noteSelfPresent();
+                };
+            else
+                hooks.counted = [] { warpShowShownCount().fetch_add(1, std::memory_order_relaxed); };
+            m_show.setEndBand(presentGridPost() ? presentGridEndBand() : 0.0); // fps-cap-1214 h (a)
             if (!m_show.start(std::move(hooks), m_showDepth, m_showMinGapMs))
                 return false;
             m_showQueueLock = !m_showSecondQueue;
             warpShowThreadActive().store(true);
+            warpShowPredict() = [this](double gapMs) { return m_show.predictStart(gapMs); }; // fps-cap-1214 h (b)
             if (!m_showLogged)
             {
                 m_showLogged = true;
@@ -5464,7 +5506,14 @@ namespace toa::render
 
         bool VulkanDevice::sharpReady()
         {
-            static const bool on = [] { const char *v = std::getenv("PS2X_NATIVE_PRESENT_SHARP"); return v && *v == '1'; }();
+            static const bool started = [] { const char *v = std::getenv("PS2X_NATIVE_PRESENT_SHARP"); return v && *v == '1'; }();
+            const int live = live::presentSharp.load(std::memory_order_relaxed); // overlay-1212: the panel's switch
+            const bool on = live < 0 ? started : live == 1;
+            if (static int shown = -1; live >= 0 && live != shown) // the present that takes a panel switch first
+            {
+                shown = live;
+                std::fprintf(stderr, "[gs] native present sharp: %s (set in the settings panel)\n", live == 1 ? "on" : "off");
+            }
             if (!on || !m_mergeLayout)
                 return false;
 #ifdef TOA_RENDER_NO_SHARP_SPIRV
@@ -6283,6 +6332,35 @@ namespace toa::render
                 const double target = warpShowTarget().exchange(-1.0);
                 job.targetMs = target;
                 job.paced = target > 0.0;
+                job.gapMs = warpShowGap().exchange(-1.0); // fps-cap-1214 D1: the present spacing (< 0: the minimum gap only)
+                if (const double gridPost = presentGridPost() ? warpShowGridPostGap().load(std::memory_order_relaxed) : -1.0; gridPost > 0.0)
+                {
+                    // fps-cap-1214 N1: every post on the GS thread's grid: at least one spacing after the previous post's target; a post
+                    // without a target (the ordinary present) gets one, so nothing reaches the presenter unpaced (back to back with the
+                    // previous present: the mailbox drops one) and the presenter's own floor (D1) applies to it too.
+                    const double last = warpShowGridPostLast().load(std::memory_order_relaxed);
+                    double at = target > 0.0 ? target : std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
+                    if (last > 0.0 && at < last + gridPost)
+                    {
+                        at = last + gridPost;
+                        m_gridPostMoved.fetch_add(1, std::memory_order_relaxed);
+                    }
+                    if (target <= 0.0)
+                    {
+                        m_gridPostUntargeted.fetch_add(1, std::memory_order_relaxed);
+                        const int src = warpShowSource().exchange(0, std::memory_order_relaxed);
+                        m_untargetedBy[src >= 0 && src <= 4 ? src : 0].fetch_add(1, std::memory_order_relaxed);
+                    }
+                    else
+                        warpShowSource().store(0, std::memory_order_relaxed);
+                    job.targetMs = at;
+                    job.paced = true;
+                    job.endGrid = true; // N1b
+                    if (job.gapMs <= 0.0)
+                        job.gapMs = gridPost;
+                    warpShowGridPostLast().store(at, std::memory_order_relaxed);
+                }
+                warpShowPostedViaThread() = true;         // fps-cap-1214 D3: a post, counted when the presenter shows it
                 slot.viaThread = false; // the semaphore id stays in slot.acqSem until the slot's fence is done
                 m_phases.queuePresent = m_showLastWall.load(std::memory_order_relaxed) / 1000.0; // the presenter's previous call
                 m_phases.queuePresentCpu = m_showLastCpu.load(std::memory_order_relaxed) / 1000.0;

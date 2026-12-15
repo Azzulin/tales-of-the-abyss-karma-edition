@@ -1,5 +1,5 @@
-// The player's files next to toa.exe: memcards\ (Mcd001.ps2, Mcd002.ps2 and the older folder cards) and
-// states\*.state. A backup set is a copy of them with manifest.sha256 (sha256sum's format); every copy is read back
+// The player's files next to toa.exe: memcards\ and memcards-jp\ (Mcd001.ps2, Mcd002.ps2 and the older folder cards),
+// savedata\<serial>\ of both releases and states\*.state. A backup set is a copy of them with manifest.sha256 (sha256sum's format); every copy is read back
 // and checked, and a restore checks the whole set before it changes anything.
 #pragma once
 
@@ -37,11 +37,11 @@ namespace toa::saves
     // A backup folder's name as backups\ uses it ("2026-11-01_20-31-05", with a "_before-restore" ending).
     bool validBackupName(const std::string &name);
 
-    // sf3: system data kept aside next to savedata\SLUS-21386\system.toasave (toasave.h: parked files). The names a swap may take.
+    // sf3: system data kept aside next to savedata\<serial>\system.toasave (toasave.h: parked files). The names a swap may take.
     bool isParkedSystemName(const std::string &name);
     // The parked file becomes system.toasave; the file it replaces is kept as system-before-swap-<UTC stamp>.parked (= `kept`), so the
     // swap is undone by swapping again. Two renames; the second failing puts the first back. The caller makes sure the game is closed.
-    bool swapSystem(const fs::path &root, const std::string &parked, std::string &kept, std::string &error);
+    bool swapSystem(const fs::path &root, const std::string &game, const std::string &parked, std::string &kept, std::string &error);
 
     // Copies root's saves into target (a folder that must not exist yet) with its manifest.
     std::optional<SetInfo> createSet(const fs::path &root, const fs::path &target, std::string &error);

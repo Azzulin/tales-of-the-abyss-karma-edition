@@ -36,18 +36,18 @@ namespace toa::se_bank_guard
 {
 namespace
 {
-    constexpr uint32_t kEntry = 0x335100u;     // decompress(a0 = output, a1 = packed file: type, packed size, size)
-    constexpr uint32_t kVblankWait = 0x32BCE0u; // returns at the next vblank (uses a0, a1, v1)
-    constexpr uint32_t kSlots = 0x608320u;      // 7 sound slots of 0x24 bytes: status in the low 5 bits, bank at +0xC
+    constexpr uint32_t kEntry = TOA_A(0x335100u);     // decompress(a0 = output, a1 = packed file: type, packed size, size)
+    constexpr uint32_t kVblankWait = TOA_A(0x32BCE0u); // returns at the next vblank (uses a0, a1, v1)
+    constexpr uint32_t kSlots = TOA_A(0x608320u);      // 7 sound slots of 0x24 bytes: status in the low 5 bits, bank at +0xC
     constexpr uint32_t kSlotCount = 7u;
     constexpr uint32_t kSlotSize = 0x24u;
     constexpr uint32_t kFrame = 0x30u;          // ra, a0-a3 (64 bits each), the fields waited so far
     constexpr uint32_t kMaxFields = 600u;       // 10 s: an upload that takes longer is stuck for another reason
     constexpr uint32_t kRamSize = 0x02000000u;
     constexpr uint32_t kBankMagic = 0x32455369u; // "iSE2"
-    constexpr uint32_t kRegister = 0x118530u;        // register(a0 = slot or 0, a1 = bank): the slot's number
-    constexpr uint32_t kLoaderReturn = 0x68DED8u;    // the battle loader's (BTL 0x68DA60) call of it returns here
-    constexpr uint32_t kOverlayId = 0x64B884u;       // 1 while the BTL overlay is loaded (warp-test's OVERLAY_ID)
+    constexpr uint32_t kRegister = TOA_A(0x118530u);        // register(a0 = slot or 0, a1 = bank): the slot's number
+    constexpr uint32_t kLoaderReturn = TOA_A(0x68DED8u);    // the battle loader's (BTL 0x68DA60) call of it returns here
+    constexpr uint32_t kOverlayId = TOA_A(0x64B884u);       // 1 while the BTL overlay is loaded (warp-test's OVERLAY_ID)
     constexpr uint32_t kRegisterFrame = 0x20u;       // ra, v0 (64 bits each), slot, fields waited, bank
     constexpr uint32_t kSlotReady = 12u;
 

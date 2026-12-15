@@ -7,6 +7,14 @@ import { createModel, applyLine, applyStatus, describe } from './prebake.js';
 
 const SCALE_HINTS = { 1: 'PS2 resolution', 2: '≈ 720p', 3: '≈ 1080p', 4: '≈ 1440p', 5: '≈ 1800p', 6: '≈ 4K', 7: '≈ 2520p', 8: '≈ 5K' };
 const ASPECTS = [['4:3', '4:3'], ['16:9', '16:9'], ['stretch', 'Fill window']];
+// Hor+ wide view (toa.exe PS2X_WIDESCREEN): the game shows more to the sides and sets the picture's shape itself, so Aspect ratio waits while it is on.
+const WIDESCREENS = [['off', 'Off'], ['16:9', '16:9'], ['21:9', '21:9'], ['32:9', '32:9']];
+const WIDESCREEN_HINT = "Shows more of the world to the sides. Menus keep their size. Pick your screen's shape. Experimental.";
+// The Japanese release has 16:9 only for now: toa_jp reads a wider value (kept from the USA disc) as off, and so does this page.
+const jpDisc = () => state.disc?.release?.id === 'jp';
+const widescreens = () => (jpDisc() ? WIDESCREENS.slice(0, 2) : WIDESCREENS);
+const WIDESCREEN_HINT_JP = 'Shows more of the world to the sides. Menus keep their size. 16:9 only on the Japanese disc for now. Experimental.';
+const widescreenOn = () => widescreens().some(([value]) => value !== 'off' && value === state.settings['Display.Widescreen']);
 const VSYNC = [['0', 'Off'], ['1', 'On'], ['2', 'Fast']];
 const VSYNC_HINTS = {
   0: 'Off. Quickest response, but the picture can tear.',
@@ -37,7 +45,7 @@ const TEX_UPSCALE_HINTS = {
 const ANISOTROPY = [['0', 'Off'], ['2', '2×'], ['4', '4×'], ['8', '8×'], ['16', '16×']];
 // Environment variables that win over a setting (launcher.cpp kOverrides).
 const OVERRIDES = {
-  'Display.Scale': 'PS2X_GS_SCALE', 'Display.FrameRate': 'PS2X_FRAME_RATE', 'Display.Vsync': 'PS2X_PCSX2_VSYNC', 'Display.Aspect': 'PS2X_ASPECT',
+  'Display.Scale': 'PS2X_GS_SCALE', 'Display.FrameRate': 'PS2X_FRAME_RATE', 'Display.Vsync': 'PS2X_PCSX2_VSYNC', 'Display.Aspect': 'PS2X_ASPECT', 'Display.Widescreen': 'PS2X_WIDESCREEN',
   'Display.FXAA': 'PS2X_PCSX2_FXAA', 'Display.Anisotropy': 'PS2X_PCSX2_ANISOTROPY', 'Display.FpsCounter': 'PS2X_SHOW_FPS',
   'Display.NativeFXAA': 'PS2X_NATIVE_FXAA', 'Display.NativeAnisotropy': 'PS2X_NATIVE_ANISOTROPY', 'Display.NativeHdText': 'PS2X_NATIVE_HD_TEXT',
   'Display.NativeTexFilter': 'PS2X_NATIVE_TEX_FILTER', 'Display.NativeTexUpscale': 'PS2X_NATIVE_TEX_UPSCALE', 'Display.NativeTexCacheMB': 'PS2X_NATIVE_TEX_CACHE_MB',
@@ -136,17 +144,18 @@ export function settingsSummary() {
   const s = state.settings;
   const renderer = s['Display.Renderer'] ?? 'native-vk';
   const aspect = ASPECTS.find(([value]) => value === s['Display.Aspect'])?.[1] ?? '4:3';
+  const shape = widescreenOn() ? ['Display.Widescreen', `Widescreen ${s['Display.Widescreen']}`] : ['Display.Aspect', aspect]; // widescreen sets the shape, so its chip stands in for Aspect
   const rawMode = s['Display.Mode'];
   const mode = MODES.find(([value]) => value === (rawMode === 'exclusive' ? 'borderless' : rawMode))?.[1] ?? 'Windowed';
-  if (renderer === 'builtin') return [['Display.RendererNote', 'Built-in renderer'], ['Display.Aspect', aspect], ['Display.Mode', mode]];
+  if (renderer === 'builtin') return [['Display.RendererNote', 'Built-in renderer'], shape, ['Display.Mode', mode]];
   const chips = [];
   if (host.pcsx2) chips.push(['Display.Renderer', renderer === 'pcsx2' ? 'PCSX2 GS' : 'Native Vulkan']); // macOS: no renderer choice
   else if (renderer === 'pcsx2') chips.push(['Display.RendererNote', 'PCSX2 GS']);
   const scale = s['Display.Scale'] === 'auto' ? `Auto ${monitorScale()}` : (s['Display.Scale'] ?? 1);
   chips.push(['Display.Scale', `${scale}× resolution`]);
-  const rate = s['Display.FrameRate'] ?? '60';
+  const rate = s['Display.FrameRate'] ?? 'auto';
   chips.push(['Display.FrameRate', rate === 'auto' ? `Auto ${monitorInfo()?.frameRate ?? 60} fps` : `${rate === '120' ? 120 : 60} fps`]);
-  chips.push(['Display.Aspect', aspect], ['Display.Mode', mode]);
+  chips.push(shape, ['Display.Mode', mode]);
   const tex = renderer === 'native-vk' ? (TEX_UPSCALE.find(([value]) => value === s['Display.NativeTexUpscale'])?.[0] ?? 'off') : 'off';
   if (texPackShown()) loadTexPack();
   if (texPackShown() && s['Display.TexturePack'] !== '0' && texPack?.files > 0) chips.push(['Display.TexturePack', 'Texture pack']);
@@ -273,7 +282,7 @@ function frameRateText(current) {
   return between ? `${supporting} Experimental: thin edges may flicker for a single frame.` : supporting;
 }
 function frameRateRow(disabled) {
-  const current = state.settings['Display.FrameRate'] ?? '60';
+  const current = state.settings['Display.FrameRate'] ?? 'auto';
   return row('Display.FrameRate', 'Frame rate', frameRateText(current),
     choiceGroup('Display.FrameRate', current, [['auto', 'Auto (monitor)'], ['60', '60'], ['120', '120']], disabled),
     { disabled, variants: ['auto', '60', '120'].map(frameRateText) });
@@ -319,6 +328,9 @@ function rendererNote() {
 // The picture preview in the page's banner: a 16:9 screen with the game's 4:3 picture in it. The wedge's stair
 // steps get finer with the internal resolution and soften with FXAA; the circle turns into an ellipse when the
 // aspect setting stretches the picture. It follows the slider while it is dragged.
+// Widescreen in the preview: picture width at the 4:3 picture's height (140 px), fitted into the screen's 252 px inside.
+const WIDE_RATIOS = { '16:9': 16 / 9, '21:9': 21 / 9, '32:9': 32 / 9 };
+const wideNote = (wide) => (wide === '16:9' ? 'fills a 16:9 screen' : 'letterboxed on a 16:9 screen');
 const ASPECT_NOTES = { '4:3': 'bars at the sides', '16:9': 'stretched to 16:9', stretch: 'stretched to the window' };
 let preview = null;
 
@@ -336,14 +348,23 @@ function paintPreview(scale = effectiveScale()) {
   if (!preview) return;
   const builtin = state.settings['Display.Renderer'] === 'builtin';
   const pcsx2 = isPcsx2();
-  const aspect = builtin ? '4:3' : (state.settings['Display.Aspect'] ?? '4:3');
+  const aspect = builtin || widescreenOn() ? '4:3' : (state.settings['Display.Aspect'] ?? '4:3'); // widescreen: no stretch
   const shown = builtin ? 1 : scale;
   preview.wedge.style.clipPath = stairs(shown * 4);
   preview.root.classList.toggle('is-stretched', aspect !== '4:3');
+  const wide = widescreenOn() ? state.settings['Display.Widescreen'] : null;
+  preview.root.classList.toggle('is-wide', Boolean(wide));
+  if (wide) {
+    const width = 140 * WIDE_RATIOS[wide];
+    preview.root.style.setProperty('--ws-w', `${width}px`);
+    preview.root.style.setProperty('--ws-side', `${(width - 188) / 2}px`);
+    preview.root.style.setProperty('--ws-k', String(Math.min(1, 252 / width)));
+  }
   preview.root.classList.toggle('is-smooth', (pcsx2 || isNative()) && state.settings[fxaaKey()] === '1');
   preview.value.textContent = `${shown}×`;
-  preview.hint.textContent = builtin ? 'Built-in renderer: PS2 resolution' : `${SCALE_HINTS[shown]} · ${aspect === 'stretch' ? 'Fill' : aspect}, ${ASPECT_NOTES[aspect]}`;
-  preview.root.setAttribute('aria-label', `Picture preview: ${shown} times resolution, ${ASPECT_NOTES[aspect]}`);
+  preview.hint.textContent = builtin ? `Built-in renderer: PS2 resolution${wide ? ` · Widescreen ${wide}` : ''}`
+    : wide ? `${SCALE_HINTS[shown]} · Widescreen ${wide}, ${wideNote(wide)}` : `${SCALE_HINTS[shown]} · ${aspect === 'stretch' ? 'Fill' : aspect}, ${ASPECT_NOTES[aspect]}`;
+  preview.root.setAttribute('aria-label', `Picture preview: ${shown} times resolution, ${wide ? `widescreen ${wide}, ${wideNote(wide)}` : ASPECT_NOTES[aspect]}`);
 }
 
 function previewPanel() {
@@ -540,7 +561,7 @@ function loadTexPack() {
     if (state.page === 'play') rerender('play');
   }).catch(() => {}).finally(() => { texPackAt = Date.now(); texPackBusy = false; });
 }
-const texPath = (leaf) => ['textures', 'SLUS-21386', leaf].join(host.sep);
+const texPath = (leaf) => ['textures', state.disc?.release?.serial ?? 'SLUS-21386', leaf].join(host.sep);
 function texPackCountText() {
   if (!texPack) return 'Reading the pack folder…';
   if (!texPack.files) return `No pack files yet in ${texPath('replacements')}.`;
@@ -829,8 +850,12 @@ export function renderSettings(section) {
       h('button', { class: 'side-tabs__item', type: 'button', 'data-section': id, onclick: () => jumpTo(id) }, label))),
     card('screen', 'Screen', 'How the game fits your display.',
       row('Display.Mode', 'Display mode', MODE_HINTS[mode], group('Display.Mode', MODES, false, mode), { variants: Object.values(MODE_HINTS) }),
-      row('Display.Aspect', 'Aspect ratio', 'The game draws 4:3. 16:9 and Fill window stretch it.',
-        group('Display.Aspect', ASPECTS, builtin), { disabled: builtin }),
+      row('Display.Widescreen', 'Widescreen', jpDisc() ? WIDESCREEN_HINT_JP : WIDESCREEN_HINT,
+        group('Display.Widescreen', widescreens(), false, widescreenOn() ? state.settings['Display.Widescreen'] : 'off')),
+      widescreenOn()
+        ? row('Display.Aspect', 'Aspect ratio', 'Set by Widescreen.', group('Display.Aspect', ASPECTS, true, null), { disabled: true })
+        : row('Display.Aspect', 'Aspect ratio', 'The game draws 4:3. 16:9 and Fill window stretch it.',
+          group('Display.Aspect', ASPECTS, builtin), { disabled: builtin }),
       frameRateRow(builtin),
       row('Display.FpsCounter', 'Frame rate counter', 'F3 shows or hides it in the game.', toggle('Display.FpsCounter')),
       isPcsx2() ? row('Display.Vsync', 'Vertical sync', VSYNC_HINTS[vsync], group('Display.Vsync', VSYNC), { variants: Object.values(VSYNC_HINTS) }) : null), // PCSX2 GS's own setting

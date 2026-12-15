@@ -175,8 +175,9 @@ namespace toa::config
             {"Game", "SkipIntro", "0"}, // 1: skip the boot logos, and the opening movie when the card holds a save
             {"Game", "SaveFormat", "toasave"}, // toasave (default since 2026-11-17): one file per save in savedata/SLUS-21386 (+ json); card: memcards/Mcd001.ps2. No row in the page: toa.ini still takes a hand-written card
             {"Display", "Scale", "auto"}, // auto = from the monitor (default since disp-auto); an explicit 1-8 in toa.ini stays
-            {"Display", "FrameRate", "60"}, // 60 | 120 (in-between frames on any monitor) | auto (from the monitor: 60 / 120 / 144 / 240)
+            {"Display", "FrameRate", "auto"}, // default auto since 0.5.0: 60 | 120 (in-between frames on any monitor) | auto (from the monitor: 60 / 120 / 144 / 240)
             {"Display", "Aspect", "4:3"},
+            {"Display", "Widescreen", "off"}, // off | 16:9 | 21:9 | 32:9: wider view to the sides (toa.exe: PS2X_WIDESCREEN; the game sets the present ratio to it)
             {"Display", "Vsync", "2"},
             {"Display", "FXAA", "1"},
             {"Display", "Anisotropy", "0"},
@@ -203,7 +204,7 @@ namespace toa::config
             {"Audio", "AdxResample", "sinc"},
             {"Input", "ButtonIcons", "playstation"}, // button icons: playstation (the game's own) | auto (last device used) | xbox | keyboard
             {"Cheats", "Builtin", ""}, // ids of cheats/builtin.pnach, comma separated (src/cheats.cpp; cheats-1211)
-            {"Cheats", "Files", ""},   // the player's .pnach files in <data folder>/cheats, ';' separated
+            {"Cheats", "Files", ""}, TOA_CHEATS_JP_KEYS // the player's .pnach files in <data folder>/cheats, ';' separated
             {"Launcher", "Theme", "system"},
             {"Launcher", "Resume", "0"},
             {"Launcher", "State", "quick.state"},
@@ -314,6 +315,8 @@ namespace toa::config
                 return oneOf(value, {"60", "120", "auto"});
             if (key == "Aspect")
                 return oneOf(value, {"4:3", "16:9", "stretch"});
+            if (key == "Widescreen")
+                return oneOf(value, {"off", "16:9", "21:9", "32:9"});
             if (key == "Vsync")
                 return oneOf(value, {"0", "1", "2"});
             if (key == "Anisotropy" || key == "NativeAnisotropy")
@@ -345,7 +348,7 @@ namespace toa::config
             return oneOf(value, {"gauss", "hermite", "sinc", "sinc8", "sinc16"});
         if (section == "Audio" && key == "AdxResample")
             return oneOf(value, {"sinc", "off", "linear"});
-        if (section == "Cheats" && (key == "Builtin" || key == "Files"))
+        if (section == "Cheats" && (key == "Builtin" || key == "Files" TOA_CHEATS_JP_KEY_OK(key)))
             return cheats::validCheatsValue(std::string(value)); // entries are checked one by one (src/cheats.cpp, the page)
         if (section == "Input" && key == "ButtonIcons")
             return oneOf(value, {"playstation", "auto", "xbox", "keyboard"});

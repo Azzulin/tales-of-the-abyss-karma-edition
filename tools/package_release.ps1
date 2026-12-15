@@ -4,7 +4,7 @@
 # writes SHA256SUMS.txt next to it, with update-manifest.txt (every file the launcher's updater replaces, with its
 # SHA-256) listed in it, and signs SHA256SUMS.txt (sign_release.ps1). Upload the zip, SHA256SUMS.txt,
 # SHA256SUMS.txt.sig and update-manifest.txt as the release's assets.
-# Usage: tools\package_release.ps1 -Version 0.1.0 -Bin <build folder with toa.exe> -SourceUrl https://github.com/<owner>/<repo>
+# Usage: tools\package_release.ps1 -Version 0.1.0 -Bin <folder with the programs and DLLs> -SourceUrl https://github.com/<owner>/<repo>
 param(
     [Parameter(Mandatory)] [ValidatePattern('^\d+\.\d+\.\d+([-+][0-9A-Za-z.]+)?$')] [string]$Version,
     [Parameter(Mandatory)] [string]$Bin,
@@ -21,7 +21,7 @@ $dist = Join-Path $root "dist"
 $name = "TalesOfTheAbyss-$Version-win"
 $stage = Join-Path $dist $name
 
-$binFiles = "toa.exe", "toa_launcher.exe", "SDL3.dll", "pcsx2gs.dll"
+$binFiles = "toa.exe", "toa_jp.exe", "toa_launcher.exe", "SDL3.dll", "pcsx2gs.dll" # toa_jp.exe: the Japanese release
 foreach ($b in $binFiles) { if (-not (Test-Path (Join-Path $Bin $b) -PathType Leaf)) { throw "missing $Bin\$b" } }
 # The launcher's updater refuses a package whose CHANGELOG.md does not name the release's version first.
 if (-not (Select-String -Path (Join-Path $root "CHANGELOG.md") -Pattern "^## $([regex]::Escape($Version))\b" -Quiet)) {

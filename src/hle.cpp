@@ -35,7 +35,7 @@ namespace toa
 
         constexpr SdkFunction kSdkFunctions[] = {
 #define X(address, name, method) {address, #name, method},
-#include "sdk_functions.inc"
+#include TOA_SDK_INC
 #undef X
         };
 

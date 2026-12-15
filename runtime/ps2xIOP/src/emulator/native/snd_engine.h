@@ -202,6 +202,12 @@ namespace ps2x::iop::detail
 
         // PS2X_AUDIO_OFF: no mixing, only the ADMA stream is drained at the real rate.
         void skip(size_t frames);
+        // PS2X_SPU2_LAZY (iop-join-1212 c1, default on): the ADMA / host-input side of `frames` output frames taken now (the input
+        // source's pulls and the ADMA block reads of IOP RAM happen at this point, as an immediate render would do them);
+        // the voices and the mix run later from what was taken, in a render or skip of the same frames.
+        void takeAdmaAhead(size_t frames);
+        void setAdmaAhead(bool on) noexcept;
+        [[nodiscard]] size_t admaAheadFrames() const noexcept { return m_admaAhead[0].size() - m_admaAheadRead; }
 
     private:
         [[nodiscard]] uint16_t &reg(uint32_t offset) noexcept { return regs[(offset & 0x7FEu) >> 1u]; }
@@ -232,7 +238,11 @@ namespace ps2x::iop::detail
         [[nodiscard]] bool voicesReadReverbArea(size_t frames) const;
         void prepareMix(std::array<CoreMix, kCores> &mix) const;
         std::array<int32_t, 2> mixCore(uint32_t core, const CoreMix &m, size_t frame, const std::array<int32_t, 2> &external);
-        std::array<int32_t, 2> admaSample(uint32_t core);
+        std::array<int32_t, 2> admaSample(uint32_t core);    // the next ADMA / input frame (taken ahead or now)
+        std::array<int32_t, 2> admaSampleNow(uint32_t core); // reads the stream / pulls the input
+        bool m_admaAheadOn = false;
+        std::array<std::vector<std::array<int32_t, 2>>, 2> m_admaAhead{}; // per core, frames taken ahead in order
+        size_t m_admaAheadRead = 0u;                                       // both cores advance together
         std::array<int32_t, 2> reverbFrame(uint32_t core, const std::array<int32_t, 2> &wet);
         void stageAdmaBlock(uint32_t core, const uint8_t *source, size_t position);
         const uint8_t *stagedAdmaBlock(uint32_t core, const uint8_t *source, size_t position);

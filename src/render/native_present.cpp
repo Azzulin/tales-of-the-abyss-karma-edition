@@ -1,11 +1,13 @@
 #include "native_present.h"
 #include "gs_tex_upscale.h"
 #include "native_frame_timing.h"
+#include "warp_show_link.h"
 
 #include "ps2_fps_bar.h"
 #include "ps2_host_backend.h"
 #include "runtime/gs/gs_threaded_backend.h"
 #include "runtime/gs/gs_types.h"
+#include "runtime/gs/present_stats.h" // logOn(): PS2X_PRESENT_LOG
 #include "runtime/ps2_display_options.h"
 
 #include <algorithm>
@@ -125,10 +127,86 @@ namespace toa::render
             return g_fps.merged;
         }
 
-        // The overlay of a present: the host's latest list, with the FPS line while F3 shows it.
+        // overlay-1212: the settings panel's list and the area the presents report while it is on.
+        std::atomic<bool> g_panelOn{false};
+        std::atomic<uint64_t> g_panelArea{0}; // width << 32 | height of the last present while on
+        std::mutex g_panelMutex;
+        std::shared_ptr<const OverlayList> g_panel;                   // guarded by g_panelMutex
+        std::shared_ptr<const OverlayList> g_panelHost, g_panelMerged; // the cached merge (guarded by g_panelMutex)
+        std::shared_ptr<const OverlayList> g_panelUsed;
+
+        // host + panel: the panel's commands appended, its pixel coordinates mapped into the host's display units.
+        std::shared_ptr<const OverlayList> withPanel(const std::shared_ptr<const OverlayList> &host, uint32_t areaWidth,
+                                                     uint32_t areaHeight)
+        {
+            std::lock_guard<std::mutex> lock(g_panelMutex);
+            const std::shared_ptr<const OverlayList> panel = g_panel;
+            if (!panel || panel->commands.empty())
+                return host;
+            if (g_panelMerged && g_panelHost == host && g_panelUsed == panel)
+                return g_panelMerged;
+            if (!host)
+            {
+                g_panelHost = host;
+                g_panelUsed = panel;
+                g_panelMerged = panel;
+                return panel;
+            }
+            auto list = std::make_shared<OverlayList>(*host);
+            if (list->displayWidth <= 0.0f || list->displayHeight <= 0.0f)
+            {
+                list->displayX = list->displayY = 0.0f;
+                list->displayWidth = static_cast<float>(areaWidth);
+                list->displayHeight = static_cast<float>(areaHeight);
+            }
+            const float sx = list->displayWidth / std::max(1.0f, panel->displayWidth);
+            const float sy = list->displayHeight / std::max(1.0f, panel->displayHeight);
+            const float ox = list->displayX, oy = list->displayY;
+            const uint32_t vbase = static_cast<uint32_t>(list->vertices.size());
+            const uint32_t ibase = static_cast<uint32_t>(list->indices.size());
+            for (OverlayVertex v : panel->vertices)
+            {
+                v.x = ox + (v.x - panel->displayX) * sx;
+                v.y = oy + (v.y - panel->displayY) * sy;
+                list->vertices.push_back(v);
+            }
+            list->indices.insert(list->indices.end(), panel->indices.begin(), panel->indices.end());
+            for (OverlayCommand command : panel->commands)
+            {
+                command.clip[0] = ox + (command.clip[0] - panel->displayX) * sx;
+                command.clip[1] = oy + (command.clip[1] - panel->displayY) * sy;
+                command.clip[2] = ox + (command.clip[2] - panel->displayX) * sx;
+                command.clip[3] = oy + (command.clip[3] - panel->displayY) * sy;
+                command.indexOffset += ibase;
+                command.vertexOffset += vbase;
+                list->commands.push_back(command);
+            }
+            for (const OverlayTexture &texture : panel->textures)
+            {
+                bool known = false;
+                for (const OverlayTexture &t : list->textures)
+                    known = known || t.id == texture.id;
+                if (!known)
+                    list->textures.push_back(texture);
+            }
+            if (!overlayValid(*list))
+                return host;
+            g_panelHost = host;
+            g_panelUsed = panel;
+            g_panelMerged = std::move(list);
+            return g_panelMerged;
+        }
+
+        // The overlay of a present: the host's latest list, the settings panel while it is up, and the FPS line while
+        // F3 shows it.
         std::shared_ptr<const OverlayList> overlayForPresent(uint32_t areaWidth, uint32_t areaHeight)
         {
             std::shared_ptr<const OverlayList> host = overlayLatest();
+            if (g_panelOn.load(std::memory_order_relaxed) && areaWidth && areaHeight)
+            {
+                g_panelArea.store((uint64_t(areaWidth) << 32) | areaHeight, std::memory_order_relaxed);
+                host = withPanel(host, areaWidth, areaHeight);
+            }
             const char *text = ps2_host_display::fpsOverlayText();
             if (!text || !*text || !areaWidth || !areaHeight)
                 return host;
@@ -177,13 +255,15 @@ namespace toa::render
                                if (!value || !*value)
                                    return;
                                const std::string mode(value);
-                               const bool stretch = mode == "stretch", wide = mode == "16:9";
+                               const bool stretch = mode == "stretch";
+                               // 21:9 = 64:27 (as widescreen.h parseK), 32:9: the wide view modes (widescreen-1212)
+                               const char *name = mode == "16:9" ? "16:9" : mode == "21:9" ? "21:9" : mode == "32:9" ? "32:9" : "4:3";
+                               const float ratio = mode == "16:9" ? 16.0f / 9.0f : mode == "21:9" ? 64.0f / 27.0f : mode == "32:9" ? 32.0f / 9.0f : 4.0f / 3.0f;
                                ps2_host_display::setFitWindow(stretch);
                                if (!stretch)
-                                   ps2_host_display::setAspect(wide ? 16.0f / 9.0f : 4.0f / 3.0f);
+                                   ps2_host_display::setAspect(ratio);
                                g_stretch.store(stretch, std::memory_order_relaxed);
-                               std::fprintf(stderr, "[native] aspect ratio: %s (PS2X_ASPECT)\n",
-                                            stretch ? "stretch" : wide ? "16:9" : "4:3"); });
+                               std::fprintf(stderr, "[native] aspect ratio: %s (PS2X_ASPECT)\n", stretch ? "stretch" : name); });
         }
     }
 
@@ -300,6 +380,76 @@ namespace toa::render
         return g_overlay;
     }
 
+    void panelSet(bool on)
+    {
+        if (!on)
+        {
+            std::shared_ptr<const OverlayList> a, b, c, d; // released outside the lock
+            {
+                std::lock_guard<std::mutex> lock(g_panelMutex);
+                a.swap(g_panel);
+                b.swap(g_panelHost);
+                c.swap(g_panelMerged);
+                d.swap(g_panelUsed);
+            }
+            g_panelArea.store(0, std::memory_order_relaxed);
+        }
+        g_panelOn.store(on, std::memory_order_relaxed);
+    }
+
+    void panelSubmit(std::shared_ptr<const OverlayList> list)
+    {
+        std::lock_guard<std::mutex> lock(g_panelMutex);
+        g_panel.swap(list);
+    }
+
+    bool panelArea(uint32_t &width, uint32_t &height)
+    {
+        const uint64_t area = g_panelArea.load(std::memory_order_relaxed);
+        width = static_cast<uint32_t>(area >> 32);
+        height = static_cast<uint32_t>(area);
+        return width && height;
+    }
+
+    bool NativePresenter::representLast()
+    {
+        if (!m_attached)
+            return false;
+        if (m_haveMerge)
+        {
+            if (!m_lastWarp)
+                return false; // a plain merge: the back end merges it again (gpuPresent), its targets resolved anew
+            PresentMerge merge = m_lastMerge;
+            merge.readback = nullptr;
+            merge.warp = 2; // the newest picture of the warp's ring itself (the circuits are not read)
+            merge.warpT = 1.0f;
+            if (!fit(merge.areaWidth, merge.areaHeight, merge.dst))
+                return false;
+            merge.vsync = m_vsync;
+            const std::shared_ptr<const OverlayList> overlay = overlayForPresent(merge.areaWidth, merge.areaHeight);
+            merge.overlay = overlay.get();
+            const PresentResult result = m_device.presentMerged(merge);
+            if (result == PresentResult::Shown)
+                ps2_host_display::noteSelfPresent();
+            return result != PresentResult::Failed;
+        }
+        if (m_lastPixels.empty())
+            return false;
+        PresentFrame out;
+        if (!fit(out.areaWidth, out.areaHeight, out.dst))
+            return false;
+        out.rgba = m_lastPixels.data();
+        out.width = m_lastPixW;
+        out.height = m_lastPixH;
+        out.vsync = m_vsync;
+        const std::shared_ptr<const OverlayList> overlay = overlayForPresent(out.areaWidth, out.areaHeight);
+        out.overlay = overlay.get();
+        const PresentResult result = m_device.present(out);
+        if (result == PresentResult::Shown)
+            ps2_host_display::noteSelfPresent();
+        return result != PresentResult::Failed;
+    }
+
     void NativePresenter::present(const PresentationFrame &frame, uint64_t field, uint64_t vsyncTick, bool between)
     {
         if (!m_attached || !frame || frame.pixels.size() < static_cast<size_t>(frame.width) * frame.height * 4u)
@@ -311,6 +461,12 @@ namespace toa::render
         out.width = frame.width;
         out.height = frame.height;
         out.vsync = m_vsync;
+        // overlay-1212: the CPU path shows this picture; a re-present while the EE is held takes it (the CPU path is the
+        // fall-back: the copy costs only there)
+        m_haveMerge = false;
+        m_lastPixels.assign(frame.pixels.begin(), frame.pixels.begin() + static_cast<std::ptrdiff_t>(size_t(frame.width) * frame.height * 4u));
+        m_lastPixW = frame.width;
+        m_lastPixH = frame.height;
         const std::shared_ptr<const OverlayList> overlay = overlayForPresent(out.areaWidth, out.areaHeight); // held over the present
         out.overlay = overlay.get();
         // Read before the present: a field the EE ends while it runs belongs to the next one.
@@ -344,12 +500,28 @@ namespace toa::render
         if (!m_attached || !merge.width || !merge.height || !fit(merge.areaWidth, merge.areaHeight, merge.dst))
             return;
         merge.vsync = m_vsync;
+        // overlay-1212: what a re-present needs while the EE is held (a plain copy; the circuits' targets stand still then)
+        if (merge.warp == 2)
+            m_lastWarp = true;
+        else
+        {
+            m_lastMerge = merge;
+            m_lastMerge.readback = nullptr;
+            m_lastMerge.overlay = nullptr;
+            for (MergeCircuit &circuit : m_lastMerge.circuits)
+                circuit.source = nullptr; // never kept: a target may be dropped before a re-present
+            m_haveMerge = true;
+            if (!m_lastPixels.empty())
+                std::vector<uint8_t>().swap(m_lastPixels);
+            m_lastWarp = merge.warp == 1 ? m_lastWarp : false;
+        }
         const std::shared_ptr<const OverlayList> overlay = overlayForPresent(merge.areaWidth, merge.areaHeight); // held over the present
         merge.overlay = overlay.get();
         // Read before the present: a field the EE ends while it runs belongs to the next one.
         const auto issued = GSThreadedBackend::LastVSyncIssued();
         const auto fieldEnd = GSThreadedBackend::FieldEnd(vsyncTick);
         const auto started = std::chrono::steady_clock::now();
+        toa::render::warpShowPostedViaThread() = false; // fps-cap-1214 D3: set by the device when it posts to the show thread
         const PresentResult result = m_device.presentMerged(merge);
         const auto ended = std::chrono::steady_clock::now();
         if (result == PresentResult::Failed)
@@ -361,7 +533,19 @@ namespace toa::render
         }
         if (result == PresentResult::Shown)
         {
-            ps2_host_display::noteSelfPresent();
+            // fps-cap-1214 D3 (PS2X_PRESENT_COUNT_SHOWN, default 1): a show posted to the presenter thread is counted when that thread
+            // presents it, not here (posts come in bursts at the end of each real frame). Both counts in the side build's log line.
+            const bool posted = toa::render::warpShowPostedViaThread();
+            if (posted)
+            {
+                const uint64_t n = toa::render::warpShowPostCount().fetch_add(1, std::memory_order_relaxed) + 1u;
+                if ((n % 1200u == 0u || n == 30u) && ps2x::present_stats::logOn()) // also once early (short runs)
+                    std::fprintf(stderr, "[gs] native counter: %llu warp shows posted, %llu presented by the show thread (FPS counter counts the %s; PS2X_PRESENT_COUNT_SHOWN)\n",
+                                 static_cast<unsigned long long>(n), static_cast<unsigned long long>(toa::render::warpShowShownCount().load(std::memory_order_relaxed)),
+                                 toa::render::presentCountShown() ? "presents" : "posts");
+            }
+            if (!(posted && toa::render::presentCountShown()))
+                ps2_host_display::noteSelfPresent();
             if (const NativeGpuTiming &g = nativeGpuTiming(); g.state.load(std::memory_order_relaxed) == 1)
                 ps2_host_display::noteGpuTime(g.ns.load(std::memory_order_relaxed)); // the FPS bar's GPU field
             noteVram(m_device, ended);
@@ -376,7 +560,12 @@ namespace toa::render
         // Every shown present (not only with PS2X_FRAME_TIMES): the interval feeds the texture network's frame budget.
         const double interval = m_lastShown.time_since_epoch().count() ? std::chrono::duration<double, std::milli>(ended - m_lastShown).count() : 0.0;
         m_lastShown = ended;
-        texUpscalePresented(interval);
+        // While the Vulkan device's show thread runs (PS2X_FRAME_RATE_WARP_SHOWTHREAD, above 60), a "shown" present here is only the
+        // hand-off of the job: the show thread presents it later, paced, and feeds the budget with its real intervals
+        // (texUpscalePresentedShow). Timing the hand-offs gave bursty gaps, a median near 0 and a late hold on almost every
+        // present, so the network never got a slice at 144 (pace144-1212).
+        if (!warpShowThreadActive().load(std::memory_order_relaxed))
+            texUpscalePresented(interval);
     }
 
     void NativePresenter::writeRow(const uint8_t *pixels, uint32_t width, uint32_t height, uint64_t field,

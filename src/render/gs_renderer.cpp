@@ -358,6 +358,28 @@ namespace toa::render
         }
     }
 
+    void GSRenderer::switchTexUpscale(TexUpscaleMode mode)
+    {
+        if ((m_upscaler ? m_upscaler->mode() : TexUpscaleMode::Off) == mode)
+            return;
+        close(EndFrame);
+        m_upWaiting.clear();
+        m_upMotion.clear();
+        if (m_upscaler)
+            m_upscaler->cancelAll();
+        m_textures.clear();
+        m_packGpu.clear(); // the replacements go with their slots
+        m_packBytesNow = 0;
+        m_textureBytes = 0;
+        m_upBytes = 0;
+        m_textureUp = m_textureKeptUp = nullptr;
+        m_texture = nullptr;
+        m_haveState = false;
+        setTexUpscale(mode, m_upSync);
+        if (mode == TexUpscaleMode::Off)
+            std::fprintf(stderr, "[gs] native tex upscale: off (settings panel)\n");
+    }
+
     void GSRenderer::setTexUpscale(TexUpscaleMode mode, bool sync)
     {
         m_upscaler.reset();

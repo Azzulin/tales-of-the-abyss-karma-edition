@@ -73,9 +73,9 @@
 
 namespace ps2x::toasave
 {
-    inline constexpr std::string_view kGameCode = "SLUS-21386";
-    inline constexpr std::string_view kSlotPrefix = "BASLUS-21386_TOA_";
-    inline constexpr std::string_view kSystemDir = "BASLUS-21386_TOASYS";
+    inline constexpr std::string_view kGameCode = TOA_S("SLUS-21386");
+    inline constexpr std::string_view kSlotPrefix = TOA_S("BASLUS-21386_TOA_");
+    inline constexpr std::string_view kSystemDir = TOA_S("BASLUS-21386_TOASYS");
     inline constexpr std::string_view kExtension = ".toasave";
     inline constexpr std::string_view kImportMarker = "import.marker"; // sha256 of the imported card file, the time
     inline constexpr std::string_view kParkedExt = ".parked"; // a toasave file kept aside (never read as a slot): <stem>-card-<stamp>.parked

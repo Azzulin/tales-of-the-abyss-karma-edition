@@ -59,21 +59,21 @@ namespace toa::fast_load
 {
 namespace
 {
-    constexpr uint32_t kMapLoad = 0x217380u;    // field: load the map at *(system + 0x3C4)
-    constexpr uint32_t kSleep = 0x1E0958u;      // CRI's threads: SleepThread()
-    constexpr uint32_t kServerReturn = 0x1E0668u; // the file server thread's call of it (0x1E0660)
-    constexpr uint32_t kCdRead = 0x111E10u;     // sceCdRead (HLE)
-    constexpr uint32_t kFrameWait = 0x32BBF0u;  // CRI loader: wait for the next vblank (log only)
-    constexpr uint32_t kSystemPtr = 0x5D7808u;  // *(gp - 0x5CE8): the system object
+    constexpr uint32_t kMapLoad = TOA_A(0x217380u);    // field: load the map at *(system + 0x3C4)
+    constexpr uint32_t kSleep = TOA_A(0x1E0958u);      // CRI's threads: SleepThread()
+    constexpr uint32_t kServerReturn = TOA_A(0x1E0668u); // the file server thread's call of it (0x1E0660)
+    constexpr uint32_t kCdRead = TOA_A(0x111E10u);     // sceCdRead (HLE)
+    constexpr uint32_t kFrameWait = TOA_A(0x32BBF0u);  // CRI loader: wait for the next vblank (log only)
+    constexpr uint32_t kSystemPtr = TOA_A(0x5D7808u);  // *(gp - 0x5CE8): the system object
     constexpr uint32_t kNextMap = 0x3C4u;       // system + 0x3C4: the map to load
-    constexpr uint32_t kCurrentMap = 0x5D7AE0u; // the field's current map (set once the load returned)
-    constexpr uint32_t kFrameCounter = 0x5D65BCu; // the game's frame counter: still while a map loads
-    constexpr uint32_t kWorldInit = 0x2C8240u;    // the world map's set-up: stores map 8000 early, then loads on
+    constexpr uint32_t kCurrentMap = TOA_A(0x5D7AE0u); // the field's current map (set once the load returned)
+    constexpr uint32_t kFrameCounter = TOA_A(0x5D65BCu); // the game's frame counter: still while a map loads
+    constexpr uint32_t kWorldInit = TOA_A(0x2C8240u);    // the world map's set-up: stores map 8000 early, then loads on
     constexpr uint32_t kResumeFrames = 4u;        // world map loaded: its frames run again
     constexpr uint32_t kWorldMap = 8000u;
     constexpr uint32_t kTitle = 648u;           // the title screen's map id: a saved game's first map comes from it
     constexpr uint32_t kFieldMaps = 640u;       // ids below: field maps (648 title, 649 scripted battles, 8000 world)
-    constexpr uint32_t kSlots = 0x608320u;      // 7 sound slots of 0x24 bytes, bank still to upload at +0xC
+    constexpr uint32_t kSlots = TOA_A(0x608320u);      // 7 sound slots of 0x24 bytes, bank still to upload at +0xC
     constexpr uint32_t kSlotCount = 7u;
     constexpr uint32_t kSlotSize = 0x24u;
     constexpr uint32_t kBurst = 32u;            // server passes per wake-up at most
@@ -341,8 +341,8 @@ namespace
     // in flight, does its state machine (sub_002DE5C0) issue the next one. Right after a result was taken (nothing in
     // flight, the result is back on the EE) the poll runs once more, so the next command leaves in the same frame. The
     // commands, their order and their results stay the game's; a write is never cut short (the IOP takes its time).
-    constexpr uint32_t kCardPoll = 0x2E0860u;
-    constexpr uint32_t kMcCommand = 0x3F32C8u;  // libmc: the command in flight, 0 = none
+    constexpr uint32_t kCardPoll = TOA_A(0x2E0860u);
+    constexpr uint32_t kMcCommand = TOA_A(0x3F32C8u);  // libmc: the command in flight, 0 = none
     constexpr uint32_t kMcGetInfo = 1u;         // libmc command numbers: 1 GetInfo
     constexpr uint32_t kCardBusy = 0x180u;      // card object + 0x180: the game's card work is running
     uint32_t g_cardCommand = 0u;                // log: the command seen in flight
@@ -394,9 +394,9 @@ namespace
     // Card screens: boot card check (object 0x649F20, update sub_003B0DF0, state +0xA0, timer +0x230) and the Load
     // list (object 0x646D90, update sub_003884A0, state +0x884, timer +0x88C). Each update adds the frame delta to
     // the timer, then compares it with the state's minimum.
-    constexpr uint32_t kBootScreen = 0x3B0DF0u;
-    constexpr uint32_t kListScreen = 0x3884A0u;
-    constexpr uint32_t kCardStatus = 0x61550Cu; // card object + 0x20C: 2 = check done
+    constexpr uint32_t kBootScreen = TOA_A(0x3B0DF0u);
+    constexpr uint32_t kListScreen = TOA_A(0x3884A0u);
+    constexpr uint32_t kCardStatus = TOA_A(0x61550Cu); // card object + 0x20C: 2 = check done
     constexpr uint8_t kCheckDone = 2u;
 
     void raiseTimer(uint8_t *rdram, uint32_t timer, float minimum, uint32_t state, const char *screen)
@@ -449,7 +449,7 @@ namespace
 
     // Item picture object: +0xD4 timer (float, frame deltas), +0xD8 sectors to read (0: no picture), +0xFC picture
     // pending, +0x100 read running.
-    constexpr uint32_t kPictureUpdate = 0x352790u;
+    constexpr uint32_t kPictureUpdate = TOA_A(0x352790u);
     constexpr float kPictureWait = 90.0f;  // the game's own threshold
     constexpr float kPictureHold = 15.0f;  // frames the cursor rests first: above the menus' key repeat
 

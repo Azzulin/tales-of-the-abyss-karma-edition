@@ -6,6 +6,9 @@
 #pragma once
 
 #include <atomic>
+#include <cstdint>
+#include <cstdlib>
+#include <functional>
 #include <vector>
 
 namespace toa::render
@@ -19,6 +22,109 @@ namespace toa::render
     inline std::atomic<double> &warpShowTarget()
     {
         static std::atomic<double> value{-1.0};
+        return value;
+    }
+    // fps-cap-1214 D1 (PS2X_PRESENT_GRID, default 1): the frame rate's present spacing for the next show, or < 0 (no grid: the device's
+    // minimum gap only, as before; toa.ini unlocked has no spacing). Set by the wrapper with the target, taken by the device with it.
+    inline std::atomic<double> &warpShowGap()
+    {
+        static std::atomic<double> value{-1.0};
+        return value;
+    }
+    // fps-cap-1214 N1/N2 (PS2X_PRESENT_GRID_POST, default 1, needs PS2X_PRESENT_GRID): the GS thread's post grid. gridPostGap: the present
+    // spacing while a frame rate grid is on (< 0: off; set by the wrapper before each present, warp or ordinary); gridPostLast: the target
+    // of the last post (GS thread only: the device stamps every post at >= last + gap, so no post goes to the presenter unpaced).
+    inline bool presentGridPost()
+    {
+        static const bool on = []
+        {
+            const char *g = std::getenv("PS2X_PRESENT_GRID");
+            const char *v = std::getenv("PS2X_PRESENT_GRID_POST");
+            return !(g && *g && std::atoi(g) == 0) && !(v && *v && std::atoi(v) == 0);
+        }();
+        return on;
+    }
+    inline std::atomic<double> &warpShowGridPostGap()
+    {
+        static std::atomic<double> value{-1.0};
+        return value;
+    }
+    inline std::atomic<double> &warpShowGridPostLast()
+    {
+        static std::atomic<double> value{-1.0};
+        return value;
+    }
+    // N2: ms the presenter's last gridded show started after its target (the presenter writes, the wrapper reads; a show held to the
+    // previous call's end, N1b, makes it lag: the wrapper then drops in-betweens until it is back on time).
+    inline std::atomic<double> &warpShowGridLag()
+    {
+        static std::atomic<double> value{0.0};
+        return value;
+    }
+    inline double presentGridEnv(const char *name, double def, double hi)
+    {
+        const char *v = std::getenv(name);
+        if (!v || !*v)
+            return def;
+        char *end = nullptr;
+        const double d = std::strtod(v, &end);
+        return end != v && d >= 0.0 && d <= hi ? d : def; // not a number, NaN or out of range: the default
+    }
+    // fps-cap-1214 h (a) PS2X_PRESENT_GRID_END_BAND (spacings, default 0.04; =0 as build g): the end floor (N1b) acts only when it is later
+    // than the grid by more than this. Without the band a present call a little longer than usual moved the whole grid each time, and the
+    // presenter's queue ran 13-25 ms behind the posts.
+    inline double presentGridEndBand()
+    {
+        static const double v = presentGridEnv("PS2X_PRESENT_GRID_END_BAND", 0.04, 1.0);
+        return v;
+    }
+    // fps-cap-1214 h (b) PS2X_PRESENT_GRID_QUEUE_LIMIT (spacings, default 1; =0 off): an in-between the presenter could only start more than
+    // this after its slot (the shows queued before it, one spacing each) is not made, so the queue empties again after a slow stretch.
+    inline double presentGridQueueLimit()
+    {
+        static const double v = presentGridEnv("PS2X_PRESENT_GRID_QUEUE_LIMIT", 1.0, 8.0);
+        return v;
+    }
+    // GS thread only: when a gridded show posted now could start (ms, the targets' clock) for a spacing, or < 0 (nothing known). Set by the
+    // device while its presenter thread runs.
+    inline std::function<double(double)> &warpShowPredict()
+    {
+        static std::function<double(double)> value;
+        return value;
+    }
+    // fps-cap-1214 g (log only): why the next ordinary present (no warp target) is posted: 1 no new frame (the last image again), 2 a frame
+    // without in-betweens, 3 the warp declined the frame, 4 other; 0 = not from the frame rate path. The wrapper sets it, the device's post
+    // takes it (counted per source in the exit line).
+    inline std::atomic<int> &warpShowSource()
+    {
+        static std::atomic<int> value{0};
+        return value;
+    }
+    // fps-cap-1214 D3 (PS2X_PRESENT_COUNT_SHOWN, default 1): the FPS counter counts the show thread's presents, not the GS thread's posts.
+    inline bool presentCountShown()
+    {
+        static const bool on = []
+        {
+            const char *v = std::getenv("PS2X_PRESENT_COUNT_SHOWN");
+            return !(v && *v && std::atoi(v) == 0);
+        }();
+        return on;
+    }
+    // GS thread: the last presentMerged went to the presenter thread (a post, not a present).
+    inline bool &warpShowPostedViaThread()
+    {
+        thread_local bool value = false;
+        return value;
+    }
+    // Both counts for the side build's log line: warp shows posted (GS thread), presents the show thread made.
+    inline std::atomic<uint64_t> &warpShowPostCount()
+    {
+        static std::atomic<uint64_t> value{0};
+        return value;
+    }
+    inline std::atomic<uint64_t> &warpShowShownCount()
+    {
+        static std::atomic<uint64_t> value{0};
         return value;
     }
     // F2 (PS2X_FRAME_RATE_WARP_LATESKIP=1): the targets of the in-betweens the wrapper did not show (they could not be on screen before the real

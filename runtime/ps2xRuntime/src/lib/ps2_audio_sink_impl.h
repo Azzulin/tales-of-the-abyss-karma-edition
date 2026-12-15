@@ -158,6 +158,8 @@ namespace ps2_audio_sink
             std::mutex sourcesMutex; // held by the data callback while it pulls: removeSource() waits for it
             std::array<Source, 4> sources{};
             std::atomic<bool> mute{false};
+            std::atomic<bool> hold{false};
+            bool holdSilent = false; // callback thread only: the last callback ended held (faded out)
             std::atomic<bool> limit{false};
             SumLimiter limiter;                 // callback thread only
             std::atomic<uint64_t> overBefore{0u}, overAfter{0u};
@@ -192,6 +194,12 @@ namespace ps2_audio_sink
                 std::fill_n(outF, static_cast<size_t>(frames) * 2u, 0.0f);
             else
                 std::fill_n(out16, static_cast<size_t>(frames) * 2u, int16_t{0});
+            // Held (setHold): nothing pulled; the callback that sees the hold first still plays its buffer, fading out.
+            const bool hold = s.hold.load(std::memory_order_acquire);
+            if (hold && s.holdSilent)
+                return;
+            const int ramp = hold ? -1 : (s.holdSilent ? 1 : 0);
+            s.holdSilent = hold;
             // Muted: the sources are still pulled (the game's audio clock, the stats and PS2X_AUDIO_DUMP_OUT run as usual,
             // FMV does not stall on an unread queue); only the device gets zeros.
             const bool muted = s.mute.load(std::memory_order_relaxed);
@@ -267,6 +275,22 @@ namespace ps2_audio_sink
                 else if (!any)
                     s.limiter.reset(s.rate); // no source attached: the limiter starts as new with the next one
                 done += n;
+            }
+            if (ramp != 0 && frames)
+            {
+                for (ma_uint32 f = 0u; f < frames; ++f)
+                {
+                    const float x = static_cast<float>(f + 1u) / static_cast<float>(frames);
+                    const float g = ramp > 0 ? x : 1.0f - x;
+                    for (size_t c = 0u; c < 2u; ++c)
+                    {
+                        const size_t k = static_cast<size_t>(f) * 2u + c;
+                        if (isFloat)
+                            outF[k] *= g;
+                        else
+                            out16[k] = static_cast<int16_t>(std::lrintf(static_cast<float>(out16[k]) * g));
+                    }
+                }
             }
         }
 
@@ -498,6 +522,10 @@ namespace ps2_audio_sink
     }
 
     void setMute(bool mute) { state().mute.store(mute, std::memory_order_relaxed); }
+
+    void setHold(bool hold) { state().hold.store(hold, std::memory_order_release); }
+
+    bool hold() { return state().hold.load(std::memory_order_acquire); }
 
     void setSumLimiter(bool on) { state().limit.store(on, std::memory_order_relaxed); }
 

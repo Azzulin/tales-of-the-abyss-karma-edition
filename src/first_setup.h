@@ -45,4 +45,16 @@ namespace toa::setup
     // that says where to put it), extract the files, write toa.ini. Every failure has been shown to the player (message
     // box and stderr) when ok is false. interactive=false: no dialog or message box (tests).
     Result run(const fs::path &gameDir, const fs::path &given, const std::string &givenSource, bool interactive);
+
+    // A disc folder taken from another image than `iso` (launcher/disc.cpp discFolderState Stale: toa.ini [Game] Iso
+    // changed since the extraction) gets every file from `iso` again, all checked, the old ones kept when anything fails.
+    // Lines on stdout / stderr only; the boot goes on either way.
+    void refreshStale(const fs::path &disc, const fs::path &iso);
+
+    // jp-iso-guard-1214: the image's serial against this program's release, before the guest starts. An image of the
+    // other release (toa_jp with the USA image, toa with the Japanese one), from any source (--iso, TOA_ISO, toa.ini
+    // [Game] Iso, the default name), would run one release's executable on the other release's files and stop at boot.
+    // False after the refusal was shown (stderr, and a message box when interactive). An image whose serial cannot be
+    // read is left to the boot as before (true).
+    bool checkImageRelease(const fs::path &iso, const std::string &isoSource, bool interactive);
 }

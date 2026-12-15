@@ -1,4 +1,5 @@
 #include "runtime/ps2_save_state.h"
+#include "runtime/ps2_hold.h"
 #include "ps2_path3_fifo.h"
 
 #include "ps2_runtime.h"
@@ -57,8 +58,12 @@ namespace ps2x::savestate
             std::filesystem::path quickSlot;
             std::string message;
             std::chrono::steady_clock::time_point messageTime{};
+            float messageSeconds = 2.5f;
             uint32_t deferred = 0u;
+            std::string elfDigest; // setElfDigest: the ELFC footer of saved states
         };
+
+        std::atomic<LoadCheckFn> s_loadCheck{nullptr};
 
         Registry &registry()
         {
@@ -110,13 +115,14 @@ namespace ps2x::savestate
             s_requestPending.store(true, std::memory_order_release);
         }
 
-        void notify(const std::string &text)
+        void notify(const std::string &text, float seconds = 2.5f)
         {
             std::cerr << "[savestate] " << text << std::endl;
             Registry &r = registry();
             std::lock_guard<std::mutex> lock(r.mutex);
             r.message = text;
             r.messageTime = std::chrono::steady_clock::now();
+            r.messageSeconds = seconds;
         }
 
         template <size_t I = 0, typename V>
@@ -134,6 +140,49 @@ namespace ps2x::savestate
                 throw ps2x::state::Error("state variant index out of range");
             }
         }
+    }
+
+    void registerLoadCheck(LoadCheckFn check)
+    {
+        s_loadCheck.store(check, std::memory_order_release);
+    }
+
+    namespace
+    {
+        constexpr char kFooterTag[4] = {'E', 'L', 'F', 'C'};
+        constexpr char kFooterEnd[4] = {'2', 'X', 'F', 'T'};
+        constexpr size_t kDigestSize = 40u;
+        constexpr size_t kFooterSize = sizeof kFooterTag + kDigestSize + sizeof kFooterEnd;
+
+        bool digestText(const std::string &text)
+        {
+            if (text.size() != kDigestSize)
+                return false;
+            for (const char c : text)
+                if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')))
+                    return false;
+            return true;
+        }
+
+        // The ELFC footer's digest of a state file; empty when it has none (or an odd one).
+        std::string footerDigest(const std::vector<uint8_t> &bytes)
+        {
+            if (bytes.size() < kFooterSize)
+                return {};
+            const uint8_t *footer = bytes.data() + (bytes.size() - kFooterSize);
+            if (std::memcmp(footer, kFooterTag, sizeof kFooterTag) != 0 ||
+                std::memcmp(footer + sizeof kFooterTag + kDigestSize, kFooterEnd, sizeof kFooterEnd) != 0)
+                return {};
+            std::string digest(reinterpret_cast<const char *>(footer + sizeof kFooterTag), kDigestSize);
+            return digestText(digest) ? digest : std::string();
+        }
+    }
+
+    void setElfDigest(std::string sha1Hex)
+    {
+        Registry &r = registry();
+        std::lock_guard<std::mutex> lock(r.mutex);
+        r.elfDigest = digestText(sha1Hex) ? std::move(sha1Hex) : std::string();
     }
 
     void registerExtension(std::string name, SaveFn save, LoadFn load)
@@ -209,11 +258,11 @@ namespace ps2x::savestate
 
     bool overlayMessage(std::string &text, float &alpha)
     {
-        constexpr float kVisibleSeconds = 2.5f;
         Registry &r = registry();
         std::lock_guard<std::mutex> lock(r.mutex);
         if (r.message.empty())
             return false;
+        const float kVisibleSeconds = r.messageSeconds;
         const float age = std::chrono::duration<float>(std::chrono::steady_clock::now() - r.messageTime).count();
         if (age >= kVisibleSeconds)
             return false;
@@ -713,10 +762,10 @@ bool EeScheduler::serviceStateRequests()
             nextCheck = field + 30u;
             const uint8_t *rdram = m_runtime.m_memory.getRDRAM();
             uint32_t mark = 0u;
-            std::memcpy(&mark, rdram + 0x5D7D08u, sizeof(mark));
+            std::memcpy(&mark, rdram + TOA_A(0x5D7D08u), sizeof(mark));
             bool waiting = false;
             for (uint32_t i = 0u; i < 7u; ++i)
-                waiting = waiting || (rdram[0x608320u + i * 0x24u] & 0x1Fu) == 4u;
+                waiting = waiting || (rdram[TOA_A(0x608320u) + i * 0x24u] & 0x1Fu) == 4u;
             if (!waiting)
                 slotSince = 0u;
             else if (slotSince == 0u)
@@ -724,8 +773,8 @@ bool EeScheduler::serviceStateRequests()
             // The running transfer job (EE 0x5FDFC0: type, destination, source, size): a size above any bank is a job
             // built from a bank header that was overwritten (finding 020); caught here before the upload runs away.
             uint32_t jobSource = 0u, jobSize = 0u;
-            std::memcpy(&jobSource, rdram + 0x5FDFC8u, sizeof(jobSource));
-            std::memcpy(&jobSize, rdram + 0x5FDFCCu, sizeof(jobSize));
+            std::memcpy(&jobSource, rdram + TOA_A(0x5FDFC8u), sizeof(jobSource));
+            std::memcpy(&jobSize, rdram + TOA_A(0x5FDFCCu), sizeof(jobSize));
             if (jobSize > ps2x::iop::diag::kProgressLimit)
                 ps2x::iop::diag::fire("SE transfer job size", jobSize, 0u, 0u, static_cast<uint32_t>(field), jobSource);
             else if (mark > ps2x::iop::diag::kProgressLimit)
@@ -768,8 +817,13 @@ bool EeScheduler::serviceStateRequests()
         request = Request{false, timedSave().path};
         fromTimer = true;
     }
-    if (!request)
+    // overlay-1212: the settings panel's hold parks the EE here once the same checks as a save pass (a save or load
+    // asked for at the same time goes first).
+    ps2x::hold::afterRelease(field);
+    const bool holdWanted = !request && ps2x::hold::requested();
+    if (!request && !holdWanted)
         return false;
+    const bool loading = request && request->load;
 
     PS2Memory &mem = m_runtime.m_memory;
     // The IOP worker thread may have effects for the EE still deferred (SIF commands, EE memory writes). Deliver them
@@ -800,19 +854,39 @@ bool EeScheduler::serviceStateRequests()
         else if (mem.m_gifArbiter && !mem.m_gifArbiter->empty())
             blocker = "GIF arbiter has queued packets";
         // MTVU: GIF data the GS holds at a pending SIGNAL is not saved; wait (a few ms) until the game's handler clears it.
-        else if (!request->load && (ps2xGsStallActive() || ps2xGsSignalQueuePending()))
+        else if (!loading && (ps2xGsStallActive() || ps2xGsSignalQueuePending()))
             blocker = "GS SIGNAL stall pending";
         // A memory card operation still running on the IOP (its completion is not in the file).
-        else if (!request->load && m_runtime.m_iopSubsystem && m_runtime.m_iopSubsystem->hasPendingRpc())
+        else if (!loading && m_runtime.m_iopSubsystem && m_runtime.m_iopSubsystem->hasPendingRpc())
             blocker = "IOP RPC pending";
     }
     if (!blocker.empty())
     {
+        if (!request)
+            return false; // the panel's hold waits for the next safe point (not a save's wait)
         Registry &r = registry();
         std::lock_guard<std::mutex> lock(r.mutex);
         if (++r.deferred == 2000u)
             std::cerr << "[savestate] still waiting for a safe point: " << blocker << std::endl;
         return false;
+    }
+
+    if (holdWanted)
+    {
+        const std::chrono::nanoseconds parked = ps2x::hold::park(m_stopRequested, field);
+        // Game time did not run: every host deadline (the next vblank's included) and the pacing anchor move by the time
+        // parked, so the fields go on from where they stood instead of catching up (or re-anchoring) after the gap.
+        {
+            std::lock_guard<std::mutex> lock(m_eventMutex);
+            for (ScheduledEvent &item : m_deadlines)
+                if (item.hostDeadline != std::chrono::steady_clock::time_point{} &&
+                    item.hostDeadline != std::chrono::steady_clock::time_point::max())
+                    item.hostDeadline += std::chrono::duration_cast<std::chrono::steady_clock::duration>(parked);
+            updateNextDeadline();
+        }
+        if (m_pacingRefTime != std::chrono::steady_clock::time_point{})
+            m_pacingRefTime += std::chrono::duration_cast<std::chrono::steady_clock::duration>(parked);
+        return true;
     }
 
     auto finish = [&]
@@ -861,14 +935,25 @@ bool EeScheduler::serviceStateRequests()
                 }
             }
             out.section(ps2x::state::fourcc("END "));
+            std::vector<uint8_t> file = out.data();
+            {
+                Registry &r = registry();
+                std::lock_guard<std::mutex> lock(r.mutex);
+                if (!r.elfDigest.empty())
+                {
+                    file.insert(file.end(), kFooterTag, kFooterTag + sizeof kFooterTag);
+                    file.insert(file.end(), r.elfDigest.begin(), r.elfDigest.end());
+                    file.insert(file.end(), kFooterEnd, kFooterEnd + sizeof kFooterEnd);
+                }
+            }
             std::error_code ec;
             if (path.has_parent_path())
                 std::filesystem::create_directories(path.parent_path(), ec);
             const std::filesystem::path temp = path.string() + ".tmp";
             {
-                std::ofstream file(temp, std::ios::binary | std::ios::trunc);
-                file.write(reinterpret_cast<const char *>(out.data().data()), static_cast<std::streamsize>(out.data().size()));
-                if (!file)
+                std::ofstream stream(temp, std::ios::binary | std::ios::trunc);
+                stream.write(reinterpret_cast<const char *>(file.data()), static_cast<std::streamsize>(file.size()));
+                if (!stream)
                     throw ps2x::state::Error("could not write " + temp.string());
             }
             std::filesystem::rename(temp, path, ec);
@@ -905,6 +990,41 @@ bool EeScheduler::serviceStateRequests()
         ps2x::state::fields(in, magic, version, tick);
         if (magic != kMagic || version != kVersion)
             throw ps2x::state::Error("not a compatible save state");
+        // The registered check (toa: the disc image check) sees the state's EE RAM in place (no copy) before anything of
+        // the machine changes. A refusal returns here with the game untouched and running (not a failed load: no stop).
+        // A file too short for the EE RAM skips the check and fails in serializeMachine as before.
+        if (const LoadCheckFn check = s_loadCheck.load(std::memory_order_acquire))
+        {
+            ps2x::state::Reader peek(bytes.data(), bytes.size());
+            ps2x::state::fields(peek, magic, version, tick);
+            peek.section(ps2x::state::fourcc("EMEM"));
+            if (peek.remaining() >= PS2_RAM_SIZE)
+            {
+                char reason[512];
+                reason[0] = '\0';
+                const char *refused = nullptr;
+                const std::string stateElf = footerDigest(bytes);
+                std::string liveElf;
+                {
+                    Registry &r = registry();
+                    std::lock_guard<std::mutex> lock(r.mutex);
+                    liveElf = r.elfDigest;
+                }
+                const LoadCheck result =
+                    check(bytes.data() + (bytes.size() - peek.remaining()), m_runtime.m_memory.getRDRAM(),
+                          stateElf.empty() ? nullptr : stateElf.c_str(), liveElf.empty() ? nullptr : liveElf.c_str(),
+                          reason, sizeof reason, &refused);
+                reason[sizeof reason - 1u] = '\0';
+                if (result == LoadCheck::Refuse)
+                {
+                    std::cerr << "[savestate] load refused: " << path.string() << ": " << reason << std::endl;
+                    notify(refused ? refused : "Load refused", 6.0f);
+                    return false;
+                }
+                if (reason[0])
+                    std::cerr << "[savestate] " << path.string() << ": " << reason << std::endl;
+            }
+        }
         serializeMachine(in);
         in.section(ps2x::state::fourcc("EEXT"));
         uint64_t count = 0;
@@ -949,5 +1069,6 @@ bool EeScheduler::serviceStateRequests()
     ps2x::savestate::g_loadCount.fetch_add(1u, std::memory_order_acq_rel);
     publishSnapshotNow();
     notify("State loaded (field " + std::to_string(m_vsyncTick) + ")");
+    ps2x::hold::noteStateLoaded();
     return true;
 }

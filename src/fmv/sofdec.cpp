@@ -61,21 +61,21 @@ namespace toa::fmv
             kEntryCount
         };
         constexpr uint32_t kEntryAddress[kEntryCount] = {
-            0x0065B0B0u, // mwPlyCreateSofdec(cprm)
-            0x0065DE50u, // mwPlyStartFname(ply, fname)
-            0x0065BE50u, // mwPlySetFrmSync(ply, mode)
-            0x0065C008u, // mwPlyGetCurFrm(ply, frm)
-            0x0065C928u, // mwPlyRelCurFrm(ply)
-            0x0065F318u, // mwPlyGetStat(ply)
-            0x0065CB80u, // the movie's frame count ("total frame %d"; fades relative to the end)
-            0x0065B630u, // mwPlyDestroy(ply)
-            0x0065D5F8u, // mwPlyFinishSfdFx()
-            0x0065D240u, // mwPlyInitSfdFx(iprm)
+            TOA_A(0x0065B0B0u), // mwPlyCreateSofdec(cprm)
+            TOA_A(0x0065DE50u), // mwPlyStartFname(ply, fname)
+            TOA_A(0x0065BE50u), // mwPlySetFrmSync(ply, mode)
+            TOA_A(0x0065C008u), // mwPlyGetCurFrm(ply, frm)
+            TOA_A(0x0065C928u), // mwPlyRelCurFrm(ply)
+            TOA_A(0x0065F318u), // mwPlyGetStat(ply)
+            TOA_A(0x0065CB80u), // the movie's frame count ("total frame %d"; fades relative to the end)
+            TOA_A(0x0065B630u), // mwPlyDestroy(ply)
+            TOA_A(0x0065D5F8u), // mwPlyFinishSfdFx()
+            TOA_A(0x0065D240u), // mwPlyInitSfdFx(iprm)
         };
         // mwPlyInitSfdFx's count (+1 per Init, -1 per Finish; 0: CRI's library is not started), in the SFD overlay's
         // data. Read rather than tracked, so a save state from the other mode finishes CRI's library correctly.
-        constexpr uint32_t kSofdecInitCount = 0x006875B0u;
-        constexpr uint32_t kUploadFrame = 0x002ADBC0u; // the movie module's frame upload(buffer, width, height)
+        constexpr uint32_t kSofdecInitCount = TOA_A(0x006875B0u);
+        constexpr uint32_t kUploadFrame = TOA_A(0x002ADBC0u); // the movie module's frame upload(buffer, width, height)
         constexpr uint32_t kFrameRecordBytes = 0x90u;
         constexpr uint32_t kHandleTag = 0x7FF00000u; // above RAM: never one of CRI's handles
         constexpr uint32_t kHandleMask = 0xFFF00000u;

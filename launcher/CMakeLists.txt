@@ -23,10 +23,12 @@ FetchContent_MakeAvailable(webview2) # the SDK has no CMakeLists.txt: this only 
 configure_file(toa_launcher.rc.in "${CMAKE_CURRENT_BINARY_DIR}/toa_launcher.rc" @ONLY)
 configure_file(toa_launcher.manifest.in "${CMAKE_CURRENT_BINARY_DIR}/toa_launcher.manifest" @ONLY)
 add_executable(toa_launcher WIN32
-    launcher.cpp config.cpp disc.cpp memcard.cpp saves.cpp texpack.cpp update_common.cpp update_win.cpp util.cpp
+    launcher.cpp config.cpp disc.cpp release.cpp memcard.cpp saves.cpp texpack.cpp update_common.cpp update_win.cpp util.cpp
     "${CMAKE_CURRENT_BINARY_DIR}/toa_launcher.rc"
     # the CVM lookup of the window icon (src/game_icon.h)
     "${CMAKE_SOURCE_DIR}/src/fmv/disc.cpp")
+# disc.cpp names the USA release through TOA_S (src/region/region.h); the Japanese one is in release.cpp (src/region/region_jp.h).
+target_compile_options(toa_launcher PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:/FI${CMAKE_SOURCE_DIR}/src/region/region.h>")
 toa_add_icon(toa_launcher 1)
 target_include_directories(toa_launcher PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_SOURCE_DIR}/src" "${webview2_SOURCE_DIR}/build/native/include")
@@ -54,3 +56,6 @@ add_custom_command(TARGET toa_launcher POST_BUILD
     # The page's "What's new" reads CHANGELOG.md from its own folder (ui/js/notes.js).
     COMMAND "${CMAKE_COMMAND}" -E copy "${CMAKE_SOURCE_DIR}/CHANGELOG.md" "$<TARGET_FILE_DIR:toa_launcher>/launcher-ui/CHANGELOG.md"
     COMMENT "launcher-ui next to toa_launcher.exe")
+# cheats-jp: both built-in lists (cheats_list.h builtinTextJp), the page shows the chosen release's.
+target_compile_definitions(toa_launcher PRIVATE TOA_CHEATS_BOTH_LISTS)
+target_sources(toa_launcher PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src/cheats_crc_jp.cpp) # the JP page marks files made for another disc

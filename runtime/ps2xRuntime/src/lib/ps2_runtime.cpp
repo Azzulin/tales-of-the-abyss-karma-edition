@@ -4,6 +4,7 @@
 #include "runtime/ps2_save_state.h"
 #include "runtime/ps2_pnach.h"
 #include "runtime/ps2_game_menu.h"
+#include "runtime/ps2_hold.h"
 #include "runtime/ps2_display_options.h"
 #include "ps2_log.h"
 #include "ps2_stubs.h"
@@ -475,6 +476,11 @@ namespace ps2_host_display
             const double seconds = std::chrono::duration<double>(now - windowStart).count();
             if (seconds < 1.0)
                 return;
+            // PS2X_RSS_LOG=1 (test runs): the resident memory every 10 s, so a packet can compare runs without the bar.
+            static const bool rssLog = [] { const char *v = std::getenv("PS2X_RSS_LOG"); return v && *v == '1'; }();
+            if (static uint32_t windows = 0; rssLog && ++windows % 10u == 0u)
+                if (const uint64_t mb = residentMemoryMB())
+                    std::fprintf(stderr, "[rss] %llu MB\n", static_cast<unsigned long long>(mb));
             const uint64_t frames = ps2x::asyncvif::displayFlipCount();
             worstPresentMs = worstFlipMs;
             worstFlipMs = 0.0;
@@ -504,6 +510,12 @@ namespace ps2_host_display
             // GPU: the native renderer's timed submissions per shown image, only while its timestamps are on.
             const uint64_t gpuNs = gpuTimeNs.load(std::memory_order_relaxed);
             const uint32_t gpuNotes = gpuTimeNotes.load(std::memory_order_relaxed);
+            // fps-cap-1214 (side build, test runs): PS2X_FPS_LOG=1 prints the counter once per window (what the bar shows: presents /
+            // seconds), with the game's flips, the emulated speed and the worst flip gap.
+            static const bool fpsLog = [] { const char *v = std::getenv("PS2X_FPS_LOG"); return v && *v == '1'; }();
+            if (fpsLog)
+                std::fprintf(stderr, "[fps-bar] counter %.1f fps over %.3f s, game %.1f FPS, speed %.1f %%, worst flip %.0f ms\n", presents / seconds, seconds,
+                             static_cast<double>(frames - startFrames) / seconds, 100.0 * fields / 59.94, worstPresentMs);
             std::string bar = line;
             if (!detail)
             {
@@ -1380,6 +1392,19 @@ bool PS2Runtime::syncCoreSubsystems()
 
 bool PS2Runtime::initialize(const char *title)
 {
+    // The instruction set this runtime was compiled for (ReleaseMode.cmake /arch on Windows, -msse4.1 elsewhere): one
+    // start-up line, so a log tells the builds apart.
+#if defined(__aarch64__) || defined(_M_ARM64)
+    std::fprintf(stderr, "[cpu] runtime built for arm64\n");
+#elif defined(__AVX2__)
+    std::fprintf(stderr, "[cpu] runtime built for AVX2\n");
+#elif defined(__AVX__)
+    std::fprintf(stderr, "[cpu] runtime built for AVX\n");
+#elif defined(__SSE4_1__)
+    std::fprintf(stderr, "[cpu] runtime built for SSE4.1\n");
+#else
+    std::fprintf(stderr, "[cpu] runtime built for x86-64\n");
+#endif
     try
     {
         if (!m_memory.initialize())
@@ -3721,13 +3746,14 @@ void PS2Runtime::run()
             lastSwap = now;
         }
 #if !defined(PLATFORM_VITA)
-        if (m_debugUiInitCallback && !hostUiFrame && hostKeyPressed(HostKey::F1))
+        if (m_debugUiInitCallback && !hostUiFrame && hostKeyPressed(HostKey::F1) &&
+            (hostKeyDown(HostKey::LeftShift) || hostKeyDown(HostKey::RightShift)))
         {
             static bool noted = false;
             if (!noted && hostBackendActive() == HostWindowBackend::Sdl3)
             {
                 noted = true;
-                std::cerr << "[host-window] sdl3: the debug panel (F1) needs the native renderer on the SDL3 window "
+                std::cerr << "[host-window] sdl3: the debug panel (Shift+F1) needs the native renderer on the SDL3 window "
                              "(F1 under PCSX2's GS comes with n3 S5d); PS2X_HOST_WINDOW=raylib has it"
                           << std::endl;
             }
@@ -3748,16 +3774,25 @@ void PS2Runtime::run()
         }
 #endif
         ps2_host_input::sample();
-        if (hostKeyPressed(HostKey::F4))
+        // overlay-1212: the in-game settings panel (F1, or SELECT + START held); while it is up the game is held and the
+        // keys below that act on the game wait.
+        const ps2x::hold::PanelResult panel = ps2x::hold::panelFrame(fpsOverlay.visible);
+        if (panel.fps >= 0 && fpsOverlay.visible != (panel.fps != 0))
+        {
+            fpsOverlay.visible = panel.fps != 0;
+            std::cerr << "[fps] frame rate counter " << (fpsOverlay.visible ? "on" : "off") << " (settings panel)" << std::endl;
+        }
+        if (!panel.open && hostKeyPressed(HostKey::F4))
             ps2x::pnach::requestReload(); // reload the enabled .pnach files
-        ps2x::menu::hostTick();           // F2: the in-game menu
-        if (hostKeyPressed(HostKey::F5))
+        if (!panel.open)
+            ps2x::menu::hostTick(); // F2: the in-game menu
+        if (!panel.open && hostKeyPressed(HostKey::F5))
             ps2x::savestate::requestQuickSave();
-        if (hostKeyPressed(HostKey::F9))
+        if (!panel.open && hostKeyPressed(HostKey::F9))
             ps2x::savestate::requestQuickLoad();
         if (hostKeyPressed(HostKey::F3))
             fpsOverlay.visible = !fpsOverlay.visible;
-        if (hostKeyPressed(HostKey::F8))
+        if (!panel.open && hostKeyPressed(HostKey::F8))
         {
             // Debug capture: VU1 trace of the next 2 fields (vu1trace_<tick>.bin) plus the EE RAM (ram_<tick>.bin, 32 MB).
             // At most kF8MaxCaptures of each in the folder, so a repeated F8 cannot fill the disk.

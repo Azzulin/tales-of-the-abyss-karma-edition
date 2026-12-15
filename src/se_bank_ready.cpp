@@ -28,8 +28,8 @@ namespace toa::se_bank_ready
 {
 namespace
 {
-    constexpr uint32_t kEntry = 0x2D07A0u;   // ready(a0 = slot id 1-7): 1 when the slot's bank is loaded
-    constexpr uint32_t kSlots = 0x608320u;   // 7 sound slots of 0x24 bytes: status in the low 5 bits, bank at +0xC
+    constexpr uint32_t kEntry = TOA_A(0x2D07A0u);   // ready(a0 = slot id 1-7): 1 when the slot's bank is loaded
+    constexpr uint32_t kSlots = TOA_A(0x608320u);   // 7 sound slots of 0x24 bytes: status in the low 5 bits, bank at +0xC
     constexpr uint32_t kSlotCount = 7u;
     constexpr uint32_t kSlotSize = 0x24u;
     constexpr uint32_t kSlotReady = 12u;

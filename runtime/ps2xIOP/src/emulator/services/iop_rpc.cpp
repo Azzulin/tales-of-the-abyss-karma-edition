@@ -126,7 +126,7 @@ namespace ps2x::iop::detail
                 return refuse("copy", transfer.source, transfer.destination, transfer.size);
             bytes += transfer.size;
             // [se-diag]: the SE transfer reply the EE's sound code reads (EE 0x5FE000, progress at +0xC, finding 020)
-            if (transfer.destination == 0x5FE000u && transfer.size >= 0x14u)
+            if (transfer.destination == TOA_A(0x5FE000u) && transfer.size >= 0x14u)
             {
                 const uint32_t progress = scratch[0xC] | (scratch[0xD] << 8) | (scratch[0xE] << 16) | (static_cast<uint32_t>(scratch[0xF]) << 24);
                 if (progress > diag::kProgressLimit)

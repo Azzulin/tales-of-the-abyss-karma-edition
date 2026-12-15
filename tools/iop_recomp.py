@@ -25,8 +25,11 @@ sys.path.insert(0, HERE)
 import hle_scan  # noqa: E402
 
 
+DISC_DIR = os.path.join(ROOT, 'disc')  # --disc: another release's folder (disc-jp/)
+
+
 def disc_modules():
-    disc = os.path.join(ROOT, 'disc')
+    disc = DISC_DIR
     out = {}
     for name, blob in hle_scan.irxarc(os.path.join(disc, 'IRXARC.BIN')):
         out[name[:-4] if name.lower().endswith('.irx') else name] = blob
@@ -553,8 +556,13 @@ def write_if_changed(path, text):
 
 
 def main():
+    global DISC_DIR
     args = sys.argv[1:]
     out = None
+    if '--disc' in args:
+        i = args.index('--disc')
+        DISC_DIR = os.path.abspath(args[i + 1])
+        del args[i:i + 2]
     if '--out' in args:
         i = args.index('--out')
         out = args[i + 1]

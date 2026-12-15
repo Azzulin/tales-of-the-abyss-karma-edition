@@ -367,6 +367,7 @@ namespace ps2x::iop::detail
 
     void IopSpu2::reset()
     {
+        m_lazyPending = 0u; // the engine's frames taken ahead go with its reset below
         m_regs.fill(0u);
         std::fill(m_ram.begin(), m_ram.end(), uint16_t{0});
         for (auto &core : m_voices)
@@ -815,14 +816,63 @@ namespace ps2x::iop::detail
 
     void IopSpu2::advanceTo(uint64_t cycle)
     {
-        if (cycle <= m_cycle)
+        advance(cycle, false);
+    }
+
+    void IopSpu2::advanceLazy(uint64_t cycle)
+    {
+        advance(cycle, true);
+    }
+
+    bool IopSpu2::lazyActive() const noexcept
+    {
+        return lazyFromEnv() && m_engineMode == EngineMode::Native && m_engine && !m_shadows && !audioDisabled();
+    }
+
+    void IopSpu2::renderLazy()
+    {
+        if (m_lazyPending == 0u)
             return;
+        const uint64_t pending = m_lazyPending;
+        m_lazyPending = 0u;
+        renderNative(pending);
+    }
+
+    void IopSpu2::advance(uint64_t cycle, bool lazy)
+    {
+        if (cycle <= m_cycle)
+        {
+            if (!lazy)
+                renderLazy(); // the IOP looks at the SPU2: what was taken ahead is mixed first
+            return;
+        }
         const uint64_t samples = (cycle - m_cycle) / kCyclesPerSample;
         if (samples == 0u)
+        {
+            if (!lazy)
+                renderLazy();
             return;
+        }
         m_cycle += samples * kCyclesPerSample;
         if (m_engineMode == EngineMode::Native)
         {
+            if (lazyActive())
+            {
+                static bool said = false;
+                if (!said)
+                {
+                    said = true;
+                    std::fprintf(stderr, "[spu2] lazy voice render on (PS2X_SPU2_LAZY=0 turns it off): ADMA / input taken at every batch end, the "
+                                         "voices mixed when the IOP touches the SPU2 or the output chunk is full\n");
+                }
+                m_engine->setAdmaAhead(true);
+                m_engine->takeAdmaAhead(static_cast<size_t>(samples));
+                m_lazyPending += samples;
+                if (!lazy || m_audioFrames + m_lazyPending >= m_flushFrames)
+                    renderLazy();
+                return;
+            }
+            renderLazy();
             renderNative(samples);
             return;
         }

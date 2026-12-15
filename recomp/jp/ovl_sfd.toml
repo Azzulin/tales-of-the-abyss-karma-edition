@@ -1,0 +1,21 @@
+# The Japanese release (SLPS-25586, toa_jp): tools/generate.sh --region jp. Same as ../ovl_sfd.toml but for its files.
+# ps2_recomp configuration for the SFD code overlay (tools/ovl2elf.py output). Paths are relative to the
+# repository root (run from there). The four overlays share their addresses: module gives each its own names.
+[general]
+input = "build-jp/OV_PDVD_SFD.elf"
+output = "build-jp/recomp-out/ovl_sfd"
+# Guest RAM fast path (ramfast-1211; see recomp/toa.toml).
+ram_fast = "fast"
+module = "sfd"
+single_file_output = false
+output_worker_threads = 8
+# Function map (tools/funcmap.py; build.bat writes it): adds the functions only reached through pointers.
+ghidra_output = "build-jp/ovl_sfd_functions.csv"
+ghidra_map_merge = true
+patch_syscalls = false
+patch_cop0 = false
+patch_cache = false
+auto_stub_by_name = false
+direct_tail_calls = false
+skip = []
+stubs = []

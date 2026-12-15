@@ -173,6 +173,15 @@ def copy_lines(regs, hiw, hil, vf, f, scal, dst, src):
 def main():
     if len(sys.argv) < 3:
         fail('usage: gen_local.py <generated dir> <out .inc> [<name>=<hex entry>[+resume] ...]')
+    argv = sys.argv[1:]
+    remap = None
+    if '--region-map' in argv:  # src/region/region_jp.h: each routine's entry is the other release's address
+        i = argv.index('--region-map')
+        with open(argv[i + 1]) as fh:
+            remap = {int(m.group(1), 16): int(m.group(2), 16)
+                     for m in re.finditer(r'\{0x([0-9A-F]{8})u, 0x([0-9A-F]{8})u\}', fh.read())}
+        del argv[i:i + 2]
+    sys.argv[1:] = argv
     gen_dir, out = sys.argv[1], sys.argv[2]
     if not os.path.isdir(gen_dir):
         fail('%s is not a folder: run the recompiler first' % gen_dir)
@@ -184,7 +193,12 @@ def main():
         hexe, plus, opt = hexe.partition('+')
         if plus and opt != 'resume':
             fail('unknown option +%s' % opt)
-        items.append((name, int(hexe, 16), bool(plus)))
+        entry = int(hexe, 16)
+        if remap is not None:
+            if entry not in remap:
+                fail('%s=%x has no entry in the --region-map table' % (name, entry))
+            entry = remap[entry]
+        items.append((name, entry, bool(plus)))
     callees = {}
     decls, structs, report = [], [], []
     for name, entry, resume in items:

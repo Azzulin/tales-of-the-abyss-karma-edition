@@ -91,6 +91,9 @@ public:
     // job is parked and goes into the stream in front of the next op any producer enqueues (a field's vsync op at the latest).
     // False when no threaded back end is alive.
     static bool EnqueueInOrderOnActive(std::function<void(GSRasterBackend &)> job);
+    // Runs job on the active back end's GS thread and waits for it (through the queue, after everything enqueued before
+    // it). For the main thread while the EE is held (overlay-1212 re-presents); false when no threaded back end is alive.
+    static bool RunOnActiveWorker(const std::function<void(GSRasterBackend &)> &job);
 
     // PS2X_GS_PACKET_LOCK=1 (gif-lock-1123, default off): while one of these lives, the thread that made it holds the
     // producer mutex of `backend` (when that is the threaded back end the knob was read for), so the ops it enqueues

@@ -58,7 +58,7 @@ namespace toa
             {
                 uint32_t value = 0;
                 std::memcpy(&value, rdram + a, sizeof(value));
-                if (value < 0x00100008u || value >= 0x00800000u || (value & 3u))
+                if (value < TOA_A(0x00100008u) || value >= 0x00800000u || (value & 3u))
                 {
                     continue;
                 }
@@ -87,7 +87,7 @@ namespace toa
             {
                 uint32_t value = 0;
                 std::memcpy(&value, rdram + a, sizeof(value));
-                if (value < 0x00100008u || value >= 0x00800000u || (value & 3u))
+                if (value < TOA_A(0x00100008u) || value >= 0x00800000u || (value & 3u))
                 {
                     continue;
                 }

@@ -27,8 +27,8 @@ namespace toa::save_thumb
 {
 namespace
 {
-    constexpr uint32_t kEntry = 0x341180u;       // open a menu scene (a0 = the menu manager, a1 = the scene, ...)
-    constexpr uint32_t kMenuManager = 0x638A00u; // the camp menu's manager (also used by the shops and the other menus)
+    constexpr uint32_t kEntry = TOA_A(0x341180u);       // open a menu scene (a0 = the menu manager, a1 = the scene, ...)
+    constexpr uint32_t kMenuManager = TOA_A(0x638A00u); // the camp menu's manager (also used by the shops and the other menus)
     constexpr uint32_t kScene = 0x118B0u;        // manager + this: the scene that is open (0 = no menu yet: the first open)
     constexpr uint32_t kWidth = 320u;
     constexpr uint32_t kHeight = 224u;

@@ -4,8 +4,11 @@
 /build/
 # recompiler output: the game's program translated to C++
 /generated/
+/generated-jp/
+/build-jp/
 # files extracted from the disc (tools/disc.py extract)
 /disc/
+/disc-jp/
 # disc images
 *.iso
 *.bin
@@ -27,6 +30,7 @@ toa.ini
 toa.ini.tmp
 toa.log
 memcards/
+memcards-jp/
 /mc0/
 /mc1/
 *.ps2

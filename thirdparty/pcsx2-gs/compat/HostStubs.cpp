@@ -27,15 +27,20 @@
 #include "common/StringUtil.h"
 #include "imgui.h"
 #include "imgui_freetype.h"
+#include "imgui_internal.h" // RegisterUserTexture (the settings panel image)
+#include "GS/Renderers/Common/GSDevice.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cfloat>
 #include <cstdarg>
 #include <cmath>
 #include <filesystem>
 #include <cstdio>
+#include <cstring>
 #include <mutex>
 #include <string>
+#include <vector>
 
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
@@ -65,6 +70,20 @@ namespace
     void *g_menuUser = nullptr;
     Pcsx2GsMenuInput g_menuInput{};
     float g_menuWheel = 0.0f;
+
+    // The port's settings panel (pcsx2gs_set_panel): one RGBA image (straight alpha) over the screen dimmed with one
+    // colour, drawn by RenderOSD on the GS thread. The image stays here so that a device reset shows it again.
+    std::mutex g_panelMutex;
+    std::vector<uint8_t> g_panelRgba;
+    uint32_t g_panelWidth = 0, g_panelHeight = 0;
+    int32_t g_panelX = 0, g_panelY = 0;
+    uint32_t g_panelDim = 0;      // IM_COL32 layout: R in the low byte, alpha in the top one
+    uint64_t g_panelVersion = 0;  // +1 at each set_panel
+    std::atomic<uint64_t> g_panelPosted{0}; // = g_panelVersion, read without the lock (no panel: one load per present)
+    // GS thread only: the ImGui texture that holds the image, the version it holds, textures on their way out.
+    ImTextureData *g_panelTexture = nullptr;
+    uint64_t g_panelShown = 0;
+    std::vector<ImTextureData *> g_panelRetired;
 
     int UiBeginWindow(const char *title, int *open, float width, float height)
     {
@@ -243,6 +262,123 @@ void pcsx2gs::SetOsd(const char *top, uint32_t topRgba, float topAlpha, const ch
     g_osdBottom = bottom ? bottom : "";
     g_osdTopRgba = topRgba;
     g_osdTopAlpha = std::clamp(topAlpha, 0.0f, 1.0f);
+}
+
+void pcsx2gs::SetPanel(const uint8_t *rgba, uint32_t width, uint32_t height, int32_t x, int32_t y, uint32_t dimRgba)
+{
+    constexpr uint32_t kMaxSide = 8192u; // the panel is a few hundred pixels; anything past this is a caller error
+    const bool show = rgba && width && height && width <= kMaxSide && height <= kMaxSide;
+    std::lock_guard<std::mutex> lock(g_panelMutex);
+    if (show)
+        g_panelRgba.assign(rgba, rgba + static_cast<size_t>(width) * height * 4u);
+    else
+        std::vector<uint8_t>().swap(g_panelRgba);
+    g_panelWidth = show ? width : 0u;
+    g_panelHeight = show ? height : 0u;
+    g_panelX = x;
+    g_panelY = y;
+    g_panelDim = dimRgba;
+    g_panelPosted.store(++g_panelVersion, std::memory_order_release);
+}
+
+namespace
+{
+    // ImGui destroys a texture over the next frames (the device may still use it); it is unregistered once gone.
+    void RetirePanelTexture()
+    {
+        if (!g_panelTexture)
+            return;
+        g_panelTexture->WantDestroyNextFrame = true;
+        g_panelRetired.push_back(g_panelTexture);
+        g_panelTexture = nullptr;
+    }
+
+    void SweepPanelTextures()
+    {
+        for (size_t i = 0; i < g_panelRetired.size();)
+        {
+            ImTextureData *texture = g_panelRetired[i];
+            if (texture->Status != ImTextureStatus_Destroyed)
+            {
+                ++i;
+                continue;
+            }
+            ImGui::UnregisterUserTexture(texture);
+            IM_DELETE(texture);
+            g_panelRetired.erase(g_panelRetired.begin() + static_cast<std::ptrdiff_t>(i));
+        }
+    }
+
+    // GS thread, inside RenderOSD: brings the texture up to the last set_panel and draws it on top of everything.
+    void DrawPanel()
+    {
+        if (!g_panelTexture && g_panelRetired.empty() && g_panelPosted.load(std::memory_order_acquire) == g_panelShown)
+            return; // no panel (the usual case)
+        SweepPanelTextures();
+        uint32_t width, height, dim;
+        int32_t x, y;
+        {
+            std::lock_guard<std::mutex> lock(g_panelMutex);
+            width = g_panelWidth;
+            height = g_panelHeight;
+            x = g_panelX;
+            y = g_panelY;
+            dim = g_panelDim;
+            if (g_panelVersion != g_panelShown)
+            {
+                g_panelShown = g_panelVersion;
+                if (g_panelTexture && (!width || g_panelTexture->Width != static_cast<int>(width) ||
+                                       g_panelTexture->Height != static_cast<int>(height)))
+                    RetirePanelTexture();
+                if (width)
+                {
+                    if (!g_panelTexture)
+                    {
+                        g_panelTexture = IM_NEW(ImTextureData)();
+                        g_panelTexture->Create(ImTextureFormat_RGBA32, static_cast<int>(width), static_cast<int>(height));
+                        ImGui::RegisterUserTexture(g_panelTexture);
+                    }
+                    else if (g_panelTexture->Status == ImTextureStatus_OK || g_panelTexture->Status == ImTextureStatus_WantUpdates)
+                    {
+                        g_panelTexture->UpdateRect = {0, 0, static_cast<unsigned short>(width), static_cast<unsigned short>(height)};
+                        g_panelTexture->UsedRect = g_panelTexture->UpdateRect;
+                        g_panelTexture->Status = ImTextureStatus_WantUpdates;
+                    }
+                    std::memcpy(g_panelTexture->Pixels, g_panelRgba.data(), g_panelRgba.size());
+                }
+            }
+        }
+        if (!g_panelTexture || !width)
+            return;
+        ImDrawList *list = ImGui::GetForegroundDrawList();
+        const ImVec2 display = ImGui::GetIO().DisplaySize;
+        if (dim >> 24u)
+            list->AddRectFilled(ImVec2(0.0f, 0.0f), display, dim);
+        // Inside the back buffer: an image from an older window size keeps its top left on screen (ImGui clips the rest).
+        const float maxX = std::max(0.0f, display.x - static_cast<float>(width));
+        const float maxY = std::max(0.0f, display.y - static_cast<float>(height));
+        const ImVec2 at(std::clamp(static_cast<float>(x), 0.0f, maxX), std::clamp(static_cast<float>(y), 0.0f, maxY));
+        list->AddImage(g_panelTexture->GetTexRef(), at, ImVec2(at.x + static_cast<float>(width), at.y + static_cast<float>(height)));
+    }
+
+    // Before the ImGui context goes (device close or reset): the device textures back, the ImGui ones freed. The image
+    // itself stays, so the next device draws it again.
+    void ShutdownPanel()
+    {
+        RetirePanelTexture();
+        for (ImTextureData *texture : g_panelRetired)
+        {
+            if (auto *gsTexture = static_cast<GSTexture *>(texture->BackendUserData); gsTexture && g_gs_device)
+                g_gs_device->Recycle(gsTexture);
+            texture->BackendUserData = nullptr;
+            texture->SetTexID(ImTextureID_Invalid);
+            texture->Status = ImTextureStatus_Destroyed;
+            ImGui::UnregisterUserTexture(texture);
+            IM_DELETE(texture);
+        }
+        g_panelRetired.clear();
+        g_panelShown = 0;
+    }
 }
 
 void pcsx2gs::SetRenderWindow(const WindowInfo &window)
@@ -551,7 +687,10 @@ bool ImGuiManager::Initialize()
 void ImGuiManager::Shutdown(bool clear_state)
 {
     if (ImGui::GetCurrentContext())
+    {
+        ShutdownPanel();
         ImGui::DestroyContext();
+    }
 }
 
 void ImGuiManager::WindowResized()
@@ -606,37 +745,39 @@ void ImGuiManager::RenderOSD()
         topRgba = g_osdTopRgba;
         topAlpha = g_osdTopAlpha;
     }
-    if ((top.empty() || topAlpha <= 0.0f) && bottom.empty())
-        return;
-    ImDrawList *list = ImGui::GetForegroundDrawList();
-    ImFont *font = g_osdFont ? g_osdFont : ImGui::GetFont();
-    const float height = ImGui::GetIO().DisplaySize.y;
-    const float size = std::max(16.0f, std::floor(height / 36.0f));
-    const auto box = [&](const std::string &text, float x, float y, ImU32 background, ImU32 foreground)
+    if (!(top.empty() || topAlpha <= 0.0f) || !bottom.empty())
     {
-        const ImVec2 extent = font->CalcTextSizeA(size, FLT_MAX, 0.0f, text.c_str());
-        list->AddRectFilled(ImVec2(x - 8.0f, y - 6.0f), ImVec2(x + extent.x + 8.0f, y + extent.y + 6.0f), background);
-        list->AddText(font, size, ImVec2(x, y), foreground, text.c_str());
-    };
-    if (!top.empty() && topAlpha > 0.0f)
-    {
-        const auto channel = [&](int shift) { return static_cast<int>((topRgba >> shift) & 0xFFu); };
-        const int alpha = static_cast<int>(channel(24) * topAlpha);
-        box(top, 24.0f, 20.0f, IM_COL32(channel(0), channel(8), channel(16), alpha),
-            IM_COL32(255, 255, 255, static_cast<int>(255 * topAlpha)));
+        ImDrawList *list = ImGui::GetForegroundDrawList();
+        ImFont *font = g_osdFont ? g_osdFont : ImGui::GetFont();
+        const float height = ImGui::GetIO().DisplaySize.y;
+        const float size = std::max(16.0f, std::floor(height / 36.0f));
+        const auto box = [&](const std::string &text, float x, float y, ImU32 background, ImU32 foreground)
+        {
+            const ImVec2 extent = font->CalcTextSizeA(size, FLT_MAX, 0.0f, text.c_str());
+            list->AddRectFilled(ImVec2(x - 8.0f, y - 6.0f), ImVec2(x + extent.x + 8.0f, y + extent.y + 6.0f), background);
+            list->AddText(font, size, ImVec2(x, y), foreground, text.c_str());
+        };
+        if (!top.empty() && topAlpha > 0.0f)
+        {
+            const auto channel = [&](int shift) { return static_cast<int>((topRgba >> shift) & 0xFFu); };
+            const int alpha = static_cast<int>(channel(24) * topAlpha);
+            box(top, 24.0f, 20.0f, IM_COL32(channel(0), channel(8), channel(16), alpha),
+                IM_COL32(255, 255, 255, static_cast<int>(255 * topAlpha)));
+        }
+        // The FPS bar: the shared layout's rectangles (ps2_fps_bar.h), the same pixels as in the other renderers.
+        if (!bottom.empty())
+            ps2_fps_bar::layout(bottom.c_str(), static_cast<int>(ImGui::GetIO().DisplaySize.x), static_cast<int>(height),
+                                [&](int x0, int y0, int x1, int y1, ps2_fps_bar::Kind kind)
+                                {
+                                    const uint32_t rgb = kind == ps2_fps_bar::Kind::Box ? ps2_fps_bar::kBoxRgb
+                                                         : kind == ps2_fps_bar::Kind::Border ? ps2_fps_bar::kBorderRgb
+                                                                                             : ps2_fps_bar::kTextRgb;
+                                    list->AddRectFilled(ImVec2(static_cast<float>(x0), static_cast<float>(y0)),
+                                                        ImVec2(static_cast<float>(x1), static_cast<float>(y1)),
+                                                        IM_COL32(rgb >> 16u, (rgb >> 8u) & 0xFFu, rgb & 0xFFu, 255));
+                                });
     }
-    // The FPS bar: the shared layout's rectangles (ps2_fps_bar.h), the same pixels as in the other renderers.
-    if (!bottom.empty())
-        ps2_fps_bar::layout(bottom.c_str(), static_cast<int>(ImGui::GetIO().DisplaySize.x), static_cast<int>(height),
-                            [&](int x0, int y0, int x1, int y1, ps2_fps_bar::Kind kind)
-                            {
-                                const uint32_t rgb = kind == ps2_fps_bar::Kind::Box ? ps2_fps_bar::kBoxRgb
-                                                     : kind == ps2_fps_bar::Kind::Border ? ps2_fps_bar::kBorderRgb
-                                                                                         : ps2_fps_bar::kTextRgb;
-                                list->AddRectFilled(ImVec2(static_cast<float>(x0), static_cast<float>(y0)),
-                                                    ImVec2(static_cast<float>(x1), static_cast<float>(y1)),
-                                                    IM_COL32(rgb >> 16u, (rgb >> 8u) & 0xFFu, rgb & 0xFFu, 255));
-                            });
+    DrawPanel(); // the settings panel over everything, the FPS bar included
 }
 
 void FullscreenUI::Render()

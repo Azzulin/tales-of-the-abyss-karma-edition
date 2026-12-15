@@ -37,9 +37,9 @@ namespace toa::cri_audio
         // ring SJs (ADXT's output), +0x2c the mirror's size, +0x30 sample rate, +0x38 volume (0.1 dB, 0..-999),
         // +0x40 pan per channel (-15..15), +0x50 play switch, +0x58 transfer switch, +0x59 stopped, +0x5b clear
         // request (cleared when the transfer restarts), +0x5c balance.
-        constexpr uint32_t kVoices = 0x00530990u, kVoiceSize = 0x64u, kVoiceCount = 16u;
-        constexpr uint32_t kVolumeTable = 0x0052D590u; // 0.1 dB of attenuation to 0..256 (the EE side of the volume)
-        constexpr uint32_t kSjrbfGetChunk = 0x00203128u; // a ring-buffer SJ's vtable has it at +0x18
+        constexpr uint32_t kVoices = TOA_A(0x00530990u), kVoiceSize = 0x64u, kVoiceCount = 16u;
+        constexpr uint32_t kVolumeTable = TOA_A(0x0052D590u); // 0.1 dB of attenuation to 0..256 (the EE side of the volume)
+        constexpr uint32_t kSjrbfGetChunk = TOA_A(0x00203128u); // a ring-buffer SJ's vtable has it at +0x18
         constexpr uint32_t kMirrorBytes = 0x4000u;      // CRI_ADX_Driver's mirror of each channel (PS2RNA_Create)
         constexpr uint32_t kTransferAlign = 0x40u;      // SJRMT's unit (its +0x38)
         constexpr size_t kFramesPerTick = 800u;         // interim output: 48 kHz at 60 Hz
@@ -66,10 +66,10 @@ namespace toa::cri_audio
         // why = false: the class only, no text (the check every ExecServer makes for each playing voice)
         StreamClass streamClass(uint32_t sj, bool why = true)
         {
-            constexpr uint32_t kAdxt = 0x0050C6B0u, kAdxtSize = 200u, kAdxtCount = 16u;
+            constexpr uint32_t kAdxt = TOA_A(0x0050C6B0u), kAdxtSize = 200u, kAdxtCount = 16u;
             // AIXP (CRI's multi-track player) handles: 4 of 0x26C bytes at 0x51EAB8 (AIXP_Create 0x1F33D8): +0 used, +3 its
             // track count, +0xC its tracks' ADXT handles (0x1F4C78). Their tracks stay game time (not seen in 604 states).
-            constexpr uint32_t kAixp = 0x0051EAB8u, kAixpSize = 0x26Cu, kAixpCount = 4u, kAixpTracksMax = 16u;
+            constexpr uint32_t kAixp = TOA_A(0x0051EAB8u), kAixpSize = 0x26Cu, kAixpCount = 4u, kAixpTracksMax = 16u;
             char text[160];
             for (uint32_t i = 0; i < kAdxtCount; ++i)
             {
@@ -905,6 +905,11 @@ namespace toa::cri_audio
                     {
                         next += std::chrono::microseconds(10667);
                         std::this_thread::sleep_until(next);
+                        if (ps2_audio_sink::hold()) // the settings panel's pause: the ring keeps its music
+                        {
+                            next = std::chrono::steady_clock::now();
+                            continue;
+                        }
                         std::fill(out.begin(), out.end(), int16_t{0});
                         rtPull(nullptr, out.data(), 512u);
                     }
@@ -1285,7 +1290,7 @@ namespace toa::cri_audio
         PS2Runtime::RecompiledFunction g_levelOriginal[3] = {};
         // PS2X_CRI_EARLY_VERIFY: ADXT's level calls (ADXT_SetOutVol, ADXT_SetOutPan, ADXT_SetOutBalance and the
         // pan + balance call 0x001EB928), wrapped to name the game's caller of each setter call.
-        constexpr uint32_t kAdxtLevelCalls[4] = {0x001E9F28u, 0x001E9C08u, 0x001E9DF8u, 0x001EB928u};
+        constexpr uint32_t kAdxtLevelCalls[4] = {TOA_A(0x001E9F28u), TOA_A(0x001E9C08u), TOA_A(0x001E9DF8u), TOA_A(0x001EB928u)};
         PS2Runtime::RecompiledFunction g_adxtOriginal[4] = {};
         uint32_t g_adxtCaller = 0u, g_adxtCallerOf = 0u;
 
@@ -1296,7 +1301,7 @@ namespace toa::cri_audio
             const int32_t value = static_cast<int32_t>(getRegU32(ctx, field == LevelField::Pan ? 6 : 5));
             const uint32_t channel = earlyVerifyFromEnv() ? getRegU32(ctx, 5) : 0u; // the log's pan channel (read before the setter runs)
             // The setters store only outside this state of PS2RNA (0x0052e538 == 1 with 0x0052e530 <= 0).
-            const bool stores = !(r32(0x0052E538u) == 1u && s32(0x0052E530u) <= 0);
+            const bool stores = !(r32(TOA_A(0x0052E538u)) == 1u && s32(TOA_A(0x0052E530u)) <= 0);
             g_levelOriginal[static_cast<int>(field)](rdram, ctx, runtime);
             if (!stores || address == 0u)
                 return;
@@ -1376,7 +1381,7 @@ namespace toa::cri_audio
                 return;
             g_loopCheckLast = result;
             ++g_loopCheckLogged;
-            const uint32_t base = r32(0x005D802Cu);
+            const uint32_t base = r32(TOA_A(0x005D802Cu));
             const uint32_t player = (base >= 0x00100000u && base < 0x02000000u) ? r32(base + 0x10Cu) : 0u;
             double lead = 0.0;
             int streams = 0;
@@ -1442,14 +1447,14 @@ namespace toa::cri_audio
     {
         if (realtimeFromEnv() && statsFromEnv())
         {
-            if (PS2Runtime::RecompiledFunction *entry = slot(0x00336D00u))
+            if (PS2Runtime::RecompiledFunction *entry = slot(TOA_A(0x00336D00u)))
             {
                 g_loopCheckOriginal = *entry;
                 *entry = loopCheckWatch;
             }
             else
                 std::cerr << "[cri-rt] no recompiled function at 0x336d00: its loop check is not logged" << std::endl;
-            if (PS2Runtime::RecompiledFunction *entry = slot(0x001EAB78u))
+            if (PS2Runtime::RecompiledFunction *entry = slot(TOA_A(0x001EAB78u)))
             {
                 g_lpCntOriginal = *entry;
                 *entry = lpCntWatch;
@@ -1459,7 +1464,7 @@ namespace toa::cri_audio
         }
         if (earlyMsFromEnv() == 0)
             return;
-        constexpr uint32_t kSetters[3] = {0x00201D78u, 0x00201DB8u, 0x00201E08u};
+        constexpr uint32_t kSetters[3] = {TOA_A(0x00201D78u), TOA_A(0x00201DB8u), TOA_A(0x00201E08u)};
         constexpr PS2Runtime::RecompiledFunction kWrappers[3] = {levelSetVolume, levelSetPan, levelSetBalance};
         for (uint32_t a : kSetters)
             if (!slot(a))

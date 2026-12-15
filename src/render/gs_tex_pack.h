@@ -603,8 +603,8 @@ namespace toa::render::texpack
             fs::path root = dir;
             if (fs::is_directory(root / "replacements", ec))
                 root /= "replacements";
-            else if (fs::is_directory(root / "SLUS-21386" / "replacements", ec))
-                root = root / "SLUS-21386" / "replacements";
+            else if (fs::is_directory(root / TOA_S("SLUS-21386") / "replacements", ec))
+                root = root / TOA_S("SLUS-21386") / "replacements";
             try
             {
                 m_root = root.string();

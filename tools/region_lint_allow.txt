@@ -1,0 +1,90 @@
+# tools/region_lint.py: guest-range hex literals of the host code that are NOT guest addresses of the game (or are
+# the same in both releases), reviewed by hand. "<path> <value> <reason>"; "*" = every literal of that file.
+
+runtime/ps2xIOP/include/ps2x/iop/se_diag.h 01000000 diagnostic limit
+runtime/ps2xIOP/src/emulator/core/iop_cpu.cpp 00FFFFFF 24-bit mask (colour / Z / clip flags)
+runtime/ps2xIOP/src/emulator/core/iop_memory.h 001F0000 IOP memory (not EE)
+runtime/ps2xIOP/src/emulator/devices/iop_spu2.cpp 001BBB40 SPU2 RAM range (not EE)
+runtime/ps2xIOP/src/emulator/devices/iop_spu2.cpp 001D0000 SPU2 RAM range (not EE)
+runtime/ps2xIOP/src/emulator/devices/iop_spu2.cpp 00FF0000 colour / ENDX mask
+runtime/ps2xIOP/src/emulator/devices/iop_spu2.h 00100000 SPU2 RAM size
+runtime/ps2xIOP/src/emulator/iop_emulator.cpp 001FFF00 IOP memory (not EE)
+runtime/ps2xIOP/src/emulator/native/iop_aot.h 00FFFFFF 24-bit mask (colour / Z / clip flags)
+runtime/ps2xIOP/src/emulator/native/snd_engine.cpp 00FF0000 colour / ENDX mask
+runtime/ps2xIOP/src/emulator/native/snd_engine.h 00100000 SPU2 RAM size
+runtime/ps2xRuntime/include/ps2_debug_panel.h 00100000 size or range bound (1 MB), not an address
+runtime/ps2xRuntime/include/ps2_fps_bar.h 00C8C8C8 RGB colour
+runtime/ps2xRuntime/include/ps2_fps_bar.h 00FFFFFF 24-bit mask (colour / Z / clip flags)
+runtime/ps2xRuntime/include/ps2_runtime.h 00100000 size or range bound (1 MB), not an address
+runtime/ps2xRuntime/include/ps2_runtime.h 01EFFFA0 runtime path scratch at the top of RAM (outside the game image)
+runtime/ps2xRuntime/include/ps2_runtime.h 01F00000 runtime callback stack floor (top of RAM)
+runtime/ps2xRuntime/include/runtime/gs/gs_swizzle.h 00FFFFFF 24-bit mask (colour / Z / clip flags)
+runtime/ps2xRuntime/include/runtime/gs/ps2_gs_memory.h 00FFFFFF 24-bit mask (colour / Z / clip flags)
+runtime/ps2xRuntime/src/lib/Kernel/GuestKernelMemory.h 01F10000 runtime kernel pool (top of RAM)
+runtime/ps2xRuntime/src/lib/Kernel/GuestKernelMemory.h 01F20000 runtime kernel pool (top of RAM)
+runtime/ps2xRuntime/src/lib/Kernel/GuestKernelMemory.h 01F30000 runtime kernel pool (top of RAM)
+runtime/ps2xRuntime/src/lib/Kernel/Stubs/Audio.cpp 00FFFFFF 24-bit mask (colour / Z / clip flags)
+runtime/ps2xRuntime/src/lib/Kernel/Stubs/Font.cpp * PS2Recomp template stub for another game; never bound for ToA
+runtime/ps2xRuntime/src/lib/Kernel/Stubs/GS.cpp 01000000 timeout count
+runtime/ps2xRuntime/src/lib/Kernel/Stubs/Helpers/Support.h 00100000 CD pseudo LBN base
+runtime/ps2xRuntime/src/lib/Kernel/Stubs/IPU.cpp * PS2Recomp template stub for another game; never bound for ToA
+runtime/ps2xRuntime/src/lib/Kernel/Stubs/MPEG.cpp * PS2Recomp template stub for another game; never bound for ToA (auto_stub_by_name = false)
+runtime/ps2xRuntime/src/lib/Kernel/Syscalls/System.cpp 01F00000 runtime guest heap end (top of RAM)
+runtime/ps2xRuntime/src/lib/ee_idle_loops.cpp 0040F809 instruction word jalr v0, same in both releases
+runtime/ps2xRuntime/src/lib/gs/gpu/gs_gpu_backend.cpp 00FFFFFF 24-bit mask (colour / Z / clip flags)
+runtime/ps2xRuntime/src/lib/gs/gs_cpu_backend.cpp 00FFFFFF 24-bit mask (colour / Z / clip flags)
+runtime/ps2xRuntime/src/lib/gs/gs_cpu_backend_internal.h 00FFFFFF 24-bit mask (colour / Z / clip flags)
+runtime/ps2xRuntime/src/lib/gs/gs_cpu_raster.cpp 00FFFFFF 24-bit mask (colour / Z / clip flags)
+runtime/ps2xRuntime/src/lib/gs/gs_cpu_raster_inline.h 00FFFFFF 24-bit mask (colour / Z / clip flags)
+runtime/ps2xRuntime/src/lib/gs/gs_frontend.cpp 00FFFFFF 24-bit mask (colour / Z / clip flags)
+runtime/ps2xRuntime/src/lib/ipu/ps2_ipu.c 00FFFFFF 24-bit mask (colour / Z / clip flags)
+runtime/ps2xRuntime/src/lib/ps2_memory.cpp 003FFFFF counter / byte mask
+runtime/ps2xRuntime/src/lib/ps2_memory.cpp 00400000 size or COP0 BEV bit
+runtime/ps2xRuntime/src/lib/ps2_memory.cpp 01FFE000 TLB page mask
+runtime/ps2xRuntime/src/lib/ps2_memory.cpp 01FFFFF0 RAM mask, 16-byte aligned
+runtime/ps2xRuntime/src/lib/ps2_pnach.cpp 00100000 size or range bound (1 MB), not an address
+runtime/ps2xRuntime/src/lib/ps2_pnach.cpp 00200000 pnach code type field value
+runtime/ps2xRuntime/src/lib/ps2_pnach.cpp 00300000 pnach code type field value
+runtime/ps2xRuntime/src/lib/ps2_pnach.cpp 00400000 size or COP0 BEV bit
+runtime/ps2xRuntime/src/lib/ps2_pnach.cpp 00500000 pnach code type field value
+runtime/ps2xRuntime/src/lib/ps2_pnach.cpp 00F00000 pnach code type field
+runtime/ps2xRuntime/src/lib/ps2_pnach.cpp 01FFFFFF 32 MB RAM mask
+runtime/ps2xRuntime/src/lib/ps2_runtime.cpp 00100000 size or range bound (1 MB), not an address
+runtime/ps2xRuntime/src/lib/ps2_runtime.cpp 00400000 size or COP0 BEV bit
+runtime/ps2xRuntime/src/lib/ps2_runtime.cpp 007FFFFF float mantissa mask
+runtime/ps2xRuntime/src/lib/ps2_runtime.cpp 01F00000 runtime guest heap limit (top of RAM)
+runtime/ps2xRuntime/src/lib/ps2_runtime.cpp 01FFE000 TLB page mask
+runtime/ps2xRuntime/src/lib/vu/ps2_vu1_core.cpp 007FFFFF float mantissa mask
+runtime/ps2xRuntime/src/runner/register_functions.cpp 01000000 runner placeholder table end
+runtime/ps2xTest/gs_reference/gs_reference_backend.cpp * test GS reference, colour masks
+runtime/ps2xTest/tools/vu0_audit.cpp * test tool, float / clip masks
+runtime/ps2xTest/tools/vu1_recomp.cpp * offline tool, immediate mask
+src/cri_audio/rna_native.cpp 00100000 size or range bound (1 MB), not an address
+src/cri_audio/rna_native.cpp 01FFFFFF 32 MB RAM mask
+src/ee_native.cpp 00800000 FPU condition bit / DDS flag / FLT_MIN
+src/fast_load.cpp 00FFFFFF "no map" id, not an address
+src/render/gs_memory.cpp 00FFFFFF 24-bit mask (colour / Z / clip flags)
+src/render/gs_native_backend.cpp 00FFFFFF 24-bit mask (colour / Z / clip flags)
+src/render/gs_tex_disc.cpp 00FFFFFF 24-bit mask (colour / Z / clip flags)
+src/render/gs_tex_pack.h 00800000 FPU condition bit / DDS flag / FLT_MIN
+src/render/gs_tex_pack.h 00FF0000 colour / ENDX mask
+src/render/gs_tex_pack_key.h 00FFFFFF 24-bit mask (colour / Z / clip flags)
+src/render/gs_tex_pack_p3.inc * BC7 partition table data
+src/render/interp/gif_interp.cpp * GS Z masks
+src/render/native_present.cpp 00465053 host texture id ("FPS")
+src/render/render_device.h 00FFFFFF 24-bit mask (colour / Z / clip flags)
+src/render/tools/render_proto.cpp * offline tool, colour masks
+src/render/vu1/tools/softfloat_test.cpp * test tool, float constants
+src/render/vu1/tools/vu1_gpu_check.cpp * test tool, float / clip masks
+src/sdk_functions.inc * the USA list; the JP build includes sdk_functions_jp.inc instead (TOA_SDK_INC)
+src/sdk_functions_jp.inc * JP addresses (tools/find_sdk.py on SLPS_255.86; same as USA)
+src/status.cpp 00800000 stack-dump plausibility bound (8 MB), not an address
+src/status.cpp 01FFFFF0 RAM mask, 16-byte aligned
+src/vu1_native.cpp * VU1 clip-flag masks and float constants (VU code is the same in both releases)
+src/widescreen.h 00100000 length cap of a debug dump blob (1 MB), not an address
+src/widescreen.h 00400000 length cap of the flushed GIF stream (4 MB), not an address
+src/widescreen.h 01000404 GIF tag word compare
+src/wm_music.cpp 01FFFFFF KSEG mask of a guest pointer, not an address
+src/overlay/panel_raster.cpp * sRGB colour constants of the Port panel (hex(0xRRGGBB)), not addresses
+src/undub_talk.cpp * USA undub talk copy (SLUS_213.86 word, USA function); not compiled into toa_jp (HEADER_FILE_ONLY, undub_talk_jp.cpp)
+src/undub_talk.cpp sub_00244550 USA talk command, no JP alias needed: file not compiled into toa_jp
