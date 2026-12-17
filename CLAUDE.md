@@ -1,0 +1,24 @@
+# Working on this fork
+
+The owner's private working copy (`Azzulin/toa-rebirth`) of *Tales of the Abyss: Rebirth PC*
+(`upstream`: LostTheCodeInside/tales-of-the-abyss-rebirth-pc). Since 2026-12-17 the owner's port continues here; their earlier
+port, `../toa-recomp`, is kept as a reference (its `docs/STATUS.md`, findings and tools).
+
+Read first: [docs/fork/STATUS.md](docs/fork/STATUS.md) (what this fork changed, what is next), then upstream's
+[docs/BUILDING.md](docs/BUILDING.md) and the findings a task needs ([docs/findings/](docs/findings/)).
+
+## Rules
+
+- Talk to the owner in **Brazilian Portuguese**. Code, file names, commits and documents are in English.
+- Never push to `upstream` (its push URL is disabled). Commits and pushes to the private `origin` are authorized.
+- **No game data in the repository**: no disc image, executable, overlay, IRX, save, texture, screenshot, save state or C++ generated from
+  the game (`disc/`, `generated/`, `build/`, `states/` are ignored). Look at `git diff --cached --stat` before each commit.
+- Never change the ISO (`../Tales of the Abyss (USA) [Partial Undub - JP Skits].iso`), the owner's PCSX2 (`Downloads/PCSX2`) or their memory cards.
+- Never edit `generated/`. Fix the tools, the recompiler or write a hook in `src/`.
+- Guest addresses go through `TOA_A(...)` (the JP build maps them, `src/region/`); code only for the USA release goes under
+  `#if !(defined(TOA_REGION_JP) && TOA_REGION_JP)`.
+- PCSX2 is the reference. Say exactly which state was reached and how it was checked. Optimize only with a measurement before and after:
+  late frames (over 20 ms) and repeated or skipped pictures, not only the average.
+- The owner does not want inconclusive test runs: one scene, about a minute, a picture before and after.
+- Builds must not make the PC (16 GB) unusable: `-j 8` at most, below-normal priority.
+- Update [docs/fork/STATUS.md](docs/fork/STATUS.md) before ending a session, including what failed and why.
