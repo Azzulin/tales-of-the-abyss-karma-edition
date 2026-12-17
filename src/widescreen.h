@@ -24,6 +24,7 @@
 // Off (unset, "off", "0" or anything unknown): nothing is bound, the game runs as before.
 #pragma once
 
+#include "im2d_keep.h"
 #include "ps2_runtime.h"
 #include "ps2_runtime_macros.h"
 
@@ -561,7 +562,7 @@ namespace detail
         if (g_probe)
             from[0] = READ32(TOA_A(0x5D79B0u)), from[1] = READ32(TOA_A(0x5D79ACu)), from[2] = READ32(TOA_A(0x5D7990u));
         const float c = 0.5f * static_cast<float>(w);
-        const bool wide = hi - lo >= 0.95f * static_cast<float>(w);
+        const bool wide = toa::im2d::g_keepWhole || hi - lo >= 0.95f * static_cast<float>(w); // battle_panels.cpp: the end wave
         if (!wide)
             for (uint32_t i = 0; i < n; ++i)
                 WRITE32(verts + i * 0x40u, asBits(c + (asFloat(saved[i]) - c) / g_k));
@@ -621,7 +622,7 @@ namespace detail
                 const float x = asFloat(saved[i]);
                 lo = x < lo ? x : lo, hi = x > hi ? x : hi;
             }
-            squeeze = hi - lo < 0.95f * static_cast<float>(w);
+            squeeze = !toa::im2d::g_keepWhole && hi - lo < 0.95f * static_cast<float>(w);
             (squeeze ? g_im2dSqueezed : g_im2dKept).fetch_add(1u, std::memory_order_relaxed);
         }
         else

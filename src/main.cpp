@@ -70,6 +70,7 @@
 #include "display_auto.h"
 #include "widescreen.h" // widescreen-1212 side tree
 #include "title_scene.h"
+#include "battle_panels.h"
 #if defined(__APPLE__) && defined(__has_include)
 #if __has_include(<SDL3/SDL.h>)
 #define TOA_DISPLAY_AUTO_SDL3 1
@@ -1171,6 +1172,7 @@ int main(int argc, char *argv[])
         }
         toa::field60::install(runtime); // PS2X_FIELD_60: field scenes at 60 game ticks (field60-1208)
         toa::widescreen::install(runtime); // PS2X_WIDESCREEN: Hor+ wide view (widescreen-1212)
+        toa::battle_panels::install(runtime, toa::widescreen::detail::g_k); // battle panels off the side bands
         // Cheats (cheats-1211): toa.ini [Cheats] (the launcher's Cheats page) or PS2X_PNACH; nothing when neither is set.
         const auto cheatsSection = settings.find("Cheats");
         toa::cheats::install(runtime, cheatsSection == settings.end() ? nullptr : &cheatsSection->second, dataDir);
