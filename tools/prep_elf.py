@@ -14,6 +14,8 @@ import struct
 import sys
 
 SHA1 = '14433ab91a8d93a83a34cefba41b93d843912bb2'  # SLUS_213.86 of the USA disc, version 1.00
+UNDUB_SHA1 = '2084196b15f559e3ecd8a2d30694fc273cdf9fe5'  # the same, from an undubbed image (tools/disc.py ALT)
+UNDUB_WORD = (0x002445E8, 0x10A3001E)  # beq $a1,$v1 in the retail program, 0 (nop) in the undubbed one
 IMAGE = (0x00100000, 0x00100, 0x004D7800)  # address, file offset, size of the loaded image
 BSS_END = 0x0064B880
 # (name, start, end): consecutive, covering the whole image
@@ -63,6 +65,23 @@ def main():
     src, dst = sys.argv[1], sys.argv[2]
     data = open(src, 'rb').read()
     digest = hashlib.sha1(data).hexdigest()
+    if digest == UNDUB_SHA1:
+        # An undubbed image's SLUS_213.86 differs from the retail one by a nop in place of the branch at 0x2445E8.
+        # Put the branch back so the build is the retail program; src/undub_talk.cpp skips it at run time for such
+        # an image, which the launcher and the game recognise by this digest.
+        pos = IMAGE[1] + UNDUB_WORD[0] - IMAGE[0]
+        if struct.unpack_from('<I', data, pos)[0] != 0:
+            print('error: %s: no nop at 0x%08X' % (src, UNDUB_WORD[0]), file=sys.stderr)
+            return 1
+        patched = bytearray(data)
+        struct.pack_into('<I', patched, pos, UNDUB_WORD[1])
+        data = bytes(patched)
+        digest = hashlib.sha1(data).hexdigest()
+        if digest != SHA1:
+            print('error: %s: the undubbed program with its branch put back is not the retail one' % src,
+                  file=sys.stderr)
+            return 1
+        print('undubbed SLUS_213.86: branch at 0x%08X put back, now the retail program' % UNDUB_WORD[0])
     if digest == JP['sha1']:
         image, bss_end, regions = JP['image'], JP['bss_end'], JP['regions']
     elif digest == SHA1:
