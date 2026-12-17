@@ -25,7 +25,13 @@ Updated 2026-12-17. Upstream base: `f7b111c` (v0.5.0). Evaluation of that base o
 | clang-cl on a Windows host | `cmake/toolchain-clang-cl-windows.cmake` |
 | The native renderer on Windows hosts: DXC's Windows build of the same release (upstream only built it from Linux) | `cmake/deps.cmake`, `src/render/CMakeLists.txt` |
 | **Karma Edition title screen** (from toa-recomp): Tataroo Valley by night, Luke and Asch, "meaning of birth", the logo with "Karma Edition". On by default; `[Game] KarmaTitle = 0` or the panel's switch for the game's own title | `src/title_scene.*`, `src/render/title_logo.h`, the override in `src/render/gs_tex_pack.h`, `tools/karma_logo.py`; the logo picture goes in `<exe>/textures/karma` |
+| **field60 no longer falls back to 30 when the sound queue drains an excess**: such a time-stretch is counted apart (`drainStarts`), the guard still reacts to a shortfall (speed, queue, late), underruns and pitch dips | `runtime/ps2xRuntime/src/lib/ps2_audio_queue.h`, comment in `src/field60.cpp` |
 | **Battle 2D at a wide picture** (from toa-recomp): the strategy label and the target's name no longer show cut at the edges; the end wave drawn whole | `src/battle_panels.*`, `src/im2d_keep.h`, two lines in `src/widescreen.h` |
+
+field60 fix, checked in the ruins (map 315) with the audio rule on and `field60-learn.txt` deleted, a minute walking each: at 60
+(`PS2X_FRAME_RATE=60`) 100 % of field frames at 60 after the entry step, 0 fall-backs, 3,580 presents in 59.5 s, none over 20 ms (max 19.0),
+0 underruns, one drain stretch (queue 118 ms, speed 1.00); at the default 120 Hz, 100 % at 60, 0 fall-backs, two drain stretches. Before
+(run r8, same scene): the drain stretches made 1 to 3 fall-backs a minute and the map was locked at 30 for three sessions.
 
 Checked in the game (16:9, 3x): the title shows the scene and logo, a save loads from it into the ruins with Luke as he should be; in a
 battle the side bands stay clear. Not checked: the title's song by ear, the switch in the panel by hand, the end wave of a battle,
@@ -33,13 +39,13 @@ the title on the PCSX2 renderer (the logo needs the native one).
 
 ## Next
 
-1. **field60's audio rule falls back to 30 without cause on this PC** ([EVALUATION.md](EVALUATION.md), problem 1): find why the
-   time-stretch starts at speed 1.000, fix the rule, check the ruins hold 60 with the rule on.
-2. A state load during a battle freezes the picture (problem 2).
-3. From toa-recomp, still to bring: the route player and the comparison with PCSX2 (pictures and RAM at a pad read;
+1. A state load during a battle freezes the picture ([EVALUATION.md](EVALUATION.md), problem 2).
+2. From toa-recomp, still to bring: the route player and the comparison with PCSX2 (pictures and RAM at a pad read;
    `src/debug/route.cpp`, `tools/run_route.py`, `tools/reference/pcsx2.py`), the compressed texture packs in VRAM (`src/texture_pack.cpp`,
    BC7) if the HD pack costs GPU time here; the import of cards over 8 MB in the game itself (for now `tools/card_to_8mb.py`).
-4. Listen: music, voices, skits in Japanese.
+3. Listen: music, voices, skits in Japanese.
+4. At 60 the EE makes about 0.4 % more sound than the card takes (48,150 against 47,950 frames a second in the ruins): the queue drains an
+   excess every 20 to 30 s. Harmless now; it may say the vertical blank's clock and the card's differ.
 
 ## What failed or misled
 

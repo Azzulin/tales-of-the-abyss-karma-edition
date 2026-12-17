@@ -38,6 +38,7 @@ Default settings at 120 Hz: 120 presents a second, in-between frames from the ga
    is locked at 30 for three sessions (`field60-learn.txt`). With `PS2X_FIELD_60_GUARD_AUDIO=0` the ruins stayed at
    60 for the whole minute with no late frame. The audio rule's time-stretch trigger (`src/field60.cpp:352`) fires
    here without a speed dip.
+   **Fixed** in the fork: those were drain stretches (the queue 118-128 ms full, not short); see STATUS.md.
 2. **A state load during a battle freezes the picture.** `!load` (F9) of a field state while a battle ran: the game
    went on (sound, ticks, `[fps-bar] counter 0.0 fps, game 120`) but nothing was presented again.
 3. **Battle HUD at 16:9**: the enemy's name and the strategy label are cut at the screen's edges (the owner's

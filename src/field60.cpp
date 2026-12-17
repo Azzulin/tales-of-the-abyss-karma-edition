@@ -58,7 +58,8 @@
 // retry, at most 120 s), then it tries 60 again. A few long frames (a load) stay under the count. One log line per
 // switch. PS2X_FIELD_60_GUARD=0: no guard (host functional gates).
 // Audio rule (the sound must not break at 60): a window at 60 also falls back when the host audio queue (ps2_audio::health)
-// ran dry in it, played over 50 ms pitched down for a speed dip, switched its time-stretch on, or its smoothed speed is
+// ran dry in it, played over 50 ms pitched down for a speed dip, switched its time-stretch on for a shortfall (not to drain an
+// excess: ps2_audio_queue.h drainStarts), or its smoothed speed is
 // under 0.97 - the EE kept its frames but not real time. The first window after a map change or a retry is not judged
 // (a load leaves the queue low). Late stage "audio". PS2X_FIELD_60_GUARD_AUDIO=0: frame time only.
 // l27 (guard-fix-1212): the prediction scales the 30-tick CPU by the map's measured CPU ratio (60 / 30; Windows reads the

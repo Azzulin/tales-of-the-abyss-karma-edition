@@ -5,6 +5,7 @@
 // faster or slower) and, when the game runs below full speed, a time-stretch that keeps the pitch.
 #include <algorithm>
 #include <atomic>
+#include <cstring>
 #include <bit>
 #include <array>
 #include <chrono>
@@ -26,7 +27,11 @@ namespace ps2_audio
     {
         std::atomic<uint64_t> underruns{0u};     // the queue ran dry (a cut, concealed)
         std::atomic<uint64_t> steeredFrames{0u}; // lowlat frames played below 0.975 rate (pitch down for a speed dip)
-        std::atomic<uint64_t> stretchStarts{0u}; // time-stretch switched on (speed, queue or drain)
+        std::atomic<uint64_t> stretchStarts{0u}; // time-stretch switched on for a shortfall: speed, queue or late
+        // ... or to take an excess out of the queue (a game a little faster than the card, a stall's or a load's backlog):
+        // no sign of a slow game, so the field60 guard does not see it (on this PC at 60 the EE makes ~0.4 % more than the
+        // card takes and the queue drains every few seconds at speed 1.000).
+        std::atomic<uint64_t> drainStarts{0u};
         std::atomic<uint32_t> speedPermille{1000u}; // smoothed SPU2 output per real second / 48000, in 1/1000
     };
     inline HealthCounters g_health;
@@ -624,7 +629,7 @@ namespace ps2_audio
 
         void startStretch(const char *why)
         {
-            g_health.stretchStarts.fetch_add(1u, std::memory_order_relaxed);
+            (std::strcmp(why, "drain") == 0 ? g_health.drainStarts : g_health.stretchStarts).fetch_add(1u, std::memory_order_relaxed);
             m_stretching = true;
             m_stretch.reset();
             ++stretchStarts;
