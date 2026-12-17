@@ -6,12 +6,12 @@ Updated 2026-12-17. Upstream base: `f7b111c` (v0.5.0). Evaluation of that base o
 
 1. `set DISC=..\Tales of the Abyss (USA) [Partial Undub - JP Skits].iso` and `build.bat generate` (disc files, recompilers with MSVC,
    recompile; about 9 minutes).
-2. `set JOBS=8` and `build\clang-build.bat` (not in git; it calls vcvars64, configures `build\clang` with Ninja and
+2. `set JOBS=8` and `tools\clang_build_windows.bat` (it calls vcvars64, configures `build\clang` with Ninja and
    `cmake/toolchain-clang-cl-windows.cmake`, builds `toa` and `toa_launcher`). clang-cl 23.1.3 is unpacked in `build/toolchain`; Ninja
    comes from `../toa-recomp/build/toolchain/ninja`. First build 32 minutes, later ones a minute or two.
 3. The game: `build\clang\bin\toa.exe --iso <image>`, or `toa_launcher.exe` next to it. Saves are in `build\clang\bin\savedata`, imported from
    an 8 MB card (`memcards\Mcd001.ps2`, read once). The owner's PCSX2 card is 64 MB, which the import refuses: its saves were copied into
-   an 8 MB card with a script (scratchpad `card64to8.py`, built on `tools/mcformat.py` and `../toa-recomp/tools/reference/card.py`).
+   an 8 MB card with `tools/card_to_8mb.py`.
 4. Test runs: `build\runs\r*\run.bat` set `PS2X_PAD_FIFO` (buttons, `!poke ADDR VALUE`, `!save`, `!load` written to a file while the game
    runs), `PS2X_FRAME_TIMES` (a CSV row per present), `PS2X_FPS_LOG`. A quick state of the ruins after loading the owner's save is
    `states/quick.state` (`!load` from the title). Starting a battle: `!poke BD0C88 <stage>`, `!poke BD0C8C <formation>`,
@@ -38,7 +38,7 @@ the title on the PCSX2 renderer (the logo needs the native one).
 2. A state load during a battle freezes the picture (problem 2).
 3. From toa-recomp, still to bring: the route player and the comparison with PCSX2 (pictures and RAM at a pad read;
    `src/debug/route.cpp`, `tools/run_route.py`, `tools/reference/pcsx2.py`), the compressed texture packs in VRAM (`src/texture_pack.cpp`,
-   BC7) if the HD pack costs GPU time here; the 64 MB card import.
+   BC7) if the HD pack costs GPU time here; the import of cards over 8 MB in the game itself (for now `tools/card_to_8mb.py`).
 4. Listen: music, voices, skits in Japanese.
 
 ## What failed or misled
