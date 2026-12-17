@@ -53,9 +53,16 @@ toa_dep(webview2 Microsoft.Web.WebView2-1.0.2849.39.zip
 
 # native renderer (src/render/, finding 011): the DirectX Shader Compiler, run at build time on a Linux host (HLSL to
 # SPIR-V for Vulkan and to DXIL for DirectX 12; its lib/libdxil.so signs the DXIL)
-toa_dep(dxc linux_dxc_2026_09_28.x86_x64.tar.gz
-    https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.9.2609/linux_dxc_2026_09_28.x86_x64.tar.gz
-    96faadc7f5c282d2ffda49804beb4c3ee38127bc252b723234e3c5cdf7aa39a1)
+if(CMAKE_HOST_WIN32)
+    # The same release for a Windows host (bin/x64/dxc.exe), so the Windows build has the native renderer too.
+    toa_dep(dxc dxc_2026_09_29.zip
+        https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.9.2609/dxc_2026_09_29.zip
+        ad31b1fc8443175d204f77a611fdb3ef2ec42759bdc2f1167368de24a4a7e7f1)
+else()
+    toa_dep(dxc linux_dxc_2026_09_28.x86_x64.tar.gz
+        https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.9.2609/linux_dxc_2026_09_28.x86_x64.tar.gz
+        96faadc7f5c282d2ffda49804beb4c3ee38127bc252b723234e3c5cdf7aa39a1)
+endif()
 
 # native movies (src/fmv/, finding 010): libmpeg2 0.5.1 (GPL-2.0-or-later), the MPEG-1/2 video decoder, built as a
 # static library from its C sources (src/fmv/fmv_core.cmake). Debian's copy of the release archive: upstream's own
