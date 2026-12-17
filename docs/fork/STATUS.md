@@ -14,9 +14,10 @@ The owner's two current requests, in their order:
    semi-auto (their save has him on auto, where it never applies).
 2. **Swapping a character for a reserve in the middle of a battle: static mapping done (second session, 2026-12-17), no code yet.**
    Findings, the chosen approach (reload one model slot in place, reusing the same actor, with the game's own destroy and load calls)
-   and the open questions for the run-time spike: [reserve-swap.md](reserve-swap.md). Run r15 measured the memory in a battle in the ruins:
-   2.6 MB of heap free in one block, steady while it runs; the unpack buffer will come from the heap. Next: the free heap in a heavy
-   battle, then the HUD, AI and the 100-swap test. The rest of this item is the
+   and the open questions for the run-time spike: [reserve-swap.md](reserve-swap.md). Run r15 measured the heap in five battles: 1.5 to 3.8 MB
+   free in one block, steady while a battle runs; the worst swap measured needs about 1.4 MB, so the swap checks the heap first and
+   refuses when it does not fit. The unpack buffer comes from the heap. Next: the HUD portrait and name, the AI, then a first swap
+   and the 100-swap test. The rest of this item is the
    original brief, kept for reference. The design and rules the owner
    approved are in `../toa-recomp/docs/PLAN.md`, section 6, "Group C: reserve swap" (hold L2 + a d-pad direction per reserve, 8 s interval,
    no invulnerability on entry, fallen reserves cannot be called; replace the content of a party slot, never a fifth slot). L2 is free for it

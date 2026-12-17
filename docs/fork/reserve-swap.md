@@ -85,10 +85,30 @@ too many values in that range are data. **Decision: do not use M; take the unpac
 Worst case for one swap, estimating a member's objects at about the size of its unpacked file: Tear (246 KB) out, Anise (792 KB)
 in, destroy first: +546 KB kept, +792 KB during the load, a peak of about 1.35 MB against the 2.6 MB free here.
 
+### Heavier battles (same run, one launch each: a state load during a battle freezes the picture)
+
+Formations from the table at `B+0x5E8` (990 entries of 64 bytes, `BTEG`, +4 enemies, +5 kinds, +0x18 kind ids): the most kinds is 4
+(formations 59, 67), the most enemies 8 (464 and others). All on stage 0x61, RAM dumped 20 s into the battle; each dump confirms mode
+8, four members and the formation asked for.
+
+| Formation | Enemies (kinds) | Party | Heap free | Largest block |
+|---|---|---|---|---|
+| 347 | 4 (3) | Luke, Anise, Natalia, Guy | 2,630 KB | 2,625 KB |
+| 67 | 4 (4) | Luke, Anise, Natalia, Guy | **1,537 KB** | 1,532 KB |
+| 67 | 4 (4) | Luke, **Tear**, Natalia, Guy (`!poke8 6D2EC2 2`) | 2,138 KB | 1,994 KB |
+| 132 | 6 (3) | Luke, Anise, Natalia, Guy | 3,340 KB | 3,332 KB |
+| 464 | 8 (1) | Luke, Anise, Natalia, Guy | 3,769 KB | 3,762 KB |
+
+Kinds of enemy cost memory, not their number. **Anise costs 601 KB more heap than Tear** (unpacked files differ by 456 KB): a
+member's objects are about 1.3 times its unpacked file. The worst swap measured, Tear out and Anise in on formation 67: +601 KB kept
+plus a 760 to 792 KB unpack buffer, a peak of about 1.4 MB against 2.1 MB free (largest block 1.9 MB). It fits, with about 0.7 MB to
+spare; a heavier battle than these may not. **Rule: before a swap, check the heap's largest free block against the unpack size plus
+1.3 times the size difference, and refuse the swap (with the game's error sound) when it does not fit.**
+
 ## Open, for the run-time spike
 
 1. ~~Unpack target~~: the heap, above.
-2. Free heap in the heaviest battles (a boss, Anise in the party, many enemies): this battle leaves 2.6 MB.
+2. ~~Free heap in heavy battles~~: measured above; the swap checks it at run time.
 3. The HUD portrait and name (`btl_face0N.slz` from the main executable) and AI state for a newcomer.
 4. 100 swaps of one slot: heap before and after, no stale pointers, no crash.
 5. Results and experience: they read the line-up at G+0x661 at the end.
