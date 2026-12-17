@@ -152,6 +152,28 @@ set*0x64 (and B+0xC3BD8 + set*0x50), set = party slot, Guy's second weapon set 5
 0x20000 bytes); unpack the SLZ there (type 0 stored, 1 LZSS, 3 LZSS + runs: `../toa-recomp/tools/analysis/slz.py`) and copy into one
 heap block from `0x32AAB0`, freed with `0x32AA70` after registering. No async read, no packed copy in the heap.
 
+## First swap: `src/reserve_swap.*` (runs r17, r18, 2026-12-17)
+
+Pad FIFO `!cmd swap SLOT ID` (a new FIFO line, `!cmd TEXT`, queued for the hooks). The hook on `0x64FBB0` takes it in the fight
+state, checks the heap (largest free block against the unpacked file plus 1.3 times it) and then, in one frame: `0x20B5F0`
+(actor+0x270, the model instance), `0x20F330` per animation of the model slot, `0x20C9C0` (slot+4), zeroes the slot; reads
+`TO7BTL.CVM/BTL_xxxnn.SLZ` from the image and unpacks it on the host; `0x32AAB0` one block, registers the model (`0x20CB00` for
+Anise, else `0x69D9E0` + `0x668950`) and the animations (`0x20F420`), `0x32AA70`; line-up, actor id and record; `0x667DB0`,
+`0x668010`. Weapons are not swapped yet.
+
+Run r17 (ruins, formation 347): Anise for herself, then Tear for Anise. Both done, the game on at 60 fps. In RAM afterwards: line-up
+1, 2, 6, 5 then 3, 4; actor 1 id 2, Tear's record, its model instance on Tear's registry model (0xBCAE58), still on auto; the HUD
+shows Tear and her TP went down between pictures (she cast). Tear was off camera in the pictures.
+
+Run r18: ten swaps of Anise for herself, then five Tear/Anise round trips, one a second. **No leak**: the heap's total free comes
+back to 2,629 to 2,632 KB with Anise every time (2,630 KB in a battle with no swap, run r15) and 3,160 to 3,163 KB with Tear; at
+the end 2,586 and 3,118 (43 KB fewer, the battle's own effects at that moment, to check in the 100-swap test). The largest free
+block falls from 2,573 KB to about 1,940 KB at the first swap (fragmentation) and then stays. The last picture, after the 20
+swaps, shows Anise on her doll beside the party and the fight going on.
+
+Not checked yet: the newcomer seen on screen in a picture, weapons, a member the battle had unloaded (Jade, Asch: the registry's
+own load), the pad combination, the rules (8 s interval, fallen reserves), the results screen and experience after a swap.
+
 ## Open, for the run-time spike
 
 1. ~~Unpack target~~: the heap, above.

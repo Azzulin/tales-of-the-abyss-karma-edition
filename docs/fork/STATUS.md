@@ -19,8 +19,10 @@ The owner's two current requests, in their order:
    refuses when it does not fit. The unpack buffer comes from the heap. Run r16: the HUD portrait follows the actor's id, nothing to
    load for it; the AI set-up is per actor and reruns with the swap; the weapon is per slot and reloads with the model. First swap started:
    its pieces are mapped ("Pieces for the first swap" in reserve-swap.md: hook `0x64FBB0` in state 6, host-side file read, the model
-   from the resource registry, which the battle partly empties, weapons as a second step); no code written yet. Next: write
-   `src/reserve_swap.*` (same character back into its slot first, then Tear for Anise), then the 100-swap test. The rest of this item is the
+   from the resource registry, which the battle partly empties, weapons as a second step); **First swap works** (`src/reserve_swap.*`, pad FIFO
+   `!cmd swap SLOT ID`): Tear for Anise and back 20 times in a fight, no leak, the game on at 60 (reserve-swap.md, runs r17, r18).
+   Next: see the newcomer on screen, weapons, Jade (a model the battle unloaded), the 100-swap test, then the pad combination
+   (L2 + d-pad) and the rules. The rest of this item is the
    original brief, kept for reference. The design and rules the owner
    approved are in `../toa-recomp/docs/PLAN.md`, section 6, "Group C: reserve swap" (hold L2 + a d-pad direction per reserve, 8 s interval,
    no invulnerability on entry, fallen reserves cannot be called; replace the content of a party slot, never a fifth slot). L2 is free for it
@@ -77,6 +79,7 @@ The owner's two current requests, in their order:
 | **Karma Edition title screen** (from toa-recomp): Tataroo Valley by night, Luke and Asch, "meaning of birth", the logo with "Karma Edition". On by default; `[Game] KarmaTitle = 0` or the panel's switch for the game's own title | `src/title_scene.*`, `src/render/title_logo.h`, the override in `src/render/gs_tex_pack.h`, `tools/karma_logo.py`; the logo picture goes in `<exe>/textures/karma` |
 | **field60 no longer falls back to 30 when the sound queue drains an excess**: such a time-stretch is counted apart (`drainStarts`), the guard still reacts to a shortfall (speed, queue, late), underruns and pitch dips | `runtime/ps2xRuntime/src/lib/ps2_audio_queue.h`, comment in `src/field60.cpp` |
 | **Battle free run on the left stick**, without holding L2 and without the Free Run skill; the d-pad keeps the line and jumps; attack, arte or guard go through the game's code. `[Game] FreeRun = original` turns it off | `src/battle_free_run.*` |
+| **Reserve swap, first step**: `!cmd swap SLOT ID` replaces a party member mid-fight (model, animations, record; not weapons) | `src/reserve_swap.*`; FIFO `!cmd` in `ps2_host_input.cpp`, `ps2_save_state.*` |
 | Pad FIFO `!shot`: the native renderer saves the next field in `PS2X_SCREENSHOT_DIR` (works with the game window covered) | `ps2_host_input.cpp`, `ps2_save_state.*`, `src/render/gs_native_backend.cpp` |
 | Pad FIFO `!dump PATH`: all 32 MB of EE RAM to a file, on the EE thread |  `runtime/.../ps2_host_input.cpp`, `ps2_save_state.*` |
 | Pad FIFO `!poke8 ADDRESS VALUE` (one byte) | `runtime/.../ps2_host_input.cpp`, `ps2_save_state.*` |

@@ -574,6 +574,12 @@ namespace ps2_host_input
                         std::cerr << "[input] bad pad fifo poke8 '" << line << "'" << std::endl;
                     continue;
                 }
+                // "!cmd TEXT": a line for the game's hooks (src/).
+                if (line.substr(0, 5) == "!cmd ")
+                {
+                    ps2x::savestate::pushHostCommand(std::string(line.substr(5)));
+                    continue;
+                }
                 // "!shot": a picture of the next field (PS2X_SCREENSHOT_DIR, native renderer).
                 if (line == "!shot")
                 {

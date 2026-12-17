@@ -14,6 +14,7 @@
 #include "GuestKernelMemory.h"
 
 #include <atomic>
+#include <deque>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -251,6 +252,28 @@ namespace ps2x::savestate
     }
 
     std::atomic<bool> g_shotRequested{false};
+
+    namespace
+    {
+        std::mutex s_commandMutex;
+        std::deque<std::string> s_commands;
+    }
+
+    void pushHostCommand(std::string text)
+    {
+        std::lock_guard<std::mutex> lock(s_commandMutex);
+        s_commands.push_back(std::move(text));
+    }
+
+    bool takeHostCommand(std::string &text)
+    {
+        std::lock_guard<std::mutex> lock(s_commandMutex);
+        if (s_commands.empty())
+            return false;
+        text = std::move(s_commands.front());
+        s_commands.pop_front();
+        return true;
+    }
 
     void requestDump(std::filesystem::path path)
     {

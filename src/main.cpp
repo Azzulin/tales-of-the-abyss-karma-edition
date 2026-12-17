@@ -72,6 +72,7 @@
 #include "title_scene.h"
 #include "battle_panels.h"
 #include "battle_free_run.h"
+#include "reserve_swap.h"
 #if defined(__APPLE__) && defined(__has_include)
 #if __has_include(<SDL3/SDL.h>)
 #define TOA_DISPLAY_AUTO_SDL3 1
@@ -1163,6 +1164,7 @@ int main(int argc, char *argv[])
         toa::wm_music::install(runtime);      // world map theme, Katsbert ferry .. Akzeriuth (issue 11)
         toa::fast_load::install(runtime); // field map changes without the drive's pace (finding 009)
         toa::battle_free_run::install(runtime); // battle: the left stick runs freely, the d-pad keeps the line
+        toa::reserve_swap::install(runtime);    // battle: a reserve takes a party slot mid-fight (docs/fork/reserve-swap.md)
         toa::title_scene::install(runtime); // the Karma Edition title screen; after fast_load, whose map load it wraps
         toa::undub_talk::install(runtime); // undubbed image: the skits' talk keeps its voice
         toa::state_image::install(runtime); // a save state of another disc image is refused, not loaded
