@@ -574,6 +574,12 @@ namespace ps2_host_input
                         std::cerr << "[input] bad pad fifo poke8 '" << line << "'" << std::endl;
                     continue;
                 }
+                // "!shot": a picture of the next field (PS2X_SCREENSHOT_DIR, native renderer).
+                if (line == "!shot")
+                {
+                    ps2x::savestate::g_shotRequested.store(true, std::memory_order_release);
+                    continue;
+                }
                 // "!dump PATH": all of EE RAM to a file.
                 if (line.substr(0, 6) == "!dump ")
                 {

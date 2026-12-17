@@ -250,6 +250,8 @@ namespace ps2x::savestate
         std::vector<std::filesystem::path> s_dumps;
     }
 
+    std::atomic<bool> g_shotRequested{false};
+
     void requestDump(std::filesystem::path path)
     {
         std::lock_guard<std::mutex> lock(s_pokeMutex);

@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <atomic>
 #include <filesystem>
 #include <functional>
 #include <string>
@@ -49,6 +50,8 @@ namespace ps2x::savestate
     void requestPoke8(uint32_t address, uint8_t value);
     // All of EE RAM written to a file (pad FIFO "!dump PATH"), on the EE thread before it next runs guest code.
     void requestDump(std::filesystem::path path);
+    // Pad FIFO "!shot": the native renderer saves the next field it presents in PS2X_SCREENSHOT_DIR (cleared when saved).
+    extern std::atomic<bool> g_shotRequested;
     // States loaded so far (it changes right after a load, before the game runs again).
     [[nodiscard]] uint32_t loadCount();
 

@@ -105,10 +105,27 @@ plus a 760 to 792 KB unpack buffer, a peak of about 1.4 MB against 2.1 MB free (
 spare; a heavier battle than these may not. **Rule: before a swap, check the heap's largest free block against the unpack size plus
 1.3 times the size difference, and refuse the swap (with the game's error sound) when it does not fit.**
 
+## HUD and AI (run r16 and the code, 2026-12-17)
+
+**HUD: nothing to do.** `btl_face0N.slz` (three files of 140,896 bytes unpacked, 7 entries each: one per character) holds every
+character's portrait, reserves included. Run r16 (the ruins, formation 347, Luke, Anise, Natalia, Guy) changed only data, 20 s
+into the battle: line-up `!poke8 6D2EC2 2`, actor 1's id `!poke8 16FCD0C 2` and its record `!poke 16FCAE8 6D3240` (Tear's), with
+B = 0x1660D40 checked in a dump just before. The second HUD box showed Anise's portrait before and Tear's 2 s and 10 s after
+(`!shot` pictures); the battle went on, no error in the log. The HUD picks the portrait from the actor's id each frame.
+
+**AI and weapons: rerun the set-up.** In `0x64E1C0`, after the binding of step 3, the per-actor set-up continues with `0x68A950`
+(per motion, into A+0x254..), `0x660420`, `0x665B20` (A+0x2824..), then one weapon per entry of the record's +0x118:
+`0x6A11C0` (weapon object in B+0xC3BD8/B+0xC3DB8, by party slot; Anise, id 4, and Guy, id 5, have their own cases) and `0x6A1070`
+(attached at A+0x4E0 + i*0x278, A+0x2504 + i), then `0x666360`, `0x6601F0`, the first target A+0x40 (first enemy), A+0x3C = A,
+A+0x28 = the record (`0x231520`), `0x662F60`. The control mode comes from G+0x669 + index in `0x668010`. All of this is per actor,
+so a swap reruns it as at the start. **The weapons are per slot too**: their files (`btl_wep.bin`, loaded in the load state
+machine) must be reloaded with the model, and their objects destroyed with it. Left for the first real swap: AI state kept
+outside the actor, if any.
+
 ## Open, for the run-time spike
 
 1. ~~Unpack target~~: the heap, above.
 2. ~~Free heap in heavy battles~~: measured above; the swap checks it at run time.
-3. The HUD portrait and name (`btl_face0N.slz` from the main executable) and AI state for a newcomer.
+3. ~~HUD~~ (follows the id); AI and weapons: rerun the set-up above, weapons reloaded with the model.
 4. 100 swaps of one slot: heap before and after, no stale pointers, no crash.
 5. Results and experience: they read the line-up at G+0x661 at the end.

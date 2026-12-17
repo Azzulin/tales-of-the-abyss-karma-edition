@@ -1,5 +1,6 @@
 #include "runtime/gs/gs_live_backend.h"
 #include "gs_native_backend.h"
+#include "runtime/ps2_save_state.h"
 
 #include "gs_memory.h"
 #include "gs_native_frame_rate.h"
@@ -1858,14 +1859,17 @@ namespace toa::render
 
             bool shotDue(const GSPresentationRequest &request) const
             {
-                return !m_shotFields.empty() && request.vsyncTick >= m_shotFields.back();
+                return !m_shotDir.empty() && (ps2x::savestate::g_shotRequested.load(std::memory_order_acquire) ||
+                                              (!m_shotFields.empty() && request.vsyncTick >= m_shotFields.back()));
             }
 
             // n3 S5a: the field's merged picture (empty: nothing shown, a minimized window or a failed read-back) as
             // field-<tick>.png; the asked field is done either way (one try, as the main loop's).
             void saveShot(const GSPresentationRequest &request, const std::vector<uint8_t> &rgba, uint32_t width, uint32_t height)
             {
-                m_shotFields.pop_back();
+                // the pad FIFO's "!shot" first, else the next asked field
+                if (!ps2x::savestate::g_shotRequested.exchange(false, std::memory_order_acq_rel))
+                    m_shotFields.pop_back();
                 const std::string path =
                     (std::filesystem::path(m_shotDir) / ("field-" + std::to_string(request.vsyncTick) + ".png")).string();
                 std::string error = "no picture (nothing shown, the window minimized or the read-back failed)";
