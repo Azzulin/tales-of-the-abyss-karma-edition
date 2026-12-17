@@ -261,10 +261,20 @@ namespace toa::render
             m_afCopy = afCopy[0] == '0' ? 0u : std::strcmp(afCopy, "nearest") == 0 ? 2u : 1u;
         // texpack-native-1208: PS2X_NATIVE_TEXTURE_PACK=<folder> (a folder holding replacements/, or SLUS-21386/replacements,
         // or the files); PS2X_NATIVE_TEXTURE_PACK_VRAM_MB (default 1024) caps the replacements' GPU memory.
-        if (const char *pack = std::getenv("PS2X_NATIVE_TEXTURE_PACK"); pack && *pack && std::strcmp(pack, "0") != 0)
+        // TOA_TITLE_LOGO_PACK=<folder>: the Karma Edition title's logo (title_logo.h), with or without a player's pack.
+        const char *pack = std::getenv("PS2X_NATIVE_TEXTURE_PACK");
+        const bool playerPack = pack && *pack && std::strcmp(pack, "0") != 0;
+        const char *titleLogo = std::getenv("TOA_TITLE_LOGO_PACK");
+        if (playerPack || (titleLogo && *titleLogo))
         {
             m_pack = std::make_unique<texpack::Index>();
-            m_pack->scan(pack);
+            if (playerPack)
+                m_pack->scan(pack);
+            if (titleLogo && *titleLogo)
+            {
+                m_pack->scanOverride(titleLogo);
+                std::fprintf(stderr, "[gs] native texture pack: title logo %s: %zu replacement(s)\n", titleLogo, m_pack->overrides());
+            }
             const char *vram = std::getenv("PS2X_NATIVE_TEXTURE_PACK_VRAM_MB");
             const long mb = vram && *vram ? std::strtol(vram, nullptr, 10) : 1024;
             m_packBudget = static_cast<size_t>(std::clamp(mb, 16l, 16384l)) << 20u;

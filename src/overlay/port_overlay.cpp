@@ -4,6 +4,7 @@
 
 #include "../../launcher/config.h"
 #include "../render/live_knobs.h"
+#include "../title_scene.h"
 #include "../render/native_present.h"
 #include "../render/render_device.h"
 #include "runtime/gs/gs_backend.h"
@@ -48,8 +49,10 @@ namespace toa::overlay
             RowScale,
             RowWidescreen,
             RowRenderer,
+            RowTitle, // the Karma Edition title screen (title_scene.h)
             RowCount
         };
+        bool isToggle(int r) { return r == RowSharp || r == RowFps || r == RowTitle; }
 
         struct Choice
         {
@@ -165,6 +168,9 @@ namespace toa::overlay
             g.choices[RowFps] = {{"Off", "0"}, {"On", "1"}};
             g.value[RowFps] = g.fps ? 1 : 0;
 
+            g.choices[RowTitle] = {{"Off", "0"}, {"On", "1"}};
+            g.value[RowTitle] = title_scene::karma() ? 1 : 0; // this run's choice (toa.ini, the environment or a pick)
+
             g.choices[RowScale] = {{"Auto", "auto"}, {"1\xC3\x97", "1"}, {"2\xC3\x97", "2"}, {"3\xC3\x97", "3"}, {"4\xC3\x97", "4"}};
             const std::string scale = valueOr(g.ini, "Display", "Scale", "auto");
             g.value[RowScale] = pick(g.choices[RowScale], scale, scale + "\xC3\x97");
@@ -225,6 +231,7 @@ namespace toa::overlay
             fill(RowScale, "Internal resolution", "", false);
             fill(RowWidescreen, "Widescreen", "Wider view to the sides", false);
             fill(RowRenderer, "Renderer", "", false);
+            fill(RowTitle, "Karma Edition title", "Luke and Asch by night; next time the title opens", true);
             // Frame rate: live above 60; across 60 <-> above 60 the start-time group changes, so it waits for the next start.
             const uint32_t picked = rateOf(g.choices[RowFrameRate][static_cast<size_t>(g.value[RowFrameRate])].value);
             m.rows[RowFrameRate].nextStart = g.pcsx2 ? picked != g.start.frameRate : (picked > 60u) != (g.start.frameRate > 60u);
@@ -341,6 +348,9 @@ namespace toa::overlay
                 g.fps = v == "1";
                 result.fps = g.fps ? 1 : 0;
                 break;
+            case RowTitle:
+                title_scene::setKarma(v == "1");
+                break;
             case RowSharp:
                 render::live::presentSharp.store(v == "1" ? 1 : 0, std::memory_order_relaxed);
                 break;
@@ -395,11 +405,11 @@ namespace toa::overlay
             }
             // toa.ini: only the keys the panel changed (the rest of the file, hand-written lines included, stays)
             static const char *const kKeys[RowCount] = {"FrameRate", "NativeTexUpscale", "NativePresentSharp", "FpsCounter", "Scale",
-                                                        "Widescreen", "Renderer"};
+                                                        "Widescreen", "Renderer", "KarmaTitle"};
             std::vector<config::Update> updates;
             for (int r = 0; r < RowCount; ++r)
                 if (g.value[r] != g.loaded[r])
-                    updates.push_back({"Display", kKeys[r], g.choices[r][static_cast<size_t>(g.value[r])].value});
+                    updates.push_back({r == RowTitle ? "Game" : "Display", kKeys[r], g.choices[r][static_cast<size_t>(g.value[r])].value});
             if (!updates.empty())
             {
                 std::string error;
@@ -495,10 +505,10 @@ namespace toa::overlay
                 const bool rowDisabled = (g.pcsx2 || g.start.renderer == "native-dx12") && (r == RowTexUpscale || r == RowSharp);
                 const int count = static_cast<int>(g.choices[r].size());
                 if ((in.pressed & hb::kAccept) && !delta && count > 0)
-                    delta = r == RowSharp || r == RowFps ? 1 : 0; // x toggles a switch
+                    delta = isToggle(r) ? 1 : 0; // x toggles a switch
                 if (delta && !rowDisabled && count > 0)
                 {
-                    const bool toggle = r == RowSharp || r == RowFps;
+                    const bool toggle = isToggle(r);
                     const int next = toggle ? (g.value[r] + 1) % 2 : std::clamp(g.value[r] + delta, 0, count - 1);
                     if (next != g.value[r])
                     {

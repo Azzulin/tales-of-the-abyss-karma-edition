@@ -69,6 +69,7 @@
 // After ps2_runtime.h: display_auto.h includes <windows.h> on Windows, whose EXCEPTION_BREAKPOINT macro clashes with that header's enum.
 #include "display_auto.h"
 #include "widescreen.h" // widescreen-1212 side tree
+#include "title_scene.h"
 #if defined(__APPLE__) && defined(__has_include)
 #if __has_include(<SDL3/SDL.h>)
 #define TOA_DISPLAY_AUTO_SDL3 1
@@ -666,6 +667,7 @@ namespace
         setDefault("PS2X_BUTTON_ICONS", get("Input", "ButtonIcons"));
         setDefault("PS2X_FAST_LOAD", get("Game", "FastLoad"));      // 0 off, log: with diagnostics; empty: on (since 2026-11-14)
         setDefault("PS2X_SKIP_INTRO", get("Game", "SkipIntro"));    // 1: logos, and the movie when a save exists
+        setDefault("TOA_TITLE_KARMA", get("Game", "KarmaTitle"));  // 0: the game's own title screen; empty: Karma Edition
         // Save format: one file per save (savedata/SLUS-21386, with save-NN.json) is the default since 2026-11-17.
         // [Game] SaveFormat = card keeps the card file memcards/Mcd001.ps2 (hidden option: no row in the launcher);
         // toasave is the same as no key. Anything else is the default. The environment still wins.
@@ -809,6 +811,9 @@ int main(int argc, char *argv[])
     panelStart.envRenderer = environment("PS2X_GS_RENDERER") != nullptr;
     panelStart.envWidescreen = environment("PS2X_WIDESCREEN") != nullptr;
     applySettings(settings);
+    // The Karma Edition title's logo (title_scene.h): <exe>/textures/karma, made by tools/karma_logo.py.
+    if (!environment("TOA_TITLE_LOGO_PACK") && fs::is_directory(exeDir / "textures" / "karma", error))
+        setEnvironment("TOA_TITLE_LOGO_PACK", (exeDir / "textures" / "karma").string().c_str());
     {
         const char *renderer = environment("PS2X_GS_RENDERER");
         const char *rate = environment("PS2X_FRAME_RATE");
@@ -1154,6 +1159,7 @@ int main(int argc, char *argv[])
         toa::se_bank_ready::install(runtime); // the world map's sound bank wait (finding 022)
         toa::wm_music::install(runtime);      // world map theme, Katsbert ferry .. Akzeriuth (issue 11)
         toa::fast_load::install(runtime); // field map changes without the drive's pace (finding 009)
+        toa::title_scene::install(runtime); // the Karma Edition title screen; after fast_load, whose map load it wraps
         toa::undub_talk::install(runtime); // undubbed image: the skits' talk keeps its voice
         toa::state_image::install(runtime); // a save state of another disc image is refused, not loaded
         toa::skip_intro::install(runtime, paths.mcRoot.parent_path() / "Mcd001.ps2"); // SkipIntro=1

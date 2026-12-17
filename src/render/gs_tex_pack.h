@@ -44,6 +44,7 @@ extern "C"
 #endif
 
 #include "gs_tex_png.h"
+#include "title_logo.h"
 
 namespace toa::render::texpack
 {
@@ -647,14 +648,30 @@ namespace toa::render::texpack
                 }
             }
         }
+        // The title logo's replacements (title_logo.h): kept apart, looked up first while toa::render::titleLogo() is on.
+        void scanOverride(const std::string &dir)
+        {
+            Index other;
+            other.scan(dir);
+            m_over = std::move(other.m_files);
+            m_overFilter = std::move(other.m_filter);
+        }
+        size_t overrides() const { return m_over.size(); }
         static uint64_t filterKey(uint32_t bits, uint32_t rw, uint32_t rh) { return static_cast<uint64_t>(bits) << 32 | (rw & 0xFFFFu) << 16 | (rh & 0xFFFFu); }
-        bool mayHave(uint32_t bits, uint32_t rw, uint32_t rh) const { return m_filter.count(filterKey(bits, rw, rh)) != 0; }
+        bool mayHave(uint32_t bits, uint32_t rw, uint32_t rh) const
+        {
+            const uint64_t key = filterKey(bits, rw, rh);
+            return m_filter.count(key) != 0 || (!m_over.empty() && toa::render::titleLogo() && m_overFilter.count(key) != 0);
+        }
         const std::string *find(const NameKey &k) const
         {
+            if (!m_over.empty() && toa::render::titleLogo())
+                if (const auto it = m_over.find(k); it != m_over.end())
+                    return &it->second;
             const auto it = m_files.find(k);
             return it == m_files.end() ? nullptr : &it->second;
         }
-        size_t size() const { return m_files.size(); }
+        size_t size() const { return m_files.size() + m_over.size(); }
         const std::string &root() const { return m_root; }
         uint32_t dds() const { return m_dds; }
         uint32_t png() const { return m_png; }
@@ -665,6 +682,8 @@ namespace toa::render::texpack
     private:
         std::unordered_map<NameKey, std::string, NameKeyHash> m_files;
         std::unordered_set<uint64_t> m_filter;
+        std::unordered_map<NameKey, std::string, NameKeyHash> m_over;
+        std::unordered_set<uint64_t> m_overFilter;
         std::string m_root;
         uint32_t m_dds = 0, m_png = 0, m_badNames = 0, m_zips = 0, m_other = 0;
     };
