@@ -26,6 +26,8 @@ Updated 2026-12-17. Upstream base: `f7b111c` (v0.5.0). Evaluation of that base o
 | The native renderer on Windows hosts: DXC's Windows build of the same release (upstream only built it from Linux) | `cmake/deps.cmake`, `src/render/CMakeLists.txt` |
 | **Karma Edition title screen** (from toa-recomp): Tataroo Valley by night, Luke and Asch, "meaning of birth", the logo with "Karma Edition". On by default; `[Game] KarmaTitle = 0` or the panel's switch for the game's own title | `src/title_scene.*`, `src/render/title_logo.h`, the override in `src/render/gs_tex_pack.h`, `tools/karma_logo.py`; the logo picture goes in `<exe>/textures/karma` |
 | **field60 no longer falls back to 30 when the sound queue drains an excess**: such a time-stretch is counted apart (`drainStarts`), the guard still reacts to a shortfall (speed, queue, late), underruns and pitch dips | `runtime/ps2xRuntime/src/lib/ps2_audio_queue.h`, comment in `src/field60.cpp` |
+| **Battle free run on the left stick**, without holding L2 and without the Free Run skill; the d-pad keeps the line and jumps; attack, arte or guard go through the game's code. `[Game] FreeRun = original` turns it off | `src/battle_free_run.*` |
+| Pad FIFO `!poke8 ADDRESS VALUE` (one byte) | `runtime/.../ps2_host_input.cpp`, `ps2_save_state.*` |
 | **Battle 2D at a wide picture** (from toa-recomp): the strategy label and the target's name no longer show cut at the edges; the end wave drawn whole | `src/battle_panels.*`, `src/im2d_keep.h`, two lines in `src/widescreen.h` |
 
 field60 fix, checked in the ruins (map 315) with the audio rule on and `field60-learn.txt` deleted, a minute walking each: at 60
@@ -37,7 +39,14 @@ Checked in the game (16:9, 3x): the title shows the scene and logo, a save loads
 battle the side bands stay clear. Not checked: the title's song by ear, the switch in the panel by hand, the end wave of a battle,
 the title on the PCSX2 renderer (the logo needs the native one).
 
+Free run, checked in a battle (formation 347 on stage 0x61) with Luke set to manual (`!poke8 6D2EC9 0`: the control mode of player 1 is
+game data +0x669, 0 manual, 1 semi-auto, 2 auto; the owner's save has Luke on auto, where the mover 0x663EA0 is never called): left stick up
+ran Luke into the arena and the camera turned as in the game's free run; attack with the stick tilted attacked. Not checked by hand:
+jump on d-pad up, backstep, magic guard, artes by direction while running, semi-auto, a second player.
+
 ## Next
+
+0. **Reserve swap in battle** (toa-recomp PLAN section 6, group C): the battle's per-member setup is being mapped first.
 
 1. A state load during a battle freezes the picture ([EVALUATION.md](EVALUATION.md), problem 2).
 2. From toa-recomp, still to bring: the route player and the comparison with PCSX2 (pictures and RAM at a pad read;
