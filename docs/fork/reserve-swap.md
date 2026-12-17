@@ -58,12 +58,37 @@ stays valid and now points at the newcomer. Sequence:
 3. G+0x661+s = reserve id (and its control mode); file request, poll, unpack, register as `0x68B330` does for slot k.
 4. Set up as `0x64E1C0` steps 1 to 5 for that slot, then `0x668010(A)`; show A at its place.
 
+## Measured: memory in a battle (run r15, 2026-12-17)
+
+The ruins (map 315, the owner's save), battle on stage 0x61, formation 0x15B: Luke, Anise, Natalia, Guy against four enemies, all on
+auto. RAM dumped with the pad FIFO's `!dump PATH` in the field, 15 s into the battle and 40 s later; game mode G+0x3AC = 0x8008, B =
+0x1660D40, B+0x2290 = 4, B+0x2291 = 4 confirm the battle.
+
+The game's heap: `malloc` `0x32AAB0` = `0x32B4E0(heap *(gp-0x6C44) = 0, size)`, `free` `0x32AA70`; RenderWare's allocator
+(`*(gp-0x6C2C)`) is the same `0x32AAB0`. Heap table `*(0x5D8010)`, 12 bytes a heap: +4 free list, +8 used list; a block is
++0 previous, +4 next, +8 size. Heap 0 spans 0x7F4F00..0x1FDB000. Walker: `heap.py` in the session's notes (walk +4 from each head).
+
+| | Free | Largest free block | Used |
+|---|---|---|---|
+| Field, before the battle | 10,529 KB in 7 blocks | 9,705 KB | 13,943 KB in 9,138 blocks |
+| Battle, +15 s | 2,630 KB in 9 blocks | 2,625 KB | 21,842 KB in 24,416 blocks |
+| Battle, +55 s | 2,630 KB in 9 blocks | 2,624 KB | 21,842 KB in 24,416 blocks |
+
+The battle does not allocate while it runs (same numbers 40 s apart), and the free space is one block.
+
+M (0x7F4F40) is itself a heap block of 2 MB (0x200000). During the fight only M+0..M+0x18000 changes, and B holds pointers only into
+that part (and the four scratch addresses). The rest of M keeps no party file: at +15 s M+0xC3000 matches none of the unpacked
+`btl_*.slz`, later load states wrote over it. Whether the rest of M is still read (sound, textures) could not be told from pointers:
+too many values in that range are data. **Decision: do not use M; take the unpack buffer from the heap** (`0x32AAB0`, at most
+0xC6080 bytes for Anise) and free it right after the slot is registered.
+
+Worst case for one swap, estimating a member's objects at about the size of its unpacked file: Tear (246 KB) out, Anise (792 KB)
+in, destroy first: +546 KB kept, +792 KB during the load, a peak of about 1.35 MB against the 2.6 MB free here.
+
 ## Open, for the run-time spike
 
-1. **Unpack target.** M+0xC3000 is free at the start; mid-battle, M+0x12C000 onward is handed to `0x651FE0` and M+0x140000+0xC800 is
-   used for weapons (`0x6A1600`). Either find a guest area that is free during battle (dump RAM in a battle and watch it) or
-   take ~0xC7000 bytes from the heap for the unpack.
-2. Free heap in the heaviest battles (the swap holds both members' objects only if destroy comes first; check the heap after it).
+1. ~~Unpack target~~: the heap, above.
+2. Free heap in the heaviest battles (a boss, Anise in the party, many enemies): this battle leaves 2.6 MB.
 3. The HUD portrait and name (`btl_face0N.slz` from the main executable) and AI state for a newcomer.
 4. 100 swaps of one slot: heap before and after, no stale pointers, no crash.
 5. Results and experience: they read the line-up at G+0x661 at the end.

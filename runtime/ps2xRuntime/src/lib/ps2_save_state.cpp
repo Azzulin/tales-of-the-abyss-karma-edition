@@ -247,6 +247,14 @@ namespace ps2x::savestate
         std::mutex s_pokeMutex;
         std::vector<std::pair<uint32_t, uint32_t>> s_pokes;
         std::atomic<bool> s_pokePending{false};
+        std::vector<std::filesystem::path> s_dumps;
+    }
+
+    void requestDump(std::filesystem::path path)
+    {
+        std::lock_guard<std::mutex> lock(s_pokeMutex);
+        s_dumps.push_back(std::move(path));
+        s_pokePending.store(true, std::memory_order_release);
     }
 
     void requestPoke(uint32_t address, uint32_t value)
@@ -745,9 +753,11 @@ bool EeScheduler::serviceStateRequests()
     if (s_pokePending.load(std::memory_order_acquire))
     {
         std::vector<std::pair<uint32_t, uint32_t>> pokes;
+        std::vector<std::filesystem::path> dumps;
         {
             std::lock_guard<std::mutex> lock(s_pokeMutex);
             pokes.swap(s_pokes);
+            dumps.swap(s_dumps);
             s_pokePending.store(false, std::memory_order_release);
         }
         uint8_t *rdram = m_runtime.m_memory.getRDRAM();
@@ -760,6 +770,12 @@ bool EeScheduler::serviceStateRequests()
                 std::memcpy(rdram + address, &value, sizeof(value));
             std::cerr << "[poke] 0x" << std::hex << address << " = 0x" << value << std::dec << " (field " << m_vsyncTick
                       << ")" << std::endl;
+        }
+        for (const std::filesystem::path &path : dumps)
+        {
+            std::ofstream out(path, std::ios::binary | std::ios::trunc);
+            out.write(reinterpret_cast<const char *>(rdram), static_cast<std::streamsize>(PS2_RAM_MASK) + 1);
+            std::cerr << "[dump] " << path.string() << (out ? "" : " FAILED") << " (field " << m_vsyncTick << ")" << std::endl;
         }
     }
     const uint64_t field = m_vsyncTick;

@@ -574,6 +574,12 @@ namespace ps2_host_input
                         std::cerr << "[input] bad pad fifo poke8 '" << line << "'" << std::endl;
                     continue;
                 }
+                // "!dump PATH": all of EE RAM to a file.
+                if (line.substr(0, 6) == "!dump ")
+                {
+                    ps2x::savestate::requestDump(std::filesystem::path(std::string(line.substr(6))));
+                    continue;
+                }
                 // "!save" / "!load": quick save state slot, like F5 / F9.
                 if (line == "!save" || line == "!load")
                 {

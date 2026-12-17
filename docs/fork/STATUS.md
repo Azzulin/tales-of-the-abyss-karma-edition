@@ -14,8 +14,9 @@ The owner's two current requests, in their order:
    semi-auto (their save has him on auto, where it never applies).
 2. **Swapping a character for a reserve in the middle of a battle: static mapping done (second session, 2026-12-17), no code yet.**
    Findings, the chosen approach (reload one model slot in place, reusing the same actor, with the game's own destroy and load calls)
-   and the open questions for the run-time spike: [reserve-swap.md](reserve-swap.md). Next: the spike's run-time checks, starting with
-   where to unpack mid-battle (the start-of-battle scratch M+0xC3000 overlaps areas in use later). The rest of this item is the
+   and the open questions for the run-time spike: [reserve-swap.md](reserve-swap.md). Run r15 measured the memory in a battle in the ruins:
+   2.6 MB of heap free in one block, steady while it runs; the unpack buffer will come from the heap. Next: the free heap in a heavy
+   battle, then the HUD, AI and the 100-swap test. The rest of this item is the
    original brief, kept for reference. The design and rules the owner
    approved are in `../toa-recomp/docs/PLAN.md`, section 6, "Group C: reserve swap" (hold L2 + a d-pad direction per reserve, 8 s interval,
    no invulnerability on entry, fallen reserves cannot be called; replace the content of a party slot, never a fifth slot). L2 is free for it
@@ -72,6 +73,7 @@ The owner's two current requests, in their order:
 | **Karma Edition title screen** (from toa-recomp): Tataroo Valley by night, Luke and Asch, "meaning of birth", the logo with "Karma Edition". On by default; `[Game] KarmaTitle = 0` or the panel's switch for the game's own title | `src/title_scene.*`, `src/render/title_logo.h`, the override in `src/render/gs_tex_pack.h`, `tools/karma_logo.py`; the logo picture goes in `<exe>/textures/karma` |
 | **field60 no longer falls back to 30 when the sound queue drains an excess**: such a time-stretch is counted apart (`drainStarts`), the guard still reacts to a shortfall (speed, queue, late), underruns and pitch dips | `runtime/ps2xRuntime/src/lib/ps2_audio_queue.h`, comment in `src/field60.cpp` |
 | **Battle free run on the left stick**, without holding L2 and without the Free Run skill; the d-pad keeps the line and jumps; attack, arte or guard go through the game's code. `[Game] FreeRun = original` turns it off | `src/battle_free_run.*` |
+| Pad FIFO `!dump PATH`: all 32 MB of EE RAM to a file, on the EE thread |  `runtime/.../ps2_host_input.cpp`, `ps2_save_state.*` |
 | Pad FIFO `!poke8 ADDRESS VALUE` (one byte) | `runtime/.../ps2_host_input.cpp`, `ps2_save_state.*` |
 | **Battle 2D at a wide picture** (from toa-recomp): the strategy label and the target's name no longer show cut at the edges; the end wave drawn whole | `src/battle_panels.*`, `src/im2d_keep.h`, two lines in `src/widescreen.h` |
 
@@ -109,4 +111,5 @@ jump on d-pad up, backstep, magic guard, artes by direction while running, semi-
 | A warp to the world map (8000) with start point 0,0,0 | landed in a town, then a field battle |
 | `!load` of a field state during a battle | the picture froze for good |
 | Free run tested with the owner's save as it is | nothing happened: Luke is on auto, where the mover is never called |
+| `tools/grab_window.ps1` while another window covered the game | the picture was of that window (it copies the screen): check the state from RAM (`!dump`) or keep the game in front |
 | Pressing Start during a mystic arte to open the battle menu | the picture stayed on the arte's last frame while the game ran on (not looked into; Start is pause, the menu is Triangle) |
