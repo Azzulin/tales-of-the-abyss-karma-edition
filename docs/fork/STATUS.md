@@ -17,8 +17,10 @@ The owner's two current requests, in their order:
    and the open questions for the run-time spike: [reserve-swap.md](reserve-swap.md). Run r15 measured the heap in five battles: 1.5 to 3.8 MB
    free in one block, steady while a battle runs; the worst swap measured needs about 1.4 MB, so the swap checks the heap first and
    refuses when it does not fit. The unpack buffer comes from the heap. Run r16: the HUD portrait follows the actor's id, nothing to
-   load for it; the AI set-up is per actor and reruns with the swap; the weapon is per slot and reloads with the model. Next: the
-   first real swap (destroy, load, set-up of one slot, in `src/`), then the 100-swap test. The rest of this item is the
+   load for it; the AI set-up is per actor and reruns with the swap; the weapon is per slot and reloads with the model. First swap started:
+   its pieces are mapped ("Pieces for the first swap" in reserve-swap.md: hook `0x64FBB0` in state 6, host-side file read, the model
+   from the resource registry, which the battle partly empties, weapons as a second step); no code written yet. Next: write
+   `src/reserve_swap.*` (same character back into its slot first, then Tear for Anise), then the 100-swap test. The rest of this item is the
    original brief, kept for reference. The design and rules the owner
    approved are in `../toa-recomp/docs/PLAN.md`, section 6, "Group C: reserve swap" (hold L2 + a d-pad direction per reserve, 8 s interval,
    no invulnerability on entry, fallen reserves cannot be called; replace the content of a party slot, never a fifth slot). L2 is free for it

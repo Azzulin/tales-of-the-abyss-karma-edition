@@ -122,6 +122,36 @@ so a swap reruns it as at the start. **The weapons are per slot too**: their fil
 machine) must be reloaded with the model, and their objects destroyed with it. Left for the first real swap: AI state kept
 outside the actor, if any.
 
+## Pieces for the first swap (2026-12-17)
+
+**Where to run it.** `0x64FBB0` runs every battle frame and dispatches on B+0x68 through the table at `0x6C0E00` (0 `0x64F8D0`
+init, 1 `0x64F3C0`, 2 `0x64F260` load, 3 `0x64E1C0` set-up, 4 `0x64E110`, 5 `0x64DEF0`, 6 `0x64D7B0`, ...). **The fight is state
+6** (dump 20 s into a battle). A hook on `0x64FBB0` can run the swap's calls before the frame's logic, all in one frame (the file
+is read by the host, see below), so the actor never needs hiding.
+
+**Reserves.** G+0x661..0x664 the party, **G+0x665.. the reserves** (the owner's save: 1, 4, 6, 5 then 3, 2: Jade, Tear).
+
+**The model is not in `btl_XXX.slz`** (except Anise's doll). `0x68B330` takes it from the game's resource registry:
+`0x69D9E0(id)` = `0x293630(0x5E5400, key *(0x5F4DEC + id*4), 0)`, a `std::map` (root *(0x5E5400+4); node +0 left, +4 right,
++0xC key, +0x10 object), then `0x668950(object+4, 0)` (a vector: +4 count, +8 data, 8-byte elements, +4 the model). Keys: Luke
+0xC00, Tear 0x300, Jade 0x800, Anise 0x900, Guy 0xA00, Natalia 0xB00, Asch 0xE00. **In the field all seven are loaded; in the
+battle Jade and Asch were not** (object +0x9C = 1, empty vector), Tear was. When the object is pending, `0x293630` loads it
+from the disc at once (`0x32C3C0`): the game's own path, but its heap cost comes on top of the 601 KB measured for Anise against
+Tear (Tear's model was loaded in both runs). **Measure the heap after such a load before relying on the margin.**
+
+**Archive layout** (`0x68B330`): u32 count, then offsets; entry 1 is the model (Anise only, through `0x20CB00(slot+4, {ptr,
+size})`), entries 2.. are animations (`0x20F420(slot+0x34 + i*0x20, {ptr, size})`, count - 2 of them at slot+0xA34; an entry
+whose offset is 0 is skipped, the size runs to the next nonzero offset). slot+0 = the model.
+
+**Weapons.** Loaded per party slot by `0x6A1790(slot)` (driven by B+0xC3BD0) from `btl/btl_wep.bin`, the piece chosen by the
+record's equipped weapon +0x88 (Tear, Jade and Anise have costume cases), read asynchronously into M; sets at B+0xC3DB8 +
+set*0x64 (and B+0xC3BD8 + set*0x50), set = party slot, Guy's second weapon set 5, Anise her own path; `0x6A1A90(set)` frees one,
+`0x6A1B10` all six. First swap without them: the newcomer keeps the old weapon objects; weapons are a second step.
+
+**Reading the file.** Host side, from the image (`PS2CdImage`): `TO7BTL.CVM` holds an ISO 9660 volume (its `CD001` within the first
+0x20000 bytes); unpack the SLZ there (type 0 stored, 1 LZSS, 3 LZSS + runs: `../toa-recomp/tools/analysis/slz.py`) and copy into one
+heap block from `0x32AAB0`, freed with `0x32AA70` after registering. No async read, no packed copy in the heap.
+
 ## Open, for the run-time spike
 
 1. ~~Unpack target~~: the heap, above.
