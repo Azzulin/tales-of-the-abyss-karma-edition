@@ -12,7 +12,11 @@ The owner's two current requests, in their order:
 
 1. **Free run without holding L2: done** (below, "Changed from upstream"). Waiting for the owner to try it by hand with Luke on manual or
    semi-auto (their save has him on auto, where it never applies).
-2. **Swapping a character for a reserve in the middle of a battle: started, nothing written yet.** The design and rules the owner
+2. **Swapping a character for a reserve in the middle of a battle: static mapping done (second session, 2026-12-17), no code yet.**
+   Findings, the chosen approach (reload one model slot in place, reusing the same actor, with the game's own destroy and load calls)
+   and the open questions for the run-time spike: [reserve-swap.md](reserve-swap.md). Next: the spike's run-time checks, starting with
+   where to unpack mid-battle (the start-of-battle scratch M+0xC3000 overlaps areas in use later). The rest of this item is the
+   original brief, kept for reference. The design and rules the owner
    approved are in `../toa-recomp/docs/PLAN.md`, section 6, "Group C: reserve swap" (hold L2 + a d-pad direction per reserve, 8 s interval,
    no invulnerability on entry, fallen reserves cannot be called; replace the content of a party slot, never a fifth slot). L2 is free for it
    now that free run no longer needs it. The plan asks for a spike first (go or no-go): map the per-member setup, measure free heap in heavy
@@ -87,7 +91,7 @@ jump on d-pad up, backstep, magic guard, artes by direction while running, semi-
 
 ## Next
 
-0. Reserve swap in battle: see "Resume here".
+0. Reserve swap in battle: see "Resume here" and [reserve-swap.md](reserve-swap.md).
 1. A state load during a battle freezes the picture ([EVALUATION.md](EVALUATION.md), problem 2).
 2. From toa-recomp, still to bring: the route player and the comparison with PCSX2 (pictures and RAM at a pad read;
    `src/debug/route.cpp`, `tools/run_route.py`, `tools/reference/pcsx2.py`), the compressed texture packs in VRAM (`src/texture_pack.cpp`,
