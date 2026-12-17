@@ -40,8 +40,7 @@ The owner's two current requests, in their order:
 
    Test set-up that works: `build\runs\r14\run.bat` (16:9, 3x, 60 fps cap, `TOA_FREE_RUN_LOG=1`); 25 s after start `!load` (the ruins), then
    `!poke8 6D2EC9 0` (Luke manual), `!poke BD0C88 61`, `!poke BD0C8C 15B`, `!poke 6D2C0C 80060008` (a battle against two Ligan, a Knight
-   Replica and a Rune Replica). Pictures of the game window: a PowerShell CopyFromScreen script (the session's scratchpad `tools/grab.ps1`,
-   gone with it: 25 lines, finds the `toa` window, brings it forward, saves its rectangle as PNG). Buttons on the FIFO: `cross:0.2`; stick:
+   Replica and a Rune Replica). Pictures of the game window: `powershell -File tools\grab_window.ps1 -Out shot.png`. Buttons on the FIFO: `cross:0.2`; stick:
    `lup`, `ldown`, `lleft`, `lright`; together with `+` (`lright+cross:0.4`). Start pauses a battle; Triangle opens its menu.
 
 ## Building and running here
