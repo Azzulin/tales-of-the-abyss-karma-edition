@@ -256,6 +256,13 @@ namespace ps2x::savestate
         s_pokePending.store(true, std::memory_order_release);
     }
 
+    void requestPoke8(uint32_t address, uint8_t value)
+    {
+        std::lock_guard<std::mutex> lock(s_pokeMutex);
+        s_pokes.emplace_back((address & PS2_RAM_MASK) | 0x80000000u, value); // bit 31: one byte
+        s_pokePending.store(true, std::memory_order_release);
+    }
+
     bool overlayMessage(std::string &text, float &alpha)
     {
         Registry &r = registry();
@@ -744,9 +751,13 @@ bool EeScheduler::serviceStateRequests()
             s_pokePending.store(false, std::memory_order_release);
         }
         uint8_t *rdram = m_runtime.m_memory.getRDRAM();
-        for (const auto &[address, value] : pokes)
+        for (const auto &[tagged, value] : pokes)
         {
-            std::memcpy(rdram + address, &value, sizeof(value));
+            const uint32_t address = tagged & 0x7FFFFFFFu;
+            if (tagged & 0x80000000u)
+                rdram[address] = static_cast<uint8_t>(value);
+            else
+                std::memcpy(rdram + address, &value, sizeof(value));
             std::cerr << "[poke] 0x" << std::hex << address << " = 0x" << value << std::dec << " (field " << m_vsyncTick
                       << ")" << std::endl;
         }

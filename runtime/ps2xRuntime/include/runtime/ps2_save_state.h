@@ -45,6 +45,8 @@ namespace ps2x::savestate
     // A 32-bit write into EE RAM (pad FIFO "!poke ADDRESS VALUE", for debugging and warping), done on the EE thread
     // before it next runs guest code.
     void requestPoke(uint32_t address, uint32_t value);
+    // The same for one byte (pad FIFO "!poke8 ADDRESS VALUE").
+    void requestPoke8(uint32_t address, uint8_t value);
     // States loaded so far (it changes right after a load, before the game runs again).
     [[nodiscard]] uint32_t loadCount();
 

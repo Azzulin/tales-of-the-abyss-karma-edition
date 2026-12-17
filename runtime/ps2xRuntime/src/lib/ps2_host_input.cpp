@@ -565,6 +565,15 @@ namespace ps2_host_input
                         std::cerr << "[input] bad pad fifo poke '" << line << "'" << std::endl;
                     continue;
                 }
+                if (line.substr(0, 7) == "!poke8 ")
+                {
+                    unsigned address = 0u, value = 0u;
+                    if (std::sscanf(std::string(line).c_str(), "!poke8 %x %x", &address, &value) == 2)
+                        ps2x::savestate::requestPoke8(address, static_cast<uint8_t>(value));
+                    else
+                        std::cerr << "[input] bad pad fifo poke8 '" << line << "'" << std::endl;
+                    continue;
+                }
                 // "!save" / "!load": quick save state slot, like F5 / F9.
                 if (line == "!save" || line == "!load")
                 {

@@ -71,6 +71,7 @@
 #include "widescreen.h" // widescreen-1212 side tree
 #include "title_scene.h"
 #include "battle_panels.h"
+#include "battle_free_run.h"
 #if defined(__APPLE__) && defined(__has_include)
 #if __has_include(<SDL3/SDL.h>)
 #define TOA_DISPLAY_AUTO_SDL3 1
@@ -668,7 +669,8 @@ namespace
         setDefault("PS2X_BUTTON_ICONS", get("Input", "ButtonIcons"));
         setDefault("PS2X_FAST_LOAD", get("Game", "FastLoad"));      // 0 off, log: with diagnostics; empty: on (since 2026-11-14)
         setDefault("PS2X_SKIP_INTRO", get("Game", "SkipIntro"));    // 1: logos, and the movie when a save exists
-        setDefault("TOA_TITLE_KARMA", get("Game", "KarmaTitle"));  // 0: the game's own title screen; empty: Karma Edition
+        setDefault("TOA_TITLE_KARMA", get("Game", "KarmaTitle"));
+        setDefault("TOA_FREE_RUN", get("Game", "FreeRun"));        // original: free run needs its button and skill; empty: the left stick runs  // 0: the game's own title screen; empty: Karma Edition
         // Save format: one file per save (savedata/SLUS-21386, with save-NN.json) is the default since 2026-11-17.
         // [Game] SaveFormat = card keeps the card file memcards/Mcd001.ps2 (hidden option: no row in the launcher);
         // toasave is the same as no key. Anything else is the default. The environment still wins.
@@ -1160,6 +1162,7 @@ int main(int argc, char *argv[])
         toa::se_bank_ready::install(runtime); // the world map's sound bank wait (finding 022)
         toa::wm_music::install(runtime);      // world map theme, Katsbert ferry .. Akzeriuth (issue 11)
         toa::fast_load::install(runtime); // field map changes without the drive's pace (finding 009)
+        toa::battle_free_run::install(runtime); // battle: the left stick runs freely, the d-pad keeps the line
         toa::title_scene::install(runtime); // the Karma Edition title screen; after fast_load, whose map load it wraps
         toa::undub_talk::install(runtime); // undubbed image: the skits' talk keeps its voice
         toa::state_image::install(runtime); // a save state of another disc image is refused, not loaded
