@@ -15,6 +15,7 @@
 // - SDL events reach ImGui only while the last frame had an ImGui frame (nothing else empties ImGui's input queue).
 // Main thread only.
 
+#include "host_ui.h"
 #include "ps2_host_ui.h"
 #include "render/native_present.h"
 #include "render/render_device.h"
@@ -73,6 +74,23 @@ namespace
     State g;
     uint64_t g_nextId = 1;      // never reset (see the top)
     uint64_t g_nextVersion = 1; // never reset
+    std::vector<toa::host_ui::Layer> g_layers;
+    std::unordered_map<uint64_t, Mirror> g_images; // the layers' pictures: they outlive a closed window's context
+
+    bool uiNeedFrame();
+    void drawLayers()
+    {
+        for (const toa::host_ui::Layer &layer : g_layers)
+            if (layer.shows() && uiNeedFrame())
+            {
+                for (const auto &[id, m] : g_images)
+                    g.textures.emplace(id, m);
+                const ImVec2 size = ImGui::GetIO().DisplaySize;
+                layer.draw(*ImGui::GetForegroundDrawList(), size.x, size.y);
+                for (const auto &[id, m] : g_images) // made by this draw
+                    g.textures.emplace(id, m);
+            }
+    }
 
     void submitNone()
     {
@@ -363,6 +381,8 @@ namespace
 
     void uiEndFrame()
     {
+        if (g.legacyFrame)
+            drawLayers();
         g.legacyFrame = false;
         if (!g.inFrame)
         {
@@ -444,3 +464,20 @@ void toaHostUiInstall()
     // Not on raylib's window: ImGui is rlImGui's there (ps2_debug_panel.cpp), and hostSdlWindow() stays nullptr.
     hostUiSetHooks(&kHooks);
 }
+
+namespace toa::host_ui
+{
+void addLayer(const Layer &layer) { g_layers.push_back(layer); }
+
+uint64_t image(uint32_t width, uint32_t height, std::vector<uint8_t> rgba)
+{
+    Mirror m;
+    m.version = g_nextVersion++;
+    m.width = width;
+    m.height = height;
+    m.rgba = std::make_shared<const std::vector<uint8_t>>(std::move(rgba));
+    const uint64_t id = g_nextId++;
+    g_images.emplace(id, std::move(m));
+    return id;
+}
+} // namespace toa::host_ui

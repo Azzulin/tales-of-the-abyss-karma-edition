@@ -572,7 +572,10 @@ void EeScheduler::serializeMachine(Ar &ar)
     PS2Memory &mem = rt.m_memory;
 
     ar.section(fourcc("EMEM"));
-    ar.raw(mem.m_rdram, PS2_RAM_SIZE);
+    ar.raw(mem.m_rdram, PS2_RETAIL_RAM_SIZE);
+    // The port's RAM above it goes in an extension ("extended-ram", src/extended_ram.cpp): a state made before it has none.
+    if constexpr (Ar::kLoading)
+        std::memset(mem.m_rdram + PS2_EXT_RAM_BASE, 0, PS2_EXT_RAM_SIZE);
     ar.raw(mem.m_scratchpad, PS2_SCRATCHPAD_SIZE);
     ar.raw(mem.iop_ram, 2u * 1024u * 1024u);
     ar.raw(&mem.gs_regs, sizeof(GSRegisters));
@@ -1050,7 +1053,7 @@ bool EeScheduler::serviceStateRequests()
             ps2x::state::Reader peek(bytes.data(), bytes.size());
             ps2x::state::fields(peek, magic, version, tick);
             peek.section(ps2x::state::fourcc("EMEM"));
-            if (peek.remaining() >= PS2_RAM_SIZE)
+            if (peek.remaining() >= PS2_RETAIL_RAM_SIZE)
             {
                 char reason[512];
                 reason[0] = '\0';

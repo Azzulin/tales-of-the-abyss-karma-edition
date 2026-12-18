@@ -78,7 +78,7 @@ namespace
     constexpr uint32_t kSlotSize = 0x24u;
     constexpr uint32_t kBurst = 32u;            // server passes per wake-up at most
     constexpr uint64_t kMaxTicks = 1200u;       // a map load that takes longer is not ours to hurry (20 s)
-    constexpr uint32_t kRamSize = 0x02000000u;
+    constexpr uint32_t kRamSize = PS2_RAM_SIZE;
 
     PS2Runtime::RecompiledFunction g_cdRead = nullptr;
     uint64_t g_cdReads = 0u;        // sceCdRead calls (the EE thread only: no lock)

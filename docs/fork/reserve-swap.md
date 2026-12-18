@@ -1,5 +1,7 @@
 # Reserve swap in battle: how the battle sets up a party member
 
+**History: replaced on 2026-12-18 by [battle-roster.md](battle-roster.md). The structures described here still hold.**
+
 Static reading of the USA build's battle overlay (BTL, base 0x64B880) and main executable, 2026-12-17. Not yet checked at run
 time. B = battle state block `*(gp-0x4E10)`, G = game data `*(0x5D7808)`, M = `*(*(gp-0x54C4) + 4)`, a large work area.
 

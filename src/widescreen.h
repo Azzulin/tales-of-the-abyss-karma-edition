@@ -28,12 +28,15 @@
 #include "ps2_runtime.h"
 #include "ps2_runtime_macros.h"
 #include "runtime/ee_hold.h"
+#include "runtime/ee_scheduler.h"
+#include "runtime/ps2_save_state.h"
 
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 
 void sub_00194358_0x194358(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime); // RwCameraSetViewWindow
 void sub_001941F8_0x1941f8(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime); // RwCameraBeginUpdate
@@ -526,6 +529,24 @@ namespace detail
             std::fprintf(stderr, "[widescreen] 2D draw calls cut half way: %u (at 0x%x): parts of one may show out of place\n", cut, ctx->pc);
     }
 
+    // The battle's distortions (heat, wind, shock waves) draw pieces of a copy of the screen over their own place, a little displaced.
+    // They belong to the 3D picture: squeezed like the HUD, each piece showed beside its place and the effect was cut into steps
+    // with straight edges. Such a piece has a camera's texture and texture coordinates that are its screen position.
+    inline bool screenPiece(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime, uint32_t verts, uint32_t n, float w, float h)
+    {
+        const uint32_t raster = toa::im2d::g_raster;
+        if (raster == 0u || (READ8(ADD32(raster, 0x20u)) & 7u) != 5u || h <= 0.0f) // rwRASTERTYPECAMERATEXTURE
+            return false;
+        for (uint32_t i = 0; i < n; ++i)
+        {
+            const uint32_t v = verts + i * 0x40u;
+            const float du = asFloat(READ32(v + 0x10u)) - asFloat(READ32(v)) / w, dv = asFloat(READ32(v + 0x14u)) - asFloat(READ32(v + 4u)) / h;
+            if (!(du > -0.15f && du < 0.15f && dv > -0.15f && dv < 0.15f))
+                return false;
+        }
+        return true;
+    }
+
     // Im2D primitive handler wrapper: (a0 pipe, a1 0, a2 vertices, a3 count) or, indexed, (a2 vertices, a3 indices
     // u16, t0 index count).
     template <uint32_t kEntry, void (*kOrig)(uint8_t *, R5900Context *, PS2Runtime *), bool kIndexed>
@@ -578,7 +599,19 @@ namespace detail
         if (g_probe)
             from[0] = READ32(TOA_A(0x5D79B0u)), from[1] = READ32(TOA_A(0x5D79ACu)), from[2] = READ32(TOA_A(0x5D7990u));
         const float c = 0.5f * static_cast<float>(w);
-        const bool wide = toa::im2d::g_keepWhole || hi - lo >= 0.95f * static_cast<float>(w); // battle_panels.cpp: the end wave
+        // TOA_SCREEN_PIECES=shots (diagnosis): a picture of the fields that draw pieces of the screen, one in twelve.
+        // TOA_SCREEN_PIECES=squeeze: as before they were told apart.
+        static const std::string pieces = [] { const char *v = std::getenv("TOA_SCREEN_PIECES"); return std::string(v ? v : ""); }();
+        const bool piece = hi - lo < 0.95f * static_cast<float>(w) &&
+                           screenPiece(rdram, ctx, runtime, verts, n, static_cast<float>(w), static_cast<float>(READ32(ADD32(raster, 0x10u))));
+        if (piece && !pieces.empty())
+        {
+            static uint64_t next = 0u;
+            if (const uint64_t now = runtime->eeScheduler().currentVSyncTick(); now >= next)
+                next = now + 12u, ps2x::savestate::g_shotRequested.store(1, std::memory_order_release);
+        }
+        // battle_panels.cpp: the end wave; and a piece of the screen itself drawn back where it was.
+        const bool wide = toa::im2d::g_keepWhole || hi - lo >= 0.95f * static_cast<float>(w) || (piece && pieces != "squeeze");
         if (!wide)
             for (uint32_t i = 0; i < n; ++i)
                 WRITE32(verts + i * 0x40u, asBits(c + (asFloat(saved[i]) - c) / g_k));

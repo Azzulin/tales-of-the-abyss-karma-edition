@@ -23,8 +23,14 @@
 
 class GS;
 
-constexpr uint32_t PS2_RAM_SIZE = 32u * 1024u * 1024u; // 32MB
-constexpr uint32_t PS2_RAM_MASK = PS2_RAM_SIZE - 1u;   // Mask for 32MB alignment
+// The EE's RAM as this port has it: 128 MB, the development console's size. The first 32 MB are the retail console's, with
+// everything where the game and the kernel put it (stacks, heap, pools); the rest (PS2_EXT_RAM_BASE up) is the port's own,
+// given to the game's heap by src/extended_ram.cpp.
+constexpr uint32_t PS2_RAM_SIZE = 128u * 1024u * 1024u;
+constexpr uint32_t PS2_RAM_MASK = PS2_RAM_SIZE - 1u;
+constexpr uint32_t PS2_RETAIL_RAM_SIZE = 32u * 1024u * 1024u;
+constexpr uint32_t PS2_EXT_RAM_BASE = PS2_RETAIL_RAM_SIZE;
+constexpr uint32_t PS2_EXT_RAM_SIZE = PS2_RAM_SIZE - PS2_RETAIL_RAM_SIZE;
 constexpr uint32_t PS2_RAM_BASE = 0x00000000;          // Physical base of RDRAM
 constexpr uint32_t PS2_SCRATCHPAD_BASE = 0x70000000;
 constexpr uint32_t PS2_SCRATCHPAD_ALIAS_BASE = 0xF0000000;

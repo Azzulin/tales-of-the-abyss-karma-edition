@@ -9,6 +9,7 @@
 
 #include "ps2_runtime.h"
 #include "ps2_runtime_macros.h"
+#include "runtime/ee_hold.h"
 
 extern const uint32_t g_ps2RecompiledFunctionTableBase_btl;
 extern const uint32_t g_ps2RecompiledFunctionTableEnd_btl;
@@ -102,7 +103,10 @@ void mover(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     const uint32_t held = read<uint32_t>(rdram, pad + kPadHeld);
     write<uint32_t>(rdram, pad + kPadHeld, held | read<uint16_t>(rdram, battle + kMaskFreeRun));
     g_inMover = true;
-    g_mover(rdram, ctx, runtime);
+    {
+        const ps2x::EeHold hold; // the pad and the flag are put back when the mover is done
+        g_mover(rdram, ctx, runtime);
+    }
     g_inMover = false;
     // Put back what the pad read: other battle code (attack variants, guard moves) reads it later in the frame.
     if (read<uint32_t>(rdram, pad + kPadHeld) == (held | read<uint16_t>(rdram, battle + kMaskFreeRun)))

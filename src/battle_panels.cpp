@@ -1,9 +1,12 @@
 #include "battle_panels.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <utility>
 #include <vector>
 
 #include "im2d_keep.h"
@@ -18,6 +21,8 @@ namespace
 {
 constexpr uint32_t kPrimitive = TOA_A(0x1BD2A8u); // RwIm2DRenderPrimitive(type, vertices, count)
 constexpr uint32_t kIndexed = TOA_A(0x1BD318u);   // RwIm2DRenderIndexedPrimitive(type, vertices, count, indices, n)
+constexpr uint32_t kRenderStateSet = TOA_A(0x5E8C48u); // RwDevice: fpRenderStateSet(state, value)
+constexpr uint32_t kTextureRaster = 1u;                // the state that names the 2D's texture
 constexpr uint32_t kSystemPtr = TOA_A(0x5D7808u); // *(gp - 0x5CE8): the game's system object, +0x3AC its mode
 constexpr uint32_t kCurCamera = TOA_A(0x5E8C28u); // RenderWare's current camera
 // The BTL overlay (docs/findings in toa-recomp: the 2D log of a battle, TOA_2D_LOG).
@@ -34,6 +39,9 @@ constexpr uint32_t kVertexSize = 0x40u, kVertexAlpha = 0x2Cu, kMaxVertices = 409
 
 PS2Runtime::RecompiledFunction g_primitive = nullptr, g_indexed = nullptr;
 float g_k = 1.0f;
+PS2Runtime::RecompiledFunction g_state = nullptr;
+uint32_t g_stateEntry = 0u;
+bool g_cut = true; // TOA_HUD_CUT=0: the pieces' edges as the game draws them
 uint64_t g_pushed = 0, g_faded = 0, g_waves = 0;
 
 template <typename T> T read(const uint8_t *rdram, uint32_t address)
@@ -94,7 +102,7 @@ float edgeAlpha(float x)
 template <typename Draw> void around(uint8_t *rdram, R5900Context *ctx, uint32_t entry, Draw draw)
 {
     const uint32_t vertices = getRegU32(ctx, 5), count = getRegU32(ctx, 6);
-    if (ctx->pc != entry || count == 0u || count > kMaxVertices || !inBattle(rdram) || !drawsToScreen(rdram))
+    if (g_k <= 1.0f || ctx->pc != entry || count == 0u || count > kMaxVertices || !inBattle(rdram) || !drawsToScreen(rdram))
     {
         draw();
         return;
@@ -149,8 +157,70 @@ void primitive(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     around(rdram, ctx, kPrimitive, [&] { g_primitive(rdram, ctx, runtime); });
 }
 
+// The HUD's pieces are exact cuts of a sheet, drawn larger than they are: at a cut's edge the filter mixes in half a texel of the
+// sheet's next piece (dark specks over the numbers, thin lines by the boxes and labels; the console shows them too, finer).
+// Each cut is drawn from the centre of its first texel to the centre of its last, so nothing outside it is read.
+void cutInside(uint8_t *rdram, uint32_t vertices, uint32_t count)
+{
+    // The battle's sheets are 256 texels a side (the raster's own size here is its palettes': 16x2). A piece whose corners are no
+    // whole texels of such a sheet is left alone.
+    constexpr float kSheet = 256.0f;
+    for (uint32_t q = 0; q + 4u <= count && count <= kMaxVertices; q += 4u)
+    {
+        const uint32_t v = vertices + q * kVertexSize;
+        for (const uint32_t at : {0x10u, 0x14u})
+        {
+            float c[4], low = 1e9f, high = -1e9f;
+            bool whole = true;
+            for (uint32_t i = 0; i < 4u; ++i)
+            {
+                c[i] = read<float>(rdram, v + i * kVertexSize + at) * kSheet;
+                whole = whole && std::fabs(c[i] - std::round(c[i])) < 0.02f;
+                low = std::min(low, c[i]), high = std::max(high, c[i]);
+            }
+            if (!whole || high - low < 1.5f)
+                continue;
+            for (uint32_t i = 0; i < 4u; ++i)
+                if (c[i] == low || c[i] == high)
+                    writeFloat(rdram, v + i * kVertexSize + at, (c[i] + (c[i] == low ? 0.5f : -0.5f)) / kSheet);
+        }
+    }
+}
+
+void renderState(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+{
+    if (ctx->pc == g_stateEntry && getRegU32(ctx, 4) == kTextureRaster)
+        im2d::g_raster = getRegU32(ctx, 5);
+    g_state(rdram, ctx, runtime);
+}
+
 void indexed(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
 {
+    if (ctx->pc == kIndexed && g_state == nullptr && g_cut) // the device's table is filled by now
+    {
+        g_stateEntry = read<uint32_t>(rdram, kRenderStateSet);
+        g_state = runtime->lookupFunction(g_stateEntry);
+        if (!g_state || !runtime->replaceFunction(g_stateEntry, &renderState))
+            g_cut = false;
+    }
+    if (g_cut && ctx->pc == kIndexed && getRegU32(ctx, 31) == kBatchReturn && getRegU32(ctx, 4) == 3u) // a batch is built anew for each call
+    {
+        // TOA_HUD_LOG=N (diagnosis): the pieces of the N-th to N+60th batch, as the game made them.
+        static const int first = [] { const char *v = std::getenv("TOA_HUD_LOG"); return v ? std::atoi(v) : 0; }();
+        static int batch = 0;
+        if (first != 0 && ++batch >= first && batch < first + 60)
+            for (uint32_t i = 0; i + 4u <= getRegU32(ctx, 6); i += 4u)
+            {
+                const uint32_t v = getRegU32(ctx, 5) + i * kVertexSize;
+                const float w = 256.0f, h = 256.0f;
+                std::fprintf(stderr, "[hud] batch %d raster %08x %.0fx%.0f", batch, im2d::g_raster, w, h);
+                for (uint32_t k = 0; k < 4u; ++k)
+                    std::fprintf(stderr, " (%.2f,%.2f uv %.2f,%.2f)", read<float>(rdram, v + k * kVertexSize), read<float>(rdram, v + k * kVertexSize + 4u),
+                                 read<float>(rdram, v + k * kVertexSize + 0x10u) * w, read<float>(rdram, v + k * kVertexSize + 0x14u) * h);
+                std::fprintf(stderr, " owner %08x\n", batchOwner(rdram, ctx));
+            }
+        cutInside(rdram, getRegU32(ctx, 5), getRegU32(ctx, 6));
+    }
     around(rdram, ctx, kIndexed, [&] { g_indexed(rdram, ctx, runtime); });
 }
 } // namespace
@@ -158,7 +228,9 @@ void indexed(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
 void install(PS2Runtime &runtime, float k)
 {
     g_k = k;
-    if (k <= 1.0f)
+    const char *cut = std::getenv("TOA_HUD_CUT");
+    g_cut = !(cut && *cut == '0');
+    if (k <= 1.0f && !g_cut)
         return;
     g_primitive = runtime.lookupFunction(kPrimitive);
     g_indexed = runtime.lookupFunction(kIndexed);

@@ -493,7 +493,7 @@ namespace ps2_syscalls
             // Like the EE kernel, the stack is the last stackSize bytes of RAM. It used to end where that one begins,
             // which cut the size -1 heap (it ends at the stack, SetupHeap) short by stackSize: Tales of the Abyss
             // takes its heap up to 0x1FDB000 and found no memory.
-            sp = PS2_RAM_SIZE;
+            sp = PS2_RETAIL_RAM_SIZE;
         }
         else if (stack != 0u)
         {
@@ -546,7 +546,7 @@ namespace ps2_syscalls
         // PS2X_HEAP_TO_STACK=0 keeps the fixed 0x1F00000 end.
         static const bool heapToStack = [] { const char *v = std::getenv("PS2X_HEAP_TO_STACK"); return !v || *v != '0'; }();
         if (heapToStack && (heapSize == 0xFFFFFFFFu || heapSize == 0u) && g_mainThreadStackBase > heapBase &&
-            g_mainThreadStackBase <= PS2_RAM_SIZE)
+            g_mainThreadStackBase <= PS2_RETAIL_RAM_SIZE)
         {
             heapLimit = g_mainThreadStackBase & ~0xFu;
         }
@@ -595,7 +595,7 @@ namespace ps2_syscalls
     {
         (void)rdram;
         (void)runtime;
-        setReturnU32(ctx, PS2_RAM_SIZE);
+        setReturnU32(ctx, PS2_RETAIL_RAM_SIZE);
     }
 
     void InitTLB(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)

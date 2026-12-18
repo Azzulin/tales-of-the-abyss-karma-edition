@@ -1135,7 +1135,7 @@ PS2Runtime::PS2Runtime()
     m_guestHeapBlocks.clear();
     m_guestHeapBase = kGuestHeapDefaultBase;
     m_guestHeapEnd = kGuestHeapDefaultBase;
-    m_guestHeapLimit = std::min(kGuestHeapHardLimit, PS2_RAM_SIZE);
+    m_guestHeapLimit = std::min(kGuestHeapHardLimit, PS2_RETAIL_RAM_SIZE);
     m_guestHeapSuggestedBase = kGuestHeapDefaultBase;
     m_guestHeapConfigured = false;
     m_asyncCallbackStackFloor = ps2x::kernel_memory::kCallbackStackFloor;
@@ -1725,20 +1725,20 @@ bool PS2Runtime::loadELF(const std::string &elfPath)
         return false;
     }
 
-    if (maxLoadedRdramEnd > PS2_RAM_SIZE)
+    if (maxLoadedRdramEnd > PS2_RETAIL_RAM_SIZE)
     {
-        maxLoadedRdramEnd = PS2_RAM_SIZE;
+        maxLoadedRdramEnd = PS2_RETAIL_RAM_SIZE;
     }
 
-    const uint32_t paddedEnd = (maxLoadedRdramEnd > (PS2_RAM_SIZE - kGuestHeapSafetyPad))
-                                   ? PS2_RAM_SIZE
+    const uint32_t paddedEnd = (maxLoadedRdramEnd > (PS2_RETAIL_RAM_SIZE - kGuestHeapSafetyPad))
+                                   ? PS2_RETAIL_RAM_SIZE
                                    : (maxLoadedRdramEnd + kGuestHeapSafetyPad);
     const uint32_t suggestedHeapBase = alignGuestHeapValue(paddedEnd, kGuestHeapDefaultAlignment);
     {
         std::lock_guard<std::mutex> lock(m_guestHeapMutex);
         if (!m_guestHeapConfigured)
         {
-            const uint32_t hardLimit = std::min(kGuestHeapHardLimit, PS2_RAM_SIZE);
+            const uint32_t hardLimit = std::min(kGuestHeapHardLimit, PS2_RETAIL_RAM_SIZE);
             m_guestHeapSuggestedBase = std::min(suggestedHeapBase, hardLimit);
             m_guestHeapBase = m_guestHeapSuggestedBase;
             m_guestHeapEnd = m_guestHeapSuggestedBase;
@@ -2665,7 +2665,7 @@ uint32_t PS2Runtime::clampGuestHeapBase(uint32_t guestBase) const
     {
         normalized &= PS2_RAM_MASK;
     }
-    const uint32_t hardLimit = std::min(kGuestHeapHardLimit, PS2_RAM_SIZE);
+    const uint32_t hardLimit = std::min(kGuestHeapHardLimit, PS2_RETAIL_RAM_SIZE);
     return std::min(normalized, hardLimit);
 }
 
@@ -2673,12 +2673,12 @@ uint32_t PS2Runtime::clampGuestHeapLimit(uint32_t guestLimit) const
 {
     // No limit given: the conservative default end. An explicit limit (SetupHeap up to the main thread stack) may go
     // up to the end of RAM.
-    const uint32_t hardLimit = std::min(kGuestHeapHardLimit, PS2_RAM_SIZE);
+    const uint32_t hardLimit = std::min(kGuestHeapHardLimit, PS2_RETAIL_RAM_SIZE);
     if (guestLimit == 0u)
     {
         return hardLimit;
     }
-    return std::min(guestLimit, PS2_RAM_SIZE);
+    return std::min(guestLimit, PS2_RETAIL_RAM_SIZE);
 }
 
 void PS2Runtime::resetGuestHeapLocked(uint32_t guestBase, uint32_t guestLimit)
@@ -3036,9 +3036,9 @@ uint32_t PS2Runtime::reserveAsyncCallbackStack(uint32_t size, uint32_t alignment
 
     std::lock_guard<std::mutex> lock(m_asyncCallbackStackMutex);
     uint32_t top = m_asyncCallbackStackTop;
-    if (top > PS2_RAM_SIZE)
+    if (top > PS2_RETAIL_RAM_SIZE)
     {
-        top = PS2_RAM_SIZE;
+        top = PS2_RETAIL_RAM_SIZE;
     }
     top &= ~(kGuestHeapDefaultAlignment - 1u);
 
@@ -3463,7 +3463,7 @@ void PS2Runtime::run()
     }
     m_cpuContext.r[4] = _mm_setzero_si128();
     m_cpuContext.r[5] = _mm_setzero_si128();
-    m_cpuContext.r[29] = _mm_set_epi64x(0, static_cast<int64_t>(PS2_RAM_SIZE - 0x10u));
+    m_cpuContext.r[29] = _mm_set_epi64x(0, static_cast<int64_t>(PS2_RETAIL_RAM_SIZE - 0x10u));
     m_debugPc.store(m_cpuContext.pc, std::memory_order_relaxed);
     m_debugRa.store(static_cast<uint32_t>(_mm_extract_epi32(m_cpuContext.r[31], 0)), std::memory_order_relaxed);
     m_debugSp.store(static_cast<uint32_t>(_mm_extract_epi32(m_cpuContext.r[29], 0)), std::memory_order_relaxed);

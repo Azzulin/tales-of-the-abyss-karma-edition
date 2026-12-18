@@ -18,7 +18,7 @@ namespace ps2x::savestate
 
     // A check run before a state is loaded, while nothing of the machine has changed yet (internal hook, one slot; toa:
     // the disc image check, src/state_image.cpp). stateRdram / liveRdram: the state's and the running session's EE RAM,
-    // PS2_RAM_SIZE bytes each. stateElfSha1 / liveElfSha1: the executable digest the state was saved with (its ELFC
+    // PS2_RETAIL_RAM_SIZE bytes each. stateElfSha1 / liveElfSha1: the executable digest the state was saved with (its ELFC
     // footer) and this session's (setElfDigest); nullptr when absent (a state from an older build, or none set). The
     // check writes a log text (NUL-terminated) into reason when it has one.
     // Allow: load as usual (a reason is logged as a warning). Refuse: the load is not done, the game goes on untouched,

@@ -38,6 +38,7 @@
 #include "ps2_debug_panel.h"
 #include "runtime/gs/gs_pcsx2_backend.h"
 #if defined(TOA_HOST_UI)
+#include "battle_roster_ui.h"
 #include "host_ui.h"
 #endif
 #endif
@@ -72,7 +73,8 @@
 #include "title_scene.h"
 #include "battle_panels.h"
 #include "battle_free_run.h"
-#include "reserve_swap.h"
+#include "extended_ram.h"
+#include "battle_roster.h"
 #if defined(__APPLE__) && defined(__has_include)
 #if __has_include(<SDL3/SDL.h>)
 #define TOA_DISPLAY_AUTO_SDL3 1
@@ -1132,6 +1134,7 @@ int main(int argc, char *argv[])
             &debugPanel);
 #if defined(TOA_HOST_UI)
         toaHostUiInstall(); // ImGui on the SDL3 window when the native renderer presents there (n3 S5b)
+        toa::battle_roster::installUi();
 #endif
 #endif
         // Before initialize: its IOP reset reads the card paths, and the runtime's default is the cwd (mac-mcdirs).
@@ -1157,6 +1160,7 @@ int main(int argc, char *argv[])
         toa::fmv::install(); // the movies through src/fmv; TOA_FMV=ipu: CRI's player (finding 010)
         toa::cri_audio::install(); // TOA_CRI_AUDIO: CRI's music and voices (finding 013)
         toa::installHle(runtime);
+        toa::extended_ram::install(runtime); // 96 MB more for the game's heap
         toa::ee_native::install(runtime); // TOA_EE_NATIVE: native LZSS, memcpy, memset (finding 019)
         toa::se_bank_guard::install(runtime); // sound banks in the decompression buffer (finding 020)
         toa::save_thumb::install(runtime);    // the picture of a save, taken when the game opens its menu (sf-thumb)
@@ -1164,7 +1168,7 @@ int main(int argc, char *argv[])
         toa::wm_music::install(runtime);      // world map theme, Katsbert ferry .. Akzeriuth (issue 11)
         toa::fast_load::install(runtime); // field map changes without the drive's pace (finding 009)
         toa::battle_free_run::install(runtime); // battle: the left stick runs freely, the d-pad keeps the line
-        toa::reserve_swap::install(runtime);    // battle: a reserve takes a party slot mid-fight (docs/fork/reserve-swap.md)
+        toa::battle_roster::install(runtime);   // battle: the whole party present, reserves swapped in at once (docs/fork/battle-roster.md)
         toa::title_scene::install(runtime); // the Karma Edition title screen; after fast_load, whose map load it wraps
         toa::undub_talk::install(runtime); // undubbed image: the skits' talk keeps its voice
         toa::state_image::install(runtime); // a save state of another disc image is refused, not loaded

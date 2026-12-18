@@ -64,7 +64,7 @@ namespace
     uint32_t rd32(const uint8_t *rdram, uint32_t address)
     {
         uint32_t v = 0u;
-        address &= 0x1FFFFFFu;
+        address &= PS2_RAM_MASK;
         if (inRam(address, 4u))
             std::memcpy(&v, rdram + address, 4u);
         return v;
@@ -73,7 +73,7 @@ namespace
     uint32_t rd16(const uint8_t *rdram, uint32_t address)
     {
         uint16_t v = 0u;
-        address &= 0x1FFFFFFu;
+        address &= PS2_RAM_MASK;
         if (inRam(address, 2u))
             std::memcpy(&v, rdram + address, 2u);
         return v;
@@ -81,7 +81,7 @@ namespace
 
     uint32_t rd8(const uint8_t *rdram, uint32_t address)
     {
-        address &= 0x1FFFFFFu;
+        address &= PS2_RAM_MASK;
         return inRam(address, 1u) ? rdram[address] : 0u;
     }
 
@@ -98,14 +98,14 @@ namespace
         const uint32_t ra = GPR_U32(ctx, 31);
         if (ra < kOverlayLo || ra >= kOverlayHi || rd32(rdram, kOverlayId) != 3u || rd32(rdram, kCurMap) != kWorldMap)
             return 0u;
-        const uint32_t table = rd32(rdram, kVarTable) & 0x1FFFFFFu;
+        const uint32_t table = rd32(rdram, kVarTable) & PS2_RAM_MASK;
         if (table == 0u || !inRam(table, (kMusicVar + 3u) * 8u))
             return 0u;
         for (uint32_t i = 0u; i < 3u; ++i)
             if (var(rdram, table, kMusicVar + i) != 0u)
                 return 0u;
         const uint32_t story = var(rdram, table, kStoryVar);
-        const uint32_t work = rd32(rdram, kWork) & 0x1FFFFFFu;
+        const uint32_t work = rd32(rdram, kWork) & PS2_RAM_MASK;
         const uint32_t vehicle = (work != 0u && inRam(work + kVehicleOff, 1u)) ? rd8(rdram, work + kVehicleOff) : 0u;
         if (story < kStoryLo || story >= kStoryHi)
         {

@@ -18,7 +18,7 @@ namespace ps2x::pnach
 {
     namespace
     {
-        constexpr uint32_t kRamSize = 32u * 1024u * 1024u;
+        constexpr uint32_t kRamSize = 128u * 1024u * 1024u;
         using List = std::vector<Patch>;
 
         // The patches in use: replaced as a whole by a reload (watcher thread), read at every vblank (EE thread).
@@ -104,7 +104,7 @@ namespace ps2x::pnach
             template <typename T>
             T read(uint32_t address) const
             {
-                address &= 0x01FFFFFFu;
+                address &= (kRamSize - 1u);
                 T value{};
                 if (address + sizeof(T) <= kRamSize)
                     std::memcpy(&value, rdram + address, sizeof(T));
@@ -114,7 +114,7 @@ namespace ps2x::pnach
             template <typename T>
             void write(uint32_t address, T value)
             {
-                address &= 0x01FFFFFFu;
+                address &= (kRamSize - 1u);
                 if (address + sizeof(T) > kRamSize)
                     return;
                 std::memcpy(rdram + address, &value, sizeof(T));

@@ -13,25 +13,23 @@ The owner's current requests, in their order:
 
 1. **Free run without holding L2: done** (below, "Changed from upstream"). Waiting for the owner to try it by hand with Luke on
    manual or semi-auto (their save has him on auto, where it never applies).
-2. **Swapping a character for a reserve in the middle of a battle: works with every character tried (Luke, Tear, Jade, Anise, Asch).**
-   The crash after Jade was our SLZ decoder, solved on 2026-12-18. Everything known is in [reserve-swap.md](reserve-swap.md).
-   - Code: `src/reserve_swap.*`, still started from the pad FIFO only, `!cmd swap SLOT ID` (party slot 0..3, character id 1..7).
-   - 64 swaps in one fight: no crash, no leak; a fight ended with Jade and Tear in, back to the field (runs r31, r32).
-   - **Next:** the pad combination (L2 + d-pad) and the plan's rules (`../toa-recomp/docs/PLAN.md`, section 6, "Group C": 8 s
-     interval, no invulnerability on entry, fallen reserves cannot be called), the weapon costume cases, experience after a swap.
-   - Debug switches: `TOA_SWAP_TRACE=1` (each guest call of a swap), `TOA_RAM_GUARD="FROM-TO,..."` (who writes in those ranges of EE
-     RAM, from the first swap on), `TOA_SWAP_CHECK=1` (0x570000..0x580000 compared after each call).
-3. **HUD artifacts in battle "that show sometimes": found and fixed on 2026-12-18; waiting for the owner to confirm in play.** Parts of
-   numbers and letters showed out of place for one frame (Guy's TP, "TIME" and "GRADE" on the results screen). The 16:9 squeeze
-   of the 2D (`src/widescreen.h`) changes the vertices before RenderWare's Im2D handler and puts them back after it; a thread
-   switch or interrupt inside the handler ended the call half way, the vertices were put back too early and the rest was drawn
-   unsqueezed. Now `ps2x::EeHold` (`runtime/ee_hold.h`) lets the handler run to its end (at most 300,000 cycles).
-   - Same battle, 100 s each: with `PS2X_EE_HOLD=0` (as before) over 1,000 calls cut half way and, in 90 pictures in a row, Luke's
-     "166" outside its box for one field (run r33); with the fix none cut (r34), and none in r35 with three swaps, 150 pictures.
-   - 39 s of that battle: 15 presents over 20 ms before, 0 after (one run each, so part of it may be chance).
-   - The log says `[widescreen] 2D draw calls cut half way` if it ever happens again.
-   - Not looked into: small dark specks above the HUD boxes and thin lines by the results labels, the same in every frame (likely
-     the edge of a texture at 3x). Whole boxes that jump are the game's own shake when a member is hit.
+2. **The whole party in every battle: done on 2026-12-18**, with the pad, the rules and cards on the screen ([battle-roster.md](battle-roster.md)).
+   Replaces the first swap (reserve-swap.md, now history; `src/reserve_swap.*` is gone). It rests on **128 MB of EE RAM**
+   (`src/extended_ram.*`). Checked:
+   - all seven characters, also Guy, Anise and Asch as reserves; 110 random swaps in 50 s in any state, twice, once with every
+     allocation above 32 MB (`TOA_EXT_RAM=only`); 11 battles in a row in two runs (200 swaps), won and lost, back to the field;
+   - frame times with a swap a second against the roster off: 16.64 and 16.63 ms, two presents of 3,366 over 20 ms (20.1, 20.7);
+   - HP and TP stay with each one across swaps.
+   Not checked: experience of those who left, sounds and voices by ear, two players, story battles with an event line-up, the weapon
+   costume cases (`0x6A1790`), a state saved in a battle (loading one in a battle freezes the picture anyway, "Next" 1).
+3. **HUD and 2D at 16:9**, all found on 2026-12-18; waiting for the owner to confirm in play:
+   - numbers and letters out of place for one frame: a thread switch in the middle of a 2D call (`runtime/ee_hold.h`);
+   - dark specks over the numbers and thin lines by the boxes: the filter read the next piece of the sheet; each piece is now drawn
+     from its first texel's centre to its last's (`cutInside` in `src/battle_panels.cpp`; `TOA_HUD_CUT=0` is the game's way);
+   - **the breaking glass that opens a battle** was squeezed into the 4:3 middle with white at the sides: pieces of the screen drawn over
+     their own place are no longer squeezed (`screenPiece` in `src/widescreen.h`; `TOA_SCREEN_PIECES=squeeze` shows the old way).
+   - Diagnosis: `TOA_HUD_LOG=N`, `TOA_SCREEN_PIECES=shots`. The straight edges in "Turbulence" are the arte's own cylinders, as far as
+     the pictures tell; not compared with PCSX2.
 
 Test set-up that works: `build\runs\r14\run.bat` (16:9, 3x, 60 fps cap) or a later run folder; 25 s after start `!load` (the
 ruins), then `!poke BD0C88 61`, `!poke BD0C8C 15B`, `!poke 6D2C0C 80060008` (a battle against two Ligan, a Knight Replica and a
@@ -80,7 +78,10 @@ Battle addresses (USA build):
 | **HUD pieces out of place for one frame**: the checkpoints wait while a hook's 2D call runs | `runtime/.../runtime/ee_hold.h`, `ps2_runtime.cpp`, `src/widescreen.h`, `src/battle_panels.cpp` |
 | Pad FIFO `!shots N`: pictures of the next N fields | `ps2_host_input.cpp`, `src/render/gs_native_backend.cpp` |
 | `TOA_RAM_GUARD`: names who writes in given ranges of EE RAM (diagnosis, Windows) | `src/ram_guard.*` |
-| **Reserve swap, in progress**: `!cmd swap SLOT ID` replaces a party member mid-fight (hide, clean-up, model, animations, weapon, set-up; reserves kept loaded at the battle's start). No pad combination or rules yet | `src/reserve_swap.*`; FIFO `!cmd` in `ps2_host_input.cpp`, `ps2_save_state.*` |
+| **128 MB of EE RAM**, 96 of them added to the game's own heap; states made before load | `src/extended_ram.*`, `runtime/.../ps2_memory.h`, `ps2_save_state.cpp` |
+| **The whole party in every battle**: reserves as parked fighters, swapped at once with L2 and the d-pad | `src/battle_roster.*`, `src/battle_files.*` |
+| Overlay layers over the game's picture; the reserves' cards | `src/host_ui.*`, `src/battle_roster_ui.*` |
+| **16:9**: screen pieces (the battle's opening) keep their place; HUD pieces do not read past their cut | `src/widescreen.h`, `src/battle_panels.cpp` |
 | Pad FIFO `!shot`: the native renderer saves the next field in `PS2X_SCREENSHOT_DIR` (works with the game window covered) | `ps2_host_input.cpp`, `ps2_save_state.*`, `src/render/gs_native_backend.cpp` |
 | Pad FIFO `!dump PATH`: all 32 MB of EE RAM to a file, on the EE thread |  `runtime/.../ps2_host_input.cpp`, `ps2_save_state.*` |
 | Pad FIFO `!poke8 ADDRESS VALUE` (one byte) | `runtime/.../ps2_host_input.cpp`, `ps2_save_state.*` |
@@ -102,7 +103,6 @@ jump on d-pad up, backstep, magic guard, artes by direction while running, semi-
 
 ## Next
 
-0. Reserve swap in battle: see "Resume here" and [reserve-swap.md](reserve-swap.md).
 1. A state load during a battle freezes the picture ([EVALUATION.md](EVALUATION.md), problem 2).
 2. From toa-recomp, still to bring: the route player and the comparison with PCSX2 (pictures and RAM at a pad read;
    `src/debug/route.cpp`, `tools/run_route.py`, `tools/reference/pcsx2.py`), the compressed texture packs in VRAM (`src/texture_pack.cpp`,
@@ -128,3 +128,6 @@ jump on d-pad up, backstep, magic guard, artes by direction while running, semi-
 | Decoding the game's SLZ files with a window of zeros (`../toa-recomp/tools/analysis/slz.py`, not corrected there) | a few wrong bytes in some files; use `lzss` in `src/render/gs_tex_disc.cpp` or `unslz` in `src/reserve_swap.cpp` |
 | Pressing Cross ten times to leave the results screen in the ruins | the party stands at a save point: it opened the save menu (on "No", nothing written) |
 | A host hook that changes guest memory, calls the original function and puts it back | a checkpoint inside makes the call return half way, and it resumes in the original, not the hook: hold it with `ps2x::EeHold`, or check `ctx->pc` |
+| Reading a battle sheet's size from its raster (+0xC, +0x10) | it is the palettes' (16x2): the sheets are 256 a side |
+| Starting a battle by poke while another one runs | CRI's sound code writes through a null handle: wait for the field first |
+| Changing `runtime/ps2_memory.h` or `ps2_runtime_macros.h` | everything is compiled again, about an hour (the VU1 programs take most of it) |

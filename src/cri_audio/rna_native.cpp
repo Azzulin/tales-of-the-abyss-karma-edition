@@ -46,7 +46,7 @@ namespace toa::cri_audio
 
         uint8_t *g_rdram = nullptr;
 
-        uint8_t *ram(uint32_t address) { return g_rdram + (address & 0x01FFFFFFu); }
+        uint8_t *ram(uint32_t address) { return g_rdram + (address & PS2_RAM_MASK); }
         uint8_t r8(uint32_t address) { return *ram(address); }
         uint32_t r32(uint32_t address) { uint32_t v; std::memcpy(&v, ram(address), 4u); return v; }
         int32_t s32(uint32_t address) { return static_cast<int32_t>(r32(address)); }
@@ -89,8 +89,8 @@ namespace toa::cri_audio
                         }
                 }
                 const uint32_t sjd = r32(a + 4u);
-                const uint32_t adxb = (sjd >= 0x00100000u && sjd < 0x02000000u) ? r32(sjd + 4u) : 0u;
-                if (adxb < 0x00100000u || adxb >= 0x02000000u)
+                const uint32_t adxb = (sjd >= 0x00100000u && sjd < PS2_RAM_SIZE) ? r32(sjd + 4u) : 0u;
+                if (adxb < 0x00100000u || adxb >= PS2_RAM_SIZE)
                 {
                     if (why)
                         std::snprintf(text, sizeof text, "ADXT %u, no ADXB (class not known)", i);
@@ -113,10 +113,10 @@ namespace toa::cri_audio
         // +0x28 / +0x30 taken from lane 0 / 1, +0x2c / +0x34 put to lane 0 / 1.
         bool isRingSj(uint32_t sj)
         {
-            if (sj == 0u || (sj & 3u) != 0u || (sj & 0x01FFFFFFu) + 0x40u > 0x02000000u)
+            if (sj == 0u || (sj & 3u) != 0u || (sj & PS2_RAM_MASK) + 0x40u > PS2_RAM_SIZE)
                 return false;
             const uint32_t vtable = r32(sj);
-            return vtable != 0u && (vtable & 0x01FFFFFFu) + 0x40u <= 0x02000000u && r32(vtable + 0x18u) == kSjrbfGetChunk &&
+            return vtable != 0u && (vtable & PS2_RAM_MASK) + 0x40u <= PS2_RAM_SIZE && r32(vtable + 0x18u) == kSjrbfGetChunk &&
                    r32(sj + 0x20u) != 0u && r32(sj + 0x20u) <= 0x100000u;
         }
 
@@ -1382,7 +1382,7 @@ namespace toa::cri_audio
             g_loopCheckLast = result;
             ++g_loopCheckLogged;
             const uint32_t base = r32(TOA_A(0x005D802Cu));
-            const uint32_t player = (base >= 0x00100000u && base < 0x02000000u) ? r32(base + 0x10Cu) : 0u;
+            const uint32_t player = (base >= 0x00100000u && base < PS2_RAM_SIZE) ? r32(base + 0x10Cu) : 0u;
             double lead = 0.0;
             int streams = 0;
             {
@@ -1417,7 +1417,7 @@ namespace toa::cri_audio
             ++g_lpCntReads;
             if (count > 0)
             {
-                const bool valid = adxt >= 0x00100000u && adxt < 0x02000000u;
+                const bool valid = adxt >= 0x00100000u && adxt < PS2_RAM_SIZE;
                 const uint32_t sj = valid ? r32(adxt + 0x18u) : 0u;
                 bool realTime = false;
                 {

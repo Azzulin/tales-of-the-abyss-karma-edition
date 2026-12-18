@@ -43,7 +43,7 @@ namespace
     constexpr uint32_t kSlotSize = 0x24u;
     constexpr uint32_t kFrame = 0x30u;          // ra, a0-a3 (64 bits each), the fields waited so far
     constexpr uint32_t kMaxFields = 600u;       // 10 s: an upload that takes longer is stuck for another reason
-    constexpr uint32_t kRamSize = 0x02000000u;
+    constexpr uint32_t kRamSize = PS2_RAM_SIZE;
     constexpr uint32_t kBankMagic = 0x32455369u; // "iSE2"
     constexpr uint32_t kRegister = TOA_A(0x118530u);        // register(a0 = slot or 0, a1 = bank): the slot's number
     constexpr uint32_t kLoaderReturn = TOA_A(0x68DED8u);    // the battle loader's (BTL 0x68DA60) call of it returns here
