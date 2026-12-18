@@ -30,12 +30,18 @@ The owner's current requests, in their order:
    - stress with `tools/battle_stress.py`: about 400 swaps in 13 formations, the last 90 on the final code; frame times as without the roster (mean 16.63 ms, none over 22).
    Not checked: these fights inside the story itself (the tests start them from the ruins), sounds and voices by ear, two players, the
    weapon costume cases (`0x6A1790`), a state saved in a battle (loading one in a battle freezes the picture anyway, "Next" 1).
-3. **Markers and a better journal: first version done on 2026-12-18** ([guide.md](guide.md)). The story's next place is read from the game's own
+3. **Markers, side quests and a better journal: done on 2026-12-18** ([guide.md](guide.md)). The story's next place is read from the game's own
    scripts; a marker leads there map by map, L3 opens a journal over the stopped game. Checked in the pictures of test runs: an area in
    the Meggiora Highlands, exits (Daath, the highlands), the world map (Daath, Belkend), people in Sheridan and Daath's cathedral, the
    journal's pages; frame times with and without it are the same (16.64, 16.63 ms). **Not checked**: L3 and the journal's buttons on a real pad (tests
-   use the FIFO and `PS2X_PANEL_SCRIPT`), flying the Albiore, a whole chapter played by its markers. **Open**: side quests with their
-   deadlines, a mark on the world map's small map.
+   use the FIFO and `PS2X_PANEL_SCRIPT`), flying the Albiore, a whole chapter played by its markers.
+   - **Side quests** (added later the same day): 108, with what is open, not ready, done and missed, read from the scripts with the running game's
+     flags; teal marks on their people and places, a "Last chance" line before one closes. Compared with the test save's inventory only; seen in
+     pictures: the journal's pages, a mark in Grand Chokmah, the line (with the story's step set by hand).
+   - **The world map's small map**: the story's next place in gold, towns with open side quests in teal. Seen on foot outside Daath, where the gold
+     mark lies on the game's own dot of the Meggiora Highlands; frame times there are the same with and without the guide (16.635 ms).
+   - **Open**: things to examine have no mark, the small map in flight was not seen, the atlas (R3) has no marks.
+   - Battles after it: formation 15B won twice with 25 swaps; the run over other formations was cut short (its window was closed), not repeated.
 4. **HUD and 2D at 16:9**, all found on 2026-12-18; waiting for the owner to confirm in play:
    - numbers and letters out of place for one frame: a thread switch in the middle of a 2D call (`runtime/ee_hold.h`);
    - dark specks over the numbers and thin lines by the boxes: the filter read the next piece of the sheet; each piece is now drawn

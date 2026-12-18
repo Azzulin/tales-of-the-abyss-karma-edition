@@ -52,6 +52,10 @@ constexpr uint32_t kWorldParty = TOA_A(0x685FF0u); // the world map's mover of t
 constexpr uint32_t kSysPtr = TOA_A(0x5D802Cu), kGamePtr = TOA_A(0x5D7808u), kPadsPtr = TOA_A(0x5D8078u);
 constexpr uint32_t kMap = TOA_A(0x5D7AE0u), kScenePtr = TOA_A(0x5D7AE4u), kMapNames = TOA_A(0x5D7B10u), kVariables = TOA_A(0x5F4FC0u);
 constexpr uint32_t kWorldPtr = TOA_A(0x5D9008u), kWorldPosition = 0x574u;
+// The world map's 150 pieces on the screen (drawn by 0x66ACF0): +9 what, +0xB drawn, +0x10/+0x14 x/y, +0x3B alpha,
+// +0x30 to +0x58 the texture's corners, +0x60 scale. The maps' texture is the whole world, which goes round.
+constexpr uint32_t kPieces = 0x6D11Cu, kPieceSize = 0xA8u, kPieceCount = 150u, kRoundMap = 0x12u, kWholeMap = 0x13u;
+constexpr float kWorldSize = 108800.0f;
 constexpr uint32_t kSynopsis = TOA_A(0x5406D0u); // the Synopsis: {title, condition, parts {., ., first step, last, text}...}
 constexpr uint32_t kMaps = 650u, kModeField = 6u, kModeWorld = 9u;
 // The scene: its trigger table (+8: 80 entries of 52 bytes: type, id, +0xC shape, +0xD off, +0x18 points) and its objects.
@@ -274,7 +278,9 @@ void plan(uint32_t step, int32_t map)
             else
                 story->objective = arrived ? story->here + ": the story goes on here" : "Go to " + where;
             for (int32_t m : way.maps)
-                if (std::string n = m >= story_index::kWorld ? "World map" : mapName(m); !n.empty() && (story->route.empty() || story->route.back() != n))
+                if (m >= story_index::kWorld && map >= story_index::kWorld)
+                    continue; // another layer of the world map: to the player the same one
+                else if (std::string n = m >= story_index::kWorld ? "World map" : mapName(m); !n.empty() && (story->route.empty() || story->route.back() != n))
                     story->route.push_back(std::move(n));
             if (!arrived)
                 g_plan.exits = way.exits;
@@ -382,6 +388,69 @@ void sides(View &v, uint32_t scene, bool world, float x, float z)
     }
 }
 
+// The places with open side quests inside, for the maps of the world: the way in is the world map's own.
+void towns(View &v)
+{
+    static std::shared_ptr<const side_quests::List> made;
+    static int32_t madeOn = -1;
+    static std::vector<View::Town> kept;
+    const story_index::Index *index = story_index::get();
+    const int32_t map = story_index::worldScript(static_cast<int32_t>(r32(kMap)));
+    if (v.sides && index && (v.sides != made || map != madeOn))
+    {
+        made = v.sides, madeOn = map;
+        kept.clear();
+        const uint32_t step = storyStep();
+        std::map<std::string, std::set<const side_quests::Quest *>> open; // by area
+        for (const side_quests::Quest &q : *v.sides)
+            if (q.status == side_quests::Status::Open)
+                for (const side_quests::Where &w : q.where)
+                    if (w.map >= 0 && w.map < static_cast<int32_t>(index->areas.size()))
+                        open[index->areas[w.map]].insert(&q);
+        for (const story_index::Exit &e : index->exits)
+        {
+            if (e.map != map || step < e.first || step > e.last || e.to < 0 || e.to >= static_cast<int32_t>(index->areas.size()))
+                continue;
+            const auto it = open.find(index->areas[e.to]);
+            const story_index::Place *place = it == open.end() ? nullptr : placeOf(*index, e.id);
+            if (!place)
+                continue;
+            kept.push_back({place->x, place->z, static_cast<uint32_t>(it->second.size())});
+            if (g_log)
+                std::fprintf(stderr, "[guide] on the world map: %s, %zu side quests\n", place->name.c_str(), it->second.size());
+            open.erase(it); // one way in is enough
+        }
+    }
+    v.towns = kept;
+}
+
+// Where the game's maps of the world are on the screen, whatever their zoom.
+void maps(View &v, float x, float z)
+{
+    const uint32_t pieces = r32(kWorldPtr) + kPieces;
+    for (uint32_t i = 0; i < kPieceCount; ++i)
+    {
+        const uint32_t e = pieces + i * kPieceSize;
+        const uint32_t what = g_rdram[(e + 9u) & PS2_RAM_MASK], alpha = g_rdram[(e + 0x3Bu) & PS2_RAM_MASK];
+        if ((what != kRoundMap && what != kWholeMap) || g_rdram[(e + 0xBu) & PS2_RAM_MASK] != 1u || alpha == 0u)
+            continue;
+        View::Map &m = what == kRoundMap ? v.round : v.whole;
+        m.alpha = std::min(1.0f, static_cast<float>(alpha) / 128.0f);
+        m.x = rf(e + 0x10u), m.y = rf(e + 0x14u);
+        // At scale 1 half of the world is 102.4 by 119.5 of the screen; the whole map is the same picture uncut, twice that.
+        const float sx = rf(e + 0x60u), sy = rf(e + 0x64u);
+        float part = 1.0f; // the zoom: how much of the half the corners leave
+        if (what == kRoundMap)
+            part = std::abs(rf(e + 0x3Cu) - rf(e + 0x30u)) / 0.5f;
+        if (!(part > 0.01f && part < 4.0f))
+            part = 1.0f;
+        m.perX = 204.8f * sx / kWorldSize / part;
+        m.perY = 238.93f * sy / kWorldSize / part;
+        if (what == kRoundMap)
+            m.worldX = x, m.worldZ = z;
+    }
+}
+
 void update()
 {
     ++g_sincePlayer;
@@ -440,6 +509,8 @@ void update()
                 offer(Mark::Way, e.trigger, e.id);
         v.label = g_plan.label;
         sides(v, scene, world, x, z);
+        if (world)
+            towns(v), maps(v, x, z);
         const uint32_t pads = r32(kPadsPtr);
         if (pointer(pads) && (r32(pads + 0x40u) & g_button) != 0u)
             g_openJournal.store(true, std::memory_order_release);

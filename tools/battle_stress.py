@@ -72,7 +72,7 @@ for formation in formations:
     seen = text()[mark:]
     failed = game.poll() is not None or 'missing-target' in seen
     print(formation, '%.0f s' % (time.time() - start), {'6': 'NOT ENDED', '11': 'lost'}.get(state, 'won'), seen.count('] swap '), 'swaps',
-          seen.count('cut short'), 'cut', seen.count('no swap'), 'refused', 'CRASH' if failed else '', flush=True)
+          seen.count('cut short'), 'cut', seen.count('no swap'), 'refused', 'window closed by hand' if 'window close requested' in seen else 'CRASH' if failed else '', flush=True)
     if state == '6':
         for _ in range(3):
             send('!shot'); send('!cmd roster'); time.sleep(1.5)

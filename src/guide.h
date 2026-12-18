@@ -42,6 +42,19 @@ struct View // a copy a frame; any thread
         float distance = 0.0f;
     };
     std::vector<Side> sidesHere;
+    struct Town // on the world map: a place with open side quests inside
+    {
+        float x = 0.0f, z = 0.0f;
+        uint32_t quests = 0u;
+    };
+    std::vector<Town> towns;
+    struct Map // one of the game's own maps of the world, as it is on the screen now: the round one, or the whole one
+    {
+        float alpha = 0.0f;            // 0: not shown
+        float x = 0.0f, y = 0.0f;      // its middle, in the game's 512 by 448
+        float perX = 0.0f, perY = 0.0f; // of those for a unit of the world
+        float worldX = 0.0f, worldZ = 0.0f; // what the middle shows
+    } round, whole;
     bool roaming = false;               // the party can be moved: markers show
     bool world = false;                 // on the world map
     Mark mark = Mark::None;

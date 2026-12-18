@@ -405,6 +405,50 @@ void drawSides(ImDrawList &list, const Picture &p, const View &v, float a)
     }
 }
 
+// On the game's own maps of the world: where the story goes, and the places with something open for a side quest. The
+// round map ends at its rim: the story's place stays on it, as a direction.
+void drawMap(ImDrawList &list, const Picture &p, const View &v, const View::Map &m, bool round, float a)
+{
+    if (m.alpha <= 0.0f || a <= 0.0f)
+        return;
+    constexpr float kWorldSize = 108800.0f, kRim = 46.0f; // of 512; the rim's inside
+    const float u = p.h / 1080.0f, unitY = p.h / 448.0f, unitX = p.h * (4.0f / 3.0f) / 512.0f; // the game's 4:3, in the middle
+    a *= m.alpha;
+    auto at = [&](float x, float z, bool keep, ImVec2 &c) {
+        float dx = x - m.worldX, dz = z - m.worldZ;
+        if (round)
+            dx -= kWorldSize * std::round(dx / kWorldSize), dz -= kWorldSize * std::round(dz / kWorldSize);
+        float sx = dx * m.perX * unitX, sy = dz * m.perY * unitY;
+        const float rim = kRim * unitX, d = std::hypot(sx, sy);
+        if (round && d > rim)
+        {
+            if (!keep)
+                return false;
+            sx *= rim / d, sy *= rim / d;
+        }
+        c = ImVec2(p.x + p.w * 0.5f + (m.x - 256.0f) * unitX + sx, p.y + m.y * unitY + sy);
+        return true;
+    };
+    ImVec2 c;
+    auto side = [&](float x, float z) {
+        if (!at(x, z, false, c))
+            return;
+        const float r = 7.5f * u;
+        list.AddNgonFilled(c, r * 1.45f, fade(IM_COL32(14, 40, 46, 255), a), 4);
+        list.AddNgonFilled(c, r, fade(kTeal, a), 4);
+    };
+    for (const View::Town &t : v.towns)
+        side(t.x, t.z);
+    for (const View::Side &s : v.sidesHere)
+        side(s.at[0], s.at[2]);
+    if (v.mark != Mark::None && at(v.at[0], v.at[2], true, c))
+    {
+        const float wave = static_cast<float>(std::fmod(ImGui::GetTime(), 1.8) / 1.8);
+        list.AddCircle(c, (8.0f + 18.0f * wave) * u, fade(kGold, a * (1.0f - wave)), 0, 2.5f * u);
+        diamond(list, c, 9.0f * u, a);
+    }
+}
+
 // A side quest the next events of the story will close: told once.
 void warn(const View &v)
 {
@@ -479,6 +523,8 @@ void draw(ImDrawList &list, float width, float height)
     sidesShown = std::clamp(sidesShown + (sides ? by * 0.6f : -by), 0.0f, 1.0f);
     if (sides)
         drawSides(list, p, g_now, sidesShown);
+    if (g_now.world && !g_journal.open)
+        drawMap(list, p, g_now, g_now.round, true, 1.0f), drawMap(list, p, g_now, g_now.whole, false, 1.0f);
     warn(g_now);
     if (g_markShown > 0.0f)
         drawMark(list, p, last);

@@ -20,11 +20,13 @@ namespace toa::story_index
 {
 namespace
 {
-constexpr uint32_t kVersion = 8u;
+constexpr uint32_t kVersion = 10u;
 constexpr int64_t kUnknown = INT64_MIN, kStoryAddress = INT64_MIN + 1;
 constexpr uint32_t kStoryVar = 0x88u, kFirstStep = 1001000u;
 constexpr uint32_t kChangeMap = 0x403u; // (map, x, y, z, facing); to the world map (8000, entrance, 0, 0, 0)
 constexpr uint32_t kChangeWorld = 0x4AEu; // (8002, entrance, ...): to another layer of the world map, as from the Meggiora Highlands
+constexpr uint32_t kFieldCommand = 0x4B9u; // the world map's own command; (1, 8002, entrance, ...): to another layer, as into the Meggiora Highlands
+bool layer(int64_t v) { return v >= kWorld && v <= 8004; }
 bool leaves(uint32_t op) { return op == kChangeMap || op == kChangeWorld; }
 
 // One map's script. Header: +0x28 functions, +0x30 their table (40 bytes each: +0 not 0 for the map's main function, +4 arguments, +0x10 offset in the code, +0x14
@@ -112,6 +114,9 @@ public:
                     open.push_back(x.c / 40u);
                 else if (x.op == 2u && x.a == 1u && x.b >= 1000000u && x.b < 5000000u)
                     steps.insert(x.b);
+                else if (x.op == 2u && x.a == 1u && x.b == 1u && i + 1u < w.first + w.count && i + 1u < m.code.size() && m.code[i + 1u].op == 2u &&
+                         m.code[i + 1u].a == 1u && layer(m.code[i + 1u].b)) // kFieldCommand's beginning
+                    r.acts = true;
                 else if (leaves(x.op) || storyAddress(x))
                     r.acts = true;
             }
@@ -281,12 +286,14 @@ public:
                         arguments[i] = pop();
                     if (leaves(x.op) && !arguments.empty() && known(arguments[0]))
                         out.effects.insert({false, 0, arguments[0]});
+                    else if (x.op == kFieldCommand && arguments.size() > 2u && arguments[0] == 1 && layer(arguments[1]))
+                        out.effects.insert({false, 0, arguments[1]});
                     s.stack.push_back(kUnknown);
                 }
                 else if (x.op != 0x16u)
                     s.stack.push_back(kUnknown);
-                if (s.stack.size() > 12u)
-                    s.stack.erase(s.stack.begin(), s.stack.end() - 12);
+                if (s.stack.size() > 16u) // the longest command takes 13
+                    s.stack.erase(s.stack.begin(), s.stack.end() - 16);
             }
         }
         if (out.ends.empty())

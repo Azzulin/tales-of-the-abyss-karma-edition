@@ -26,7 +26,7 @@ An instruction is four words. The interpreter is `0x21DE00` (operations by the t
 | 0x3ED and up | the game's commands (a: number of arguments), dispatched by `0x269730`, table at 0x576780 |
 
 Commands used here: `0x3ED`, `0x3EF` and others declare a trigger area (id, points, height); `0x403` changes the map (map, x, y, z, facing; for the
-world map 8000 and an entrance); `0x4AE` goes to another layer of the world map (8002, entrance).
+world map 8000 and an entrance); `0x4AE` goes to another layer of the world map (8002, entrance); on the world map itself `0x4B9` does.
 
 ## The index (`src/story_index.*`)
 
@@ -34,7 +34,7 @@ Each function with a trigger, and those that run when a map is entered, are foll
 decided, at any other condition both ways are taken. That gives what sets the next step, and where each exit leads in which
 steps. For a step, the goal is the smallest next one; scenes that would play over many steps only count when nothing nearer does.
 
-In the USA game: 607 steps, 2,136 ways, 175 entrances on the world map (`FD_COLI_DATA.CB7`, 212 bytes each: name, +0x80 id, +0x8C position).
+In the USA game: 607 steps, 2,156 ways, 175 entrances on the world map (`FD_COLI_DATA.CB7`, 212 bytes each: name, +0x80 id, +0x8C position).
 From the first step the goals lead on without a gap to 4039090, in the last dungeon. A way over the maps exists from each goal
 to the next for 543 of 590; most others are moves the story makes by itself (the Tartarus, the Albiore).
 
@@ -62,8 +62,52 @@ there and the newest part of the Synopsis; below are its chapters, the newest fi
 
 `[Game] Guide = 0` (`TOA_GUIDE=0`) turns all of it off. `TOA_GUIDE_LOG=1` logs each plan.
 
+## Side quests (`src/side_quests.*`)
+
+`side_quests.inc` is the only part written by hand: 108 rows {library function, a, b, title, reward, hint}. The reward is what the scripts give by
+a call that can be recognised: a title (75: character, title), an arte (85), a recipe (126), an item (58, 66), gald (62). The text is ours;
+where, when and whether come from the scripts.
+
+The index keeps the scripts of the 216 events that give such a reward or set a flag another of them asks for. A thread at the lowest priority
+follows them with the running game's own state (about 7 s each time it changes; the flags are looked at twice a second):
+
+| What | Where |
+|---|---|
+| Flags | bits at G+0x58 (`0x40B` sets, `0x40C` clears, `0x40D` tests); variables at `*(0x5F4FC0) + 8 * n + 4` |
+| Titles; recipes | character c's record G+0x690 + c * 0x350, +0x14 bits; G+0x2110 bits |
+| Items | G+0x3DF + id, one byte each |
+
+| Status | When |
+|---|---|
+| open | the event would give the reward now, or an earlier event of the chain is there ("first"), **and** the script puts its person or area on the map now |
+| not ready | the step of the story is right, something else is missing |
+| later | only at a later step, or in an area the story has not come to: the journal does not name it |
+| done | the title, recipe or item is there, or only the event's own flags are in the way |
+| missed | it was possible at an earlier step only |
+| ? | not decided (5 of 108 in the test save): the journal leaves it out |
+
+An area counts as reached when the story stays there (two goals within five steps), as Eldrant is shown in a scene long before. `until` is the first
+later step at which an open quest is gone; with four or fewer events of the story left a line warns "Last chance".
+
+On a map, the open ones' people and places carry a teal mark with the title.
+
+## The world map's small map
+
+The world map's pictures on the screen are 150 pieces of 0xA8 bytes at `*(0x5D9008) + 0x6D11C`, drawn by `0x66ACF0`: +9 what it is, +0xB drawn, +0x10/+0x14
+position in 512 by 448, +0x30.. the texture's corners, +0x3B alpha, +0x60/+0x64 scale. 0x12 is the round map, 0x13 the same map whole, 0x23 to 0x52 the
+game's dots. The map's texture is the whole world, 108,800 units, and the round map shows half of it across, 102.4 by 119.5 of the screen at
+scale 1; the dots' own table is 256 + world / 212.5, which agrees with the entrances' positions to a tenth of a point (Daath Bay: 51.0, 185.1 against 50.9, 185.2).
+
+On it: the story's next place in gold (at the rim, as a direction, when it is further away) and in teal each town with an open side quest inside. The place
+follows the game's own pieces, so also their fading and zoom.
+
+The world map's own command `0x4B9` with (1, 8002, entrance, ...) goes to another layer, as into the Meggiora Highlands and the Inista Marsh: 20 more ways
+(`kVersion` 10), the goals unchanged.
+
 ## Not done
 
-- **Side quests.** Their progress is in script variables and flags other than 0x88, which the walker takes as unknown. The same scripts hold them:
-  next is to list what each trigger sets and needs, then a list of quests with their start and the step that closes them.
-- The speaker's name in "speak with the marked person"; a mark on the world map's small map.
+- **Not checked**: the small map while flying the Albiore; the journal's statuses against a game played through (one save, at 3031080, was compared with
+  its inventory, titles and recipes).
+- Objects to examine (trigger 2) are not found on their map, so those side quests have no mark there ("Barrel breaker", Sheridan).
+- A quest inside an area without a way in from the world map (the Oracle Headquarters) has no teal mark on the small map.
+- The atlas on R3 has no marks. The speaker's name in "speak with the marked person".
