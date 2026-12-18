@@ -1,58 +1,58 @@
 # Fork status
 
-Updated 2026-12-17, end of the first session in this fork. Upstream base: `f7b111c` (v0.5.0). Evaluation of that base on the owner's PC:
+Updated 2026-12-17, end of the second session in this fork. Upstream base: `f7b111c` (v0.5.0). Evaluation of that base on the owner's PC:
 [EVALUATION.md](EVALUATION.md).
 
 ## Resume here
 
-Closed by the owner on 2026-12-17; everything committed and pushed to `origin`, no program left running. `build/clang/bin/toa.exe` is the
-newest build (all commits up to "Battle free run" included).
+Second session closed by the owner on 2026-12-17; everything committed and pushed to `origin`, no program left running.
+`build/clang/bin/toa.exe` is the newest build (all commits included). New test tools on the pad FIFO: `!dump PATH` (all EE RAM),
+`!shot` (a picture from the renderer, needs `PS2X_SCREENSHOT_DIR`), `!cmd TEXT` (a line for the hooks). Run folders r15 to r24 in
+`build/runs` (their `run.bat` and `fifo.txt` show how each test was driven).
 
-The owner's two current requests, in their order:
+The owner's current requests, in their order:
 
-1. **Free run without holding L2: done** (below, "Changed from upstream"). Waiting for the owner to try it by hand with Luke on manual or
-   semi-auto (their save has him on auto, where it never applies).
-2. **Swapping a character for a reserve in the middle of a battle: static mapping done (second session, 2026-12-17), no code yet.**
-   Findings, the chosen approach (reload one model slot in place, reusing the same actor, with the game's own destroy and load calls)
-   and the open questions for the run-time spike: [reserve-swap.md](reserve-swap.md). Run r15 measured the heap in five battles: 1.5 to 3.8 MB
-   free in one block, steady while a battle runs; the worst swap measured needs about 1.4 MB, so the swap checks the heap first and
-   refuses when it does not fit. The unpack buffer comes from the heap. Run r16: the HUD portrait follows the actor's id, nothing to
-   load for it; the AI set-up is per actor and reruns with the swap; the weapon is per slot and reloads with the model. First swap started:
-   its pieces are mapped ("Pieces for the first swap" in reserve-swap.md: hook `0x64FBB0` in state 6, host-side file read, the model
-   from the resource registry, which the battle partly empties, weapons as a second step); **First swap works** (`src/reserve_swap.*`, pad FIFO
-   `!cmd swap SLOT ID`): Tear for Anise and back 20 times in a fight, no leak, the game on at 60 (reserve-swap.md, runs r17, r18).
-   Next: see the newcomer on screen, weapons, Jade (a model the battle unloaded), the 100-swap test, then the pad combination
-   (L2 + d-pad) and the rules. The rest of this item is the
-   original brief, kept for reference. The design and rules the owner
-   approved are in `../toa-recomp/docs/PLAN.md`, section 6, "Group C: reserve swap" (hold L2 + a d-pad direction per reserve, 8 s interval,
-   no invulnerability on entry, fallen reserves cannot be called; replace the content of a party slot, never a fifth slot). L2 is free for it
-   now that free run no longer needs it. The plan asks for a spike first (go or no-go): map the per-member setup, measure free heap in heavy
-   battles, swap a slot 100 times looking for leaks and stale pointers.
+1. **Free run without holding L2: done** (below, "Changed from upstream"). Waiting for the owner to try it by hand with Luke on
+   manual or semi-auto (their save has him on auto, where it never applies).
+2. **Swapping a character for a reserve in the middle of a battle: in progress. Works for Tear and Anise, crashes with Jade.**
+   Everything known is in [reserve-swap.md](reserve-swap.md); read its last section, "Weapons, Jade and the sound crash", first.
+   - Code: `src/reserve_swap.*`, started from the pad FIFO, `!cmd swap SLOT ID` (party slot 0..3, character id 1..7). A swap hides
+     the member leaving, waits 45 frames, runs the game's own clean-up of the actor, loads model, animations and weapon (files read
+     from the image by the host), sets the actor up again as at the battle's start, then shows it. The reserves are kept loaded at
+     the battle's start (hook on `0x296600`), about 290 KB of heap.
+   - Measured: heap 1.5 to 3.8 MB free in five battles (run r15), steady while a fight runs; the swap checks the heap first. 20
+     swaps Tear/Anise: no crash, no leak (run r23). The HUD portrait follows the character by itself (run r16).
+   - **Open: any run with Jade ends in a crash in the sound command code** (`0x2CFF40` reads a garbage command), even after the
+     swap has finished (run r24). Next steps for it are at the end of reserve-swap.md. Do not use the swap in play until it is gone.
+   - Then: the 100-swap test, Jade's AI (his TP did not move), the weapon costume cases, the pad combination (L2 + d-pad) and the
+     plan's rules (`../toa-recomp/docs/PLAN.md`, section 6, "Group C": 8 s interval, no invulnerability on entry, fallen
+     reserves cannot be called), the results screen and experience after a swap.
+   - Debug switches: `TOA_SWAP_TRACE=1` (each guest call of a swap), `TOA_SWAP_CHECK=1` (0x570000..0x580000 compared after each
+     call and for 1,200 frames after).
+3. **HUD artifacts in battle "that show sometimes"** (the owner's request at the end of the second session): not started. Seen in
+   this session's pictures: run r18 (Guy's TP drawn broken, a "1/" in its box and "189" outside it, to the right) and run r17 (an
+   icon over the corner of Luke's box, maybe the game's own status icon). Ask the owner which ones they mean, or catch each in a
+   picture (`!shot`); then look at the battle HUD drawing, `src/widescreen.h` (the 2D squeeze) and `src/battle_panels.cpp` (it
+   moves only pieces outside the 4:3 screen, so probably not the cause).
 
-   A read-only agent was mapping the battle's per-member setup when the session ended; it was stopped before writing anything. Run it again
-   (or do it by hand) with this brief: from the battle's start, every function that sets up a party slot (file load 0x68B330 and what
-   decompresses and registers model, textures, motions, artes, sounds, AI; actor init 0x668010; HUD portrait and name), what each writes and
-   whether it waits for the disc; where a slot's data is allocated and freed; every pointer to or index of a party actor held outside it
-   (enemy targets +0x40, AI, camera, HUD, effects, the order list B+0x2292); the mid-battle join of enemy 0x11C (0x6B6A90: hide flags
-   +0x246, timer +0x2578, line-up update 0x230B50) and whether it can bring a reserve in; what the results and experience code reads.
-   Then choose between preloading reserves (spare actor slots + the game's hide/show) and reloading a slot in place.
+Test set-up that works: `build\runs\r14\run.bat` (16:9, 3x, 60 fps cap) or a later run folder; 25 s after start `!load` (the
+ruins), then `!poke BD0C88 61`, `!poke BD0C8C 15B`, `!poke 6D2C0C 80060008` (a battle against two Ligan, a Knight Replica and a
+Rune Replica; `!poke8 6D2EC9 0` sets Luke to manual). Pictures: `!shot` with `PS2X_SCREENSHOT_DIR` set (the window may be covered;
+`tools\grab_window.ps1` copies the screen and fails then). Buttons on the FIFO: `cross:0.2`; stick: `lup`, `ldown`, `lleft`,
+`lright`; together with `+` (`lright+cross:0.4`). Start pauses a battle; Triangle opens its menu.
 
-   Known for it (read in this session's code; addresses are the USA build's):
+Battle addresses (USA build):
 
-   | What | Where |
-   |---|---|
-   | Battle state block B | `*(0x5D86E0)` (gp - 0x4E10), 0xC8C20 bytes; B+0x2290 active members, B+0x2292.. actor order, B+0x22B0.. button masks (attack 0x22B0, arte 0x22B2, guard 0x22B4, free run 0x22BE; defaults X, Circle, Square, L2) |
-   | Actors | B+0x99070 + i*0x2D10, party 0..3, enemies from 4; per-slot models at B+0xBB4A0 + slot*0xA38 |
-   | Actor control byte +0x249 | bits 0..2 mode (0 manual, 1 semi-auto, 2 auto), bits 3..5 an index, bits 6..7 the pad; set from game data +0x669 + index in 0x668010; 0x667B00 steps the mode |
-   | Manual control | state handler 0x664EE0 (reached through a table) calls the mover 0x663EA0 every frame; auto actors never call it |
-   | Pads | `*(0x5D8078)` + pad*0x7C: left stick +0x30/+0x34 floats, held +0x38, pressed +0x40 |
-   | Line-up | game data G = `*(0x5D7808)`; G+0x661..+0x664 one character id per slot (1-based); records at G+0x690 + (id-1)*0x350 |
-   | Overlay hooks | write `g_ps2RecompiledFunctionTable_btl[(address - base) >> 2]` (see `bind` in `src/battle_free_run.cpp`); calls inside the overlay go through that table |
-
-   Test set-up that works: `build\runs\r14\run.bat` (16:9, 3x, 60 fps cap, `TOA_FREE_RUN_LOG=1`); 25 s after start `!load` (the ruins), then
-   `!poke8 6D2EC9 0` (Luke manual), `!poke BD0C88 61`, `!poke BD0C8C 15B`, `!poke 6D2C0C 80060008` (a battle against two Ligan, a Knight
-   Replica and a Rune Replica). Pictures of the game window: `powershell -File tools\grab_window.ps1 -Out shot.png`. Buttons on the FIFO: `cross:0.2`; stick:
-   `lup`, `ldown`, `lleft`, `lright`; together with `+` (`lright+cross:0.4`). Start pauses a battle; Triangle opens its menu.
+| What | Where |
+|---|---|
+| Battle state block B | `*(0x5D86E0)` (gp - 0x4E10), 0xC8C20 bytes; B+0x68 battle state (6 = fight), B+0x2290 active members, B+0x2292.. actor order, B+0x22B0.. button masks (attack 0x22B0, arte 0x22B2, guard 0x22B4, free run 0x22BE) |
+| Actors | B+0x99070 + i*0x2D10, party 0..3, enemies from 4; per-slot models at B+0xBB4A0 + slot*0xA38 |
+| Actor control byte +0x249 | bits 0..2 mode (0 manual, 1 semi-auto, 2 auto), bits 3..5 the model slot, bits 6..7 the pad |
+| Manual control | state handler 0x664EE0 calls the mover 0x663EA0 every frame; auto actors never call it |
+| Pads | `*(0x5D8078)` + pad*0x7C: left stick +0x30/+0x34 floats, held +0x38, pressed +0x40 |
+| Line-up | game data G = `*(0x5D7808)`; G+0x661..+0x664 the party, G+0x665.. the reserves (ids 1-based); records at G+0x690 + (id-1)*0x350 |
+| Heap | table `*(0x5D8010)`, 12 bytes a heap (+4 free list, +8 used list; block +4 next, +8 size); `malloc` 0x32AAB0, `free` 0x32AA70 |
+| Overlay hooks | write `g_ps2RecompiledFunctionTable_btl[(address - base) >> 2]` (see `bind` in `src/battle_free_run.cpp`) |
 
 ## Building and running here
 
@@ -79,7 +79,7 @@ The owner's two current requests, in their order:
 | **Karma Edition title screen** (from toa-recomp): Tataroo Valley by night, Luke and Asch, "meaning of birth", the logo with "Karma Edition". On by default; `[Game] KarmaTitle = 0` or the panel's switch for the game's own title | `src/title_scene.*`, `src/render/title_logo.h`, the override in `src/render/gs_tex_pack.h`, `tools/karma_logo.py`; the logo picture goes in `<exe>/textures/karma` |
 | **field60 no longer falls back to 30 when the sound queue drains an excess**: such a time-stretch is counted apart (`drainStarts`), the guard still reacts to a shortfall (speed, queue, late), underruns and pitch dips | `runtime/ps2xRuntime/src/lib/ps2_audio_queue.h`, comment in `src/field60.cpp` |
 | **Battle free run on the left stick**, without holding L2 and without the Free Run skill; the d-pad keeps the line and jumps; attack, arte or guard go through the game's code. `[Game] FreeRun = original` turns it off | `src/battle_free_run.*` |
-| **Reserve swap, first step**: `!cmd swap SLOT ID` replaces a party member mid-fight (model, animations, record; not weapons) | `src/reserve_swap.*`; FIFO `!cmd` in `ps2_host_input.cpp`, `ps2_save_state.*` |
+| **Reserve swap, in progress**: `!cmd swap SLOT ID` replaces a party member mid-fight (hide, clean-up, model, animations, weapon, set-up; reserves kept loaded at the battle's start). Crashes after Jade: not ready | `src/reserve_swap.*`; FIFO `!cmd` in `ps2_host_input.cpp`, `ps2_save_state.*` |
 | Pad FIFO `!shot`: the native renderer saves the next field in `PS2X_SCREENSHOT_DIR` (works with the game window covered) | `ps2_host_input.cpp`, `ps2_save_state.*`, `src/render/gs_native_backend.cpp` |
 | Pad FIFO `!dump PATH`: all 32 MB of EE RAM to a file, on the EE thread |  `runtime/.../ps2_host_input.cpp`, `ps2_save_state.*` |
 | Pad FIFO `!poke8 ADDRESS VALUE` (one byte) | `runtime/.../ps2_host_input.cpp`, `ps2_save_state.*` |
@@ -120,4 +120,7 @@ jump on d-pad up, backstep, magic guard, artes by direction while running, semi-
 | `!load` of a field state during a battle | the picture froze for good |
 | Free run tested with the owner's save as it is | nothing happened: Luke is on auto, where the mover is never called |
 | `tools/grab_window.ps1` while another window covered the game | the picture was of that window (it copies the screen): use `!shot` with `PS2X_SCREENSHOT_DIR`, or check the state from RAM (`!dump`) |
+| Reserve swap: re-running the set-up calls without the game's clean-up (`0x668830`) first | about 270 KB lost per swap (`0x666360` allocates actor +0x20 each time) |
+| Reserve swap: destroying only the model instance and animations, keeping the actor's action state | after Jade, the actor's old action and sound numbers were read in the newcomer's tables (suspected; the sound crash) |
+| Reserve swap: the heap's largest free block as a leak measure | it falls at the first swap (fragmentation) and then stays; the total free is the measure |
 | Pressing Start during a mystic arte to open the battle menu | the picture stayed on the arte's last frame while the game ran on (not looked into; Start is pause, the menu is Triangle) |

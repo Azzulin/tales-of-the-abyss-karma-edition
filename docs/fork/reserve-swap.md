@@ -174,6 +174,56 @@ swaps, shows Anise on her doll beside the party and the fight going on.
 Not checked yet: the newcomer seen on screen in a picture, weapons, a member the battle had unloaded (Jade, Asch: the registry's
 own load), the pad combination, the rules (8 s interval, fallen reserves), the results screen and experience after a swap.
 
+## Weapons, Jade and the sound crash (runs r19 to r24, 2026-12-17, work in progress)
+
+**State of `src/reserve_swap.cpp` (committed as work in progress; not safe yet, see the crash below).** A swap now runs in
+three phases from the frame hook: the member leaving is hidden as `0x6B6A90` hides one (actor +0x246 bits 0 and 1, timer +0x2578
+= 0), 45 battle frames later the swap's calls run in one frame, then it is shown (+0x246 bits cleared, timer 1). The calls:
+
+1. Destroy: `0x668830(actor)` (the battle end's own clean-up of one actor: its motion objects +0x254.., `0x666150`, the chain at
+   +0x2D0, the model instance, its weapons through `0x6A1BC0`, the block at +0x20 that `0x666360` allocates), the model slot's
+   animations (`0x20F330`) and model (`0x20C9C0`), the slot's weapon set (`0x6A1A90(W+0x1F8+slot*0x64)`, W = B+0xC3BC0).
+2. Load: one heap block with the character's file and the weapon piece; model, animations, `0x6A1310(piece, set, W+0x18+slot*0x50)`.
+3. Set up as `0x64E1C0`: `0x667C10(actor, 0, slot)`, `0x667DB0`, `0x6678F0`, `0x68A950` per motion object (t0 = *0x5D6AB8,
+   f12 75 or 85 for Anise and Guy, f13 75), `0x665B20` (three floats to +0x2824), per weapon `0x6A11C0` and `0x6A1070` (set =
+   slot, a second weapon in set 4 for Anise, 5 for Guy), `0x666360`, `0x6601F0(actor, 0, 0)`, `0x662F60`, the parts
+   `0x68EC80` (Luke 0x10C5, Natalia 0x1043, Asch 0x1156, Guy 0x1317, 0x1318 and 0x136E on +0x764), `0x668010`, free the block.
+   `0x660420` (the first motion) is left out, see below. `0x6886F0` must not be called again: it allocates the actor's unit
+   (`0x68AE90`) and the old one would leak.
+
+The weapon piece: sub-file 12 of the battle's common archive (*(B+0x6C), sub-file i at base + *(base+4+4i)) is btl_wep.bin's
+offset table; piece = record +0x88 (u16) - 0xBE; read from `TO7BTL.CVM/BTL_WEP.BIN` on the host and unpacked (SLZ). The costume
+cases of `0x6A1790` (Tear 0x15D, Jade 0x15C, Anise 0x15B under a battle condition) are not done.
+
+**Jade's file has 82 entries** (80 animations, the most a model slot holds): the first version refused it; fixed. The animation
+loop also went one entry past the end (harmless with Anise: that word is the file's end); fixed.
+
+**Reserves kept loaded.** The battle's start (`0x117800`, main loop) drops from the resource registry every character outside
+the four of the battle request (+0x40..+0x43) that the map does not use (`0x2163C0`): `0x293630(registry, key, 1)` then
+`0x296600` (marks +0x9C pending). In the owner's save Jade and Asch were dropped, Tear kept. Jade's model then came back
+through the registry's own load in the middle of the fight. The module now hooks `0x296600` and skips it when called from
+`0x117800` (return 0x1178C4, s3 = id) for a character in the reserve list: in run r24 Jade stays loaded, Asch (not a reserve) is
+dropped, and the heap at the fight's start is 2,338 KB instead of 2,630 (Jade's model, about 290 KB).
+
+**Results.**
+- r19: Jade in for Luke (slot 0, so the camera follows him): he shows on the field, runs, casts later. Right after the swap a
+  T pose for about a second and Luke's sword hanging over him (weapons were not swapped yet then). His TP stayed at 312 in three
+  pictures: whether his AI uses artes is not checked.
+- r23 (hide, full clean-up and set-up, weapons): 20 swaps Tear/Anise, no crash, no leak (2,630 KB with Anise and 3,168 with Tear
+  every time; dips are the battle's own effects). The fight ended normally afterwards.
+- r20, r22, r24: **a crash in the sound command code** whenever Jade had come in: `0x2CFF40` (it handles one sound command, a
+  `switch` on its first byte through the table at 0x57C040) jumps to 0 or 0xBC2E1240; the command it reads is garbage (first word
+  0xBF800000, -1.0). The table itself was checked unchanged (TOA_SWAP_CHECK, 0x570000..0x580000), so the bad value comes with the
+  command or the thread's registers. With the call trace (TOA_SWAP_TRACE=1): first inside `0x660420` during Jade back to Luke;
+  without `0x660420` that swap finishes (r24, last run) but the same crash follows a moment later, outside any swap. So it is
+  the state Luke is left in after Jade (likely an animation's sound event, or a sound handle of the actor), not one call.
+
+**Next for the crash.** Find what queues the bad command: hook the queueing side of the sound commands (`0x2D0650` calls
+`0x2CFF40`; the queue is at *(gp-0x56A8)) and log who adds a command whose first word is not a valid one, with the caller's
+return address; compare the actor's sound fields (+0x2B8 and what `0x6A1070` sets through `0x68E8C0`, `0x68A570`) before and
+after a swap. Also try Luke to Jade to Luke without weapons, to rule the weapon attach (`0x6A1070` creates sound or effect
+objects) in or out.
+
 ## Open, for the run-time spike
 
 1. ~~Unpack target~~: the heap, above.
