@@ -39,11 +39,38 @@ struct Place // an entrance on the world map; id as in the world map's triggers
     float x = 0.0f, y = 0.0f, z = 0.0f;
     std::string name;
 };
+// ---- For the side quests: the scripts of the events that give their rewards, and of those that set what they ask for.
+struct Op
+{
+    uint32_t op = 0u, a = 0u, b = 0u, c = 0u;
+};
+struct Function
+{
+    uint32_t arguments = 0u;
+    std::vector<Op> code;
+};
+struct Event
+{
+    int32_t map = 0;
+    uint8_t trigger = Arrival;
+    uint16_t id = 0u;
+    uint32_t function = 0u;
+    std::vector<uint16_t> rewards;  // rows of side_quests::table()
+    std::vector<uint16_t> sets;     // flags it can set
+    std::vector<uint16_t> asks;     // flags it or what it calls tests
+    std::vector<uint32_t> steps;    // steps of the story it names
+    uint32_t main = 0u;             // the map's main function, which puts the character or area there (asks and steps include its),
+    std::vector<uint32_t> placers;  // through these functions; none: not known to be put there by it
+};
 struct Index
 {
     std::map<uint32_t, std::vector<Goal>> goals; // by step
     std::vector<Exit> exits;
     std::vector<Place> places;
+    std::vector<uint32_t> steps; // every step, in order
+    std::vector<std::string> areas; // by map: the area code its package begins with (not kept in the file)
+    std::vector<Event> events;
+    std::map<int32_t, std::map<uint32_t, Function>> code; // by map and function
 };
 
 // The world map's scripts by map id; 8001 is 8000's other state and shares its script.

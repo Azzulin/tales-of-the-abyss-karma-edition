@@ -14,31 +14,27 @@
 #include <unordered_map>
 
 #include "battle_files.h"
+#include "side_quests.h"
 
 namespace toa::story_index
 {
 namespace
 {
-constexpr uint32_t kVersion = 2u;
+constexpr uint32_t kVersion = 8u;
 constexpr int64_t kUnknown = INT64_MIN, kStoryAddress = INT64_MIN + 1;
 constexpr uint32_t kStoryVar = 0x88u, kFirstStep = 1001000u;
 constexpr uint32_t kChangeMap = 0x403u; // (map, x, y, z, facing); to the world map (8000, entrance, 0, 0, 0)
 constexpr uint32_t kChangeWorld = 0x4AEu; // (8002, entrance, ...): to another layer of the world map, as from the Meggiora Highlands
 bool leaves(uint32_t op) { return op == kChangeMap || op == kChangeWorld; }
 
-struct Op
-{
-    uint32_t op, a, b, c;
-};
-
-// One map's script. Header: +0x28 functions, +0x30 their table (40 bytes each: +4 arguments, +0x10 offset in the code, +0x14
+// One map's script. Header: +0x28 functions, +0x30 their table (40 bytes each: +0 not 0 for the map's main function, +4 arguments, +0x10 offset in the code, +0x14
 // instructions, +0x20 trigger, +0x24 the trigger's id), +0x48 the code, +0x50 its end (the strings).
 class Script
 {
 public:
     struct Function
     {
-        uint32_t arguments, first, count, trigger, id;
+        uint32_t main, arguments, first, count, trigger, id;
     };
     std::vector<Function> functions;
     std::vector<Op> code;
@@ -59,7 +55,7 @@ public:
         for (uint32_t i = 0; i < count; ++i)
         {
             const size_t f = table + size_t{i} * 40u;
-            functions.push_back({u32(f + 4u), u32(f + 0x10u) / 16u, u32(f + 0x14u), u32(f + 0x20u), u32(f + 0x24u)});
+            functions.push_back({u32(f), u32(f + 4u), u32(f + 0x10u) / 16u, u32(f + 0x14u), u32(f + 0x20u), u32(f + 0x24u)});
         }
         for (uint32_t at = begin; at + 16u <= end; at += 16u)
             code.push_back({u32(at), u32(at + 4u), u32(at + 8u), u32(at + 12u)});
@@ -196,7 +192,7 @@ public:
                     const int64_t v = pop();
                     s.stack.push_back(known(v) ? -v : kUnknown);
                 }
-                else if (x.op == 0xBu) // comparisons as in the interpreter (0x21DE00): 24 ==, 25 !=, 26 >, 27 >=, 28 <, 29 <=
+                else if (x.op == 0xBu) // comparisons as in the interpreter (0x21DE00): 24 ==, 25 !=, 26 <, 27 <=, 28 >, 29 >=
                 {
                     const int64_t b = pop(), a = pop();
                     int64_t r = kUnknown;
@@ -205,10 +201,10 @@ public:
                         {
                         case 0x24u: r = a == b; break;
                         case 0x25u: r = a != b; break;
-                        case 0x26u: r = a > b; break;
-                        case 0x27u: r = a >= b; break;
-                        case 0x28u: r = a < b; break;
-                        case 0x29u: r = a <= b; break;
+                        case 0x26u: r = a < b; break;
+                        case 0x27u: r = a <= b; break;
+                        case 0x28u: r = a > b; break;
+                        case 0x29u: r = a >= b; break;
                         default: break;
                         }
                     s.stack.push_back(r);
@@ -224,17 +220,27 @@ public:
                     if (!seen.insert(s).second)
                         break;
                 }
-                else if (x.op == 0xEu || x.op == 0xFu) // jump when false, or when true (b = 1)
+                else if (x.op == 0xEu || x.op == 0xFu) // jump when false, when true; b = 1 (a chain of "and", "or") leaves the value for the next
                 {
                     const int64_t v = pop();
+                    auto jump = [&](State &to) {
+                        to.pc = x.c / 16u;
+                        if (x.b == 1u)
+                            to.stack.push_back(x.op == 0xFu);
+                    };
                     if (!known(v))
                     {
                         State other = s;
-                        other.pc = x.c / 16u;
+                        jump(other);
                         open.push_back(std::move(other));
                     }
-                    else if ((v != 0) == (x.b == 1u))
-                        s.pc = x.c / 16u;
+                    else if ((v != 0) == (x.op == 0xFu))
+                        jump(s);
+                }
+                else if (x.op == 0x21u) // not
+                {
+                    const int64_t v = pop();
+                    s.stack.push_back(known(v) ? int64_t{v == 0} : kUnknown);
                 }
                 else if (x.op == 0x10u)
                 {
@@ -316,10 +322,13 @@ bool scriptOf(const std::string &package, Script &out)
     return false;
 }
 
+constexpr int32_t kBattleMap = 649; // the stage of the story's scripted battles
+
 struct Sets // everything that sets a step, with how often it would
 {
     Goal goal;
     uint32_t step;
+    bool sure; // by a trigger or on entering the map; else by a function the engine calls in some other way
 };
 
 void walk(int32_t map, const Script &script, const std::vector<uint32_t> &steps, std::vector<Sets> &sets, std::vector<Exit> &exits)
@@ -327,13 +336,13 @@ void walk(int32_t map, const Script &script, const std::vector<uint32_t> &steps,
     Walker walker(script);
     std::set<uint32_t> inner;
     for (uint32_t i = 0; i < script.functions.size(); ++i)
-        if (script.functions[i].trigger != 0u)
+        if (script.functions[i].trigger != 0u || script.functions[i].main != 0u)
             inner.insert(walker.reach(i).functions.begin(), walker.reach(i).functions.end());
     for (uint32_t i = 0; i < script.functions.size(); ++i)
     {
         const Script::Function &f = script.functions[i];
-        // Without a trigger: what runs when the map is entered. Not what others call, nor what the engine calls with arguments.
-        if ((f.trigger == 0u && (inner.contains(i) || f.arguments != 0u)) || f.trigger > 3u || !walker.reach(i).acts)
+        // Without a trigger: the map's main function, run when it is entered, and what nothing calls (the engine may).
+        if ((f.trigger == 0u && f.main == 0u && (inner.contains(i) || f.arguments != 0u)) || f.trigger > 3u || !walker.reach(i).acts)
             continue;
         const std::vector<int64_t> &named = walker.reach(i).steps;
         std::map<std::pair<size_t, bool>, std::set<Effect>> cells; // between two named steps nothing changes
@@ -360,11 +369,11 @@ void walk(int32_t map, const Script &script, const std::vector<uint32_t> &steps,
         for (size_t k = 0; k < steps.size(); ++k)
             for (const Effect &e : at[k])
                 if (e.step && !always && e.from == steps[k] && e.to > e.from)
-                    sets.push_back({{map, static_cast<uint8_t>(f.trigger), static_cast<uint16_t>(f.id), static_cast<uint32_t>(e.to)}, steps[k]});
+                    sets.push_back({{map, static_cast<uint8_t>(f.trigger), static_cast<uint16_t>(f.id), static_cast<uint32_t>(e.to)}, steps[k], f.trigger != 0u || f.main != 0u});
                 else if (!e.step)
                     ways.emplace(e.to, std::pair{steps[k], steps[k]}).first->second.second = steps[k];
-        if (f.trigger != 0u)
-            for (const auto &[to, range] : ways)
+        for (const auto &[to, range] : ways)
+            if (f.trigger != 0u || (f.main != 0u && to == kBattleMap)) // a map that leads on by itself is no way, but one to a battle is a goal
                 exits.push_back({map, static_cast<uint8_t>(f.trigger), static_cast<uint16_t>(f.id), static_cast<int32_t>(to), range.first, range.second});
     }
 }
@@ -387,6 +396,163 @@ void places(std::vector<Place> &out) // FD_COLI_DATA.CB7: 212 bytes an entrance,
         p.name.assign(name, strnlen(name, 0x40u));
         if (id != 0u && id < 0x4000u)
             out.push_back(std::move(p));
+    }
+}
+
+// ---- The side quests' events.
+// Commands that put something on the map, its id first: a character; areas of several shapes.
+bool places(uint32_t op) { return op == 0x419u || (op >= 0x3EDu && op <= 0x3F0u) || op == 0x4B9u; }
+constexpr uint32_t kSetFlag = 0x40Bu, kTestFlag = 0x40Du, kEventsOn = 1000u; // flag 1000: scenes on arrival are on
+constexpr uint32_t kFirstQuestFlag = 100u;
+
+void sideEvents(const std::map<int32_t, Script> &scripts, Index &index)
+{
+    const std::vector<side_quests::Text> &rows = side_quests::table();
+    struct Found
+    {
+        Event event;
+        std::set<uint32_t> functions;
+    };
+    std::vector<Found> all;
+    for (const auto &[map, script] : scripts)
+    {
+        Walker walker(script);
+        std::set<uint32_t> entered; // what runs when the map is entered
+        for (uint32_t i = 0; i < script.functions.size(); ++i)
+            if (script.functions[i].main != 0u)
+                entered.insert(walker.reach(i).functions.begin(), walker.reach(i).functions.end());
+        for (uint32_t i = 0; i < script.functions.size(); ++i)
+        {
+            const Script::Function &f = script.functions[i];
+            if (f.trigger > 3u || (f.trigger == 0u && !entered.contains(i)))
+                continue;
+            Found found;
+            found.event = {map, static_cast<uint8_t>(f.trigger), static_cast<uint16_t>(f.id), i, {}, {}, {}, {}, 0u, {}};
+            found.functions = walker.reach(i).functions;
+            std::set<uint16_t> rewards, sets, asks;
+            std::set<uint32_t> steps;
+            bool arrival = false;
+            for (uint32_t g : found.functions)
+                for (uint32_t k = script.functions[g].first, n = k + script.functions[g].count; k < n && k < script.code.size(); ++k)
+                {
+                    const Op &x = script.code[k];
+                    const bool constant = k > 0u && script.code[k - 1u].op == 2u && script.code[k - 1u].a == 1u;
+                    const uint32_t value = constant ? script.code[k - 1u].b : 0u;
+                    if (x.op == 0x10u)
+                    {
+                        const uint32_t to = x.c / 40u, count = to < script.functions.size() ? script.functions[to].arguments : 0u;
+                        if (count == 0u || count > k || to > 130u)
+                            continue;
+                        const Op &a = script.code[k - count], *b = count > 1u ? &script.code[k - count + 1u] : nullptr;
+                        for (size_t r = 0; r < rows.size(); ++r)
+                            if (rows[r].function == to && a.op == 2u && a.a == 1u && a.b == rows[r].a && (rows[r].b == 0u || (b && b->op == 2u && b->b == rows[r].b)))
+                                rewards.insert(static_cast<uint16_t>(r));
+                    }
+                    else if (x.op == kTestFlag && constant)
+                    {
+                        arrival = arrival || (g == i && value == kEventsOn);
+                        if (value >= kFirstQuestFlag && value != kEventsOn && value < 5000u)
+                            asks.insert(static_cast<uint16_t>(value));
+                    }
+                    else if (x.op == kSetFlag && constant && value >= kFirstQuestFlag && value < 5000u)
+                        sets.insert(static_cast<uint16_t>(value));
+                    else if (x.op == 2u && x.a == 1u && x.b >= kFirstStep && x.b < 5000000u)
+                        steps.insert(x.b);
+                }
+            if (f.trigger == 0u && !arrival)
+                continue;
+            found.event.rewards.assign(rewards.begin(), rewards.end());
+            found.event.sets.assign(sets.begin(), sets.end());
+            found.event.asks.assign(asks.begin(), asks.end());
+            found.event.steps.assign(steps.begin(), steps.end());
+            if (!rewards.empty() || !sets.empty())
+                all.push_back(std::move(found));
+        }
+    }
+    // The events with a reward, then, twice, those that set the flags the kept ones ask for.
+    std::map<uint16_t, std::vector<size_t>> setters;
+    for (size_t i = 0; i < all.size(); ++i)
+        for (uint16_t f : all[i].event.sets)
+            setters[f].push_back(i);
+    std::vector<uint8_t> keep(all.size(), 0u);
+    for (size_t i = 0; i < all.size(); ++i)
+        keep[i] = !all[i].event.rewards.empty();
+    for (int round = 0; round < 2; ++round)
+    {
+        std::set<uint16_t> asked;
+        for (size_t i = 0; i < all.size(); ++i)
+            if (keep[i])
+                asked.insert(all[i].event.asks.begin(), all[i].event.asks.end());
+        for (uint16_t f : asked)
+            if (const auto it = setters.find(f); it != setters.end() && it->second.size() <= 12u)
+                for (size_t i : it->second)
+                    keep[i] = 1u;
+    }
+    std::map<int32_t, Walker> walkers;
+    for (size_t i = 0; i < all.size(); ++i)
+    {
+        if (!keep[i])
+            continue;
+        const Script &script = scripts.at(all[i].event.map);
+        auto &code = index.code[all[i].event.map];
+        Event &event = all[i].event;
+        if (event.trigger == Talk || event.trigger == Area)
+        {
+            // Who puts it there: the functions with such a command for this id, and those on the way to them from the main one.
+            std::set<uint32_t> direct;
+            for (uint32_t g = 0; g < script.functions.size(); ++g)
+            {
+                const Script::Function &f = script.functions[g];
+                uint32_t statement = f.first;
+                for (uint32_t k = f.first; k < f.first + f.count && k < script.code.size(); ++k)
+                    if (const Op &x = script.code[k]; x.op == 3u || (x.op >= 0xCu && x.op <= 0xFu))
+                        statement = k + 1u;
+                    else if (places(x.op) && script.code[statement].op == 2u && script.code[statement].a == 1u && script.code[statement].b == event.id)
+                        direct.insert(g);
+            }
+            auto walker = walkers.find(event.map);
+            if (walker == walkers.end())
+                walker = walkers.emplace(event.map, Walker(script)).first;
+            for (uint32_t g = 0; g < script.functions.size() && event.placers.empty(); ++g)
+            {
+                if (script.functions[g].main == 0u)
+                    continue;
+                std::set<uint32_t> on;
+                for (uint32_t h : walker->second.reach(g).functions)
+                    if (h < script.functions.size())
+                        if (const auto &r = walker->second.reach(h).functions; std::any_of(direct.begin(), direct.end(), [&](uint32_t d) { return r.contains(d); }))
+                            on.insert(h);
+                if (on.empty())
+                    continue;
+                event.main = g;
+                event.placers.assign(on.begin(), on.end());
+                std::set<uint16_t> asks(event.asks.begin(), event.asks.end());
+                std::set<uint32_t> named(event.steps.begin(), event.steps.end());
+                for (uint32_t h : on)
+                    for (uint32_t k = script.functions[h].first; k < script.functions[h].first + script.functions[h].count && k < script.code.size(); ++k)
+                    {
+                        const Op &x = script.code[k];
+                        if (x.op == 2u && x.a == 1u && x.b >= kFirstStep && x.b < 5000000u)
+                            named.insert(x.b);
+                        if (x.op == kTestFlag && k > 0u && script.code[k - 1u].op == 2u && script.code[k - 1u].b >= kFirstQuestFlag && script.code[k - 1u].b < 5000u &&
+                            script.code[k - 1u].b != kEventsOn)
+                            asks.insert(static_cast<uint16_t>(script.code[k - 1u].b));
+                    }
+                event.asks.assign(asks.begin(), asks.end());
+                event.steps.assign(named.begin(), named.end());
+                all[i].functions.insert(on.begin(), on.end());
+            }
+        }
+        for (uint32_t g : all[i].functions)
+            if (g < script.functions.size() && !code.contains(g))
+            {
+                const Script::Function &f = script.functions[g];
+                Function &to = code[g];
+                to.arguments = f.arguments;
+                if (f.first < script.code.size())
+                    to.code.assign(script.code.begin() + f.first, script.code.begin() + std::min<size_t>(f.first + f.count, script.code.size()));
+            }
+        index.events.push_back(std::move(all[i].event));
     }
 }
 
@@ -427,9 +593,13 @@ void make(const std::vector<std::string> &names, Index &index)
     auto key = [](const Goal &g) { return std::tuple{g.map, g.trigger, g.id, g.next}; };
     for (const Sets &s : sets)
         ++width[key(s.goal)];
-    std::map<uint32_t, std::vector<Goal>> by;
+    std::map<uint32_t, std::vector<Goal>> by, unsure;
     for (const Sets &s : sets)
-        by[s.step].push_back(s.goal);
+        (s.sure ? by : unsure)[s.step].push_back(s.goal);
+    for (const auto &[step, goals] : unsure) // only when they lead to a nearer step
+        for (const Goal &g : goals)
+            if (std::none_of(by[step].begin(), by[step].end(), [&](const Goal &o) { return o.next <= g.next && width[key(o)] <= 12u; }))
+                by[step].push_back(g);
     for (size_t k = 0; k < steps.size(); ++k)
     {
         std::vector<Goal> &from = by[steps[k]], &to = index.goals[steps[k]];
@@ -447,14 +617,53 @@ void make(const std::vector<std::string> &names, Index &index)
         }
         else if (k + 1u < steps.size())
             for (int32_t map : setters[steps[k + 1u]])
-                if (map != 649) // the stage of scripted battles
+                if (map != kBattleMap)
                     to.push_back({map, Arrival, 0u, steps[k + 1u]});
     }
+    // A step set by a scripted battle: the goal is where the battle begins.
+    for (auto &[step, goals] : index.goals)
+        for (size_t i = 0; i < goals.size(); ++i)
+            if (goals[i].map == kBattleMap)
+            {
+                const uint32_t next = goals[i].next;
+                std::vector<Goal> from;
+                for (const Exit &e : index.exits)
+                    if (e.to == kBattleMap && e.first <= step && step <= e.last && e.last - e.first < 1000u)
+                        from.push_back({e.map, e.trigger, e.id, next});
+                if (!from.empty())
+                    goals.erase(goals.begin() + static_cast<ptrdiff_t>(i)), goals.insert(goals.end(), from.begin(), from.end());
+                break;
+            }
+    std::erase_if(index.exits, [](const Exit &e) { return e.trigger == Arrival; });
     places(index.places);
+    index.steps = steps;
+    sideEvents(scripts, index);
+}
+
+uint32_t tableMark() // changes with the side quests' table
+{
+    uint32_t h = 2166136261u;
+    for (const side_quests::Text &t : side_quests::table())
+        for (uint32_t v : {t.function, t.a, t.b})
+            h = (h ^ v) * 16777619u;
+    return h;
 }
 
 template <typename T> void put(std::ofstream &f, const T &v) { f.write(reinterpret_cast<const char *>(&v), sizeof v); }
 template <typename T> bool take(std::ifstream &f, T &v) { return static_cast<bool>(f.read(reinterpret_cast<char *>(&v), sizeof v)); }
+template <typename T> void putAll(std::ofstream &f, const std::vector<T> &v)
+{
+    put(f, static_cast<uint32_t>(v.size()));
+    f.write(reinterpret_cast<const char *>(v.data()), static_cast<std::streamsize>(v.size() * sizeof(T)));
+}
+template <typename T> bool takeAll(std::ifstream &f, std::vector<T> &v)
+{
+    uint32_t n = 0u;
+    if (!take(f, n) || n > 1000000u)
+        return false;
+    v.resize(n);
+    return static_cast<bool>(f.read(reinterpret_cast<char *>(v.data()), static_cast<std::streamsize>(n * sizeof(T))));
+}
 
 void save(const std::filesystem::path &path, const Index &index)
 {
@@ -479,6 +688,23 @@ void save(const std::filesystem::path &path, const Index &index)
             put(f, p.id), put(f, p.x), put(f, p.y), put(f, p.z);
             put(f, static_cast<uint32_t>(p.name.size()));
             f.write(p.name.data(), static_cast<std::streamsize>(p.name.size()));
+        }
+        putAll(f, index.steps);
+        put(f, tableMark()); // the events name its rows
+        put(f, static_cast<uint32_t>(index.events.size()));
+        for (const Event &e : index.events)
+        {
+            put(f, e.map), put(f, e.trigger), put(f, e.id), put(f, e.function);
+            putAll(f, e.rewards), putAll(f, e.sets), putAll(f, e.asks), putAll(f, e.steps);
+            put(f, e.main), putAll(f, e.placers);
+        }
+        put(f, static_cast<uint32_t>(index.code.size()));
+        for (const auto &[map, functions] : index.code)
+        {
+            put(f, map);
+            put(f, static_cast<uint32_t>(functions.size()));
+            for (const auto &[number, function] : functions)
+                put(f, number), put(f, function.arguments), putAll(f, function.code);
         }
         put(f, kVersion);
         if (!f)
@@ -519,6 +745,30 @@ bool load(const std::filesystem::path &path, Index &index)
         p.name.resize(m);
         f.read(p.name.data(), m);
     }
+    if (!takeAll(f, index.steps) || !take(f, n) || n != tableMark() || !take(f, n) || n > 100000u)
+        return false;
+    index.events.resize(n);
+    for (Event &e : index.events)
+        if (!take(f, e.map) || !take(f, e.trigger) || !take(f, e.id) || !take(f, e.function) || !takeAll(f, e.rewards) || !takeAll(f, e.sets) ||
+            !takeAll(f, e.asks) || !takeAll(f, e.steps) || !take(f, e.main) || !takeAll(f, e.placers))
+            return false;
+    if (!take(f, n) || n > 1000u)
+        return false;
+    for (uint32_t i = 0; i < n; ++i)
+    {
+        int32_t map = 0;
+        if (!take(f, map) || !take(f, m) || m > 20000u)
+            return false;
+        for (uint32_t k = 0; k < m; ++k)
+        {
+            uint32_t number = 0u;
+            if (!take(f, number))
+                return false;
+            Function &function = index.code[map][number];
+            if (!take(f, function.arguments) || !takeAll(f, function.code))
+                return false;
+        }
+    }
     return take(f, version) && version == kVersion;
 }
 } // namespace
@@ -542,9 +792,11 @@ void start(std::filesystem::path cache, std::vector<std::string> names)
             }
             save(cache, *index);
         }
-        std::fprintf(stderr, "[guide] index %s in %.1f s: %zu steps, %zu ways between maps, %zu places\n", kept ? "read" : "made",
+        std::fprintf(stderr, "[guide] index %s in %.1f s: %zu steps, %zu ways between maps, %zu places, %zu side events\n", kept ? "read" : "made",
                      std::chrono::duration<double>(std::chrono::steady_clock::now() - begin).count(), index->goals.size(), index->exits.size(),
-                     index->places.size());
+                     index->places.size(), index->events.size());
+        for (const std::string &name : names)
+            index->areas.push_back(name.substr(0, 3));
         g_index.store(index.release(), std::memory_order_release); // for the rest of the run
     }).detach();
 }

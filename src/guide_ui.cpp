@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <mutex>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -26,6 +27,7 @@ using Clock = std::chrono::steady_clock;
 constexpr ImU32 kGold = IM_COL32(255, 208, 84, 255), kGoldDark = IM_COL32(150, 92, 20, 255), kInk = IM_COL32(64, 42, 22, 255), kInkSoft = IM_COL32(112, 82, 50, 255);
 constexpr ImU32 kCream = IM_COL32(252, 246, 224, 255), kPaper = IM_COL32(238, 225, 188, 252), kPaperDark = IM_COL32(214, 194, 146, 255),
                 kFrame = IM_COL32(98, 64, 28, 255), kShadow = IM_COL32(24, 14, 6, 200), kGreen = IM_COL32(52, 96, 58, 255);
+constexpr ImU32 kTeal = IM_COL32(96, 206, 198, 255), kTealDark = IM_COL32(18, 84, 92, 255), kRed = IM_COL32(150, 40, 30, 255);
 
 ImU32 fade(ImU32 c, float a) { return (c & ~IM_COL32_A_MASK) | (static_cast<ImU32>(static_cast<float>(c >> IM_COL32_A_SHIFT) * std::clamp(a, 0.0f, 1.0f)) << IM_COL32_A_SHIFT); }
 
@@ -63,10 +65,11 @@ Picture picture(float width, float height)
 }
 
 // ---- The journal: the game stands still behind it (ps2_hold.h), as behind the settings panel.
+constexpr size_t kPages = 4u; // before the chapters
 struct Journal
 {
     bool open = false;
-    size_t row = 0u; // 0: what is next; then the chapters, the newest first
+    size_t row = 0u; // 0: what is next; 1 to 3: the side quests; then the chapters, the newest first
     int scroll = 0, scrollMost = 0;
     uint32_t held = 0u;
     Clock::time_point repeat{};
@@ -104,7 +107,7 @@ hb::PanelResult tick(const hb::PanelInput &in, bool fpsVisible)
     }
     else
     {
-        const size_t rows = [] { const View v = view(); return 1u + (v.story ? v.story->chapters.size() : 0u); }();
+        const size_t rows = [] { const View v = view(); return kPages + (v.story ? v.story->chapters.size() : 0u); }();
         if (in.pressed & (hb::kBack | hb::kOther | hb::kStart))
         {
             g_journal.open = false;
@@ -128,7 +131,80 @@ hb::PanelResult tick(const hb::PanelInput &in, bool fpsVisible)
     return result;
 }
 
-void drawJournal(ImDrawList &list, const Picture &p, const Story &story)
+struct Block // of a page
+{
+    std::string text;
+    float size;
+    ImU32 colour;
+    float indent = 0.0f, after = 0.0f;
+};
+
+std::string places(const side_quests::Quest &q)
+{
+    std::string out;
+    std::set<std::string> said;
+    for (const side_quests::Where &w : q.where)
+        if (std::string n = placeName(w.map); !n.empty() && said.size() < 3u && said.insert(n).second)
+            out += (out.empty() ? "" : ",  or ") + n;
+    return out;
+}
+
+// page 1: what can be done now; 2: what something else has to open first; 3: done and missed.
+std::vector<Block> sidePage(size_t page, const side_quests::List *sides)
+{
+    using side_quests::Status;
+    std::vector<Block> out;
+    if (!sides)
+        return {{"Looking through the side quests...", 25.0f, kInkSoft}};
+    auto add = [&](const side_quests::Quest &q) {
+        out.push_back({q.text->title, 28.0f, kInk, 0.0f, 1.0f});
+        out.push_back({q.text->reward, 22.0f, kGoldDark, 0.0f, 2.0f});
+        if (q.status == Status::Open || q.status == Status::Unready)
+        {
+            const std::string where = places(q);
+            if (q.status == Status::Open && q.last)
+                out.push_back({(where.empty() ? "" : where + ".  ") + std::string(q.text->hint), 23.0f, kInk, 18.0f, 2.0f});
+            else if (q.status == Status::Open)
+            {
+                const uint8_t how = q.where.empty() ? 0u : q.where.front().trigger;
+                out.push_back({"First: " + where + (how == 1u ? ".  Speak with the one marked there." : how == 2u ? ".  Examine what is marked there." : how == 3u ? ".  Go to the marked spot." : ".  Go there."),
+                               23.0f, kGreen, 18.0f, 2.0f});
+            }
+            else
+                out.push_back({(where.empty() ? "" : where + ".  ") + std::string("Something else comes first.  ") + q.text->hint, 23.0f, kInkSoft, 18.0f, 2.0f});
+            if (q.until != 0u)
+                out.push_back({q.soon ? "Last chance: over within the next events of the story!"
+                                      : "Can be missed: " + std::to_string(q.left) + " events of the story left.", 22.0f, q.soon ? kRed : kInkSoft, 18.0f, 2.0f});
+        }
+        out.back().after = 15.0f;
+    };
+    auto all = [&](Status status, int pass) { // pass 0: those that end soon, 1: the others, 2: all
+        for (const side_quests::Quest &q : *sides)
+            if (q.status == status && (pass == 2 || q.soon == (pass == 0)))
+                add(q);
+    };
+    if (page == 1u)
+        all(Status::Open, 0), all(Status::Open, 1);
+    else if (page == 2u)
+        all(Status::Unready, 0), all(Status::Unready, 1);
+    else
+    {
+        out.push_back({"Done", 32.0f, kGreen, 0.0f, 8.0f});
+        all(Status::Done, 2);
+        out.push_back({"Missed in this game", 32.0f, kRed, 0.0f, 8.0f});
+        all(Status::Missed, 2);
+    }
+    if (out.empty())
+        out.push_back({"Nothing here for now.", 25.0f, kInkSoft});
+    return out;
+}
+
+size_t countOf(const side_quests::List *sides, side_quests::Status status)
+{
+    return sides ? static_cast<size_t>(std::count_if(sides->begin(), sides->end(), [&](const side_quests::Quest &q) { return q.status == status; })) : 0u;
+}
+
+void drawJournal(ImDrawList &list, const Picture &p, const Story &story, const side_quests::List *sides)
 {
     const float a = g_shown * g_shown * (3.0f - 2.0f * g_shown), u = p.h / 1080.0f;
     list.AddRectFilled(ImVec2(p.x, p.y), ImVec2(p.x + p.w, p.y + p.h), fade(IM_COL32(12, 8, 16, 150), a));
@@ -145,22 +221,31 @@ void drawJournal(ImDrawList &list, const Picture &p, const Story &story)
 
     // Left: what is next and the chapters, the newest first.
     const float top = y + 108.0f * u, bottom = hi.y - 70.0f * u, split = x + w * 0.345f, rowH = 46.0f * u;
-    const size_t rows = 1u + story.chapters.size(), visible = static_cast<size_t>((bottom - top) / rowH);
+    const size_t rows = kPages + story.chapters.size(), visible = static_cast<size_t>((bottom - top) / rowH);
     const size_t row = std::min(g_journal.row, rows - 1u);
     const size_t first = row < visible / 2u || rows <= visible ? 0u : std::min(row - visible / 2u, rows - visible);
     for (size_t i = first; i < rows && i < first + visible; ++i)
     {
         const float ry = top + static_cast<float>(i - first) * rowH;
         const bool on = i == row;
+        const bool special = i < kPages;
+        const ImU32 tint = i == 0u ? kGreen : kTealDark;
         if (on)
-            list.AddRectFilled(ImVec2(x + 30.0f * u, ry), ImVec2(split - 14.0f * u, ry + rowH - 4.0f * u), fade(i == 0u ? kGreen : kFrame, a), 5.0f * u);
-        std::string name = i == 0u ? "What is next" : story.chapters[story.chapters.size() - i].title;
+            list.AddRectFilled(ImVec2(x + 30.0f * u, ry), ImVec2(split - 14.0f * u, ry + rowH - 4.0f * u), fade(special ? tint : kFrame, a), 5.0f * u);
+        using side_quests::Status;
+        std::string name = i == 0u   ? "What is next"
+                           : i == 1u ? "Side quests: open  (" + std::to_string(countOf(sides, Status::Open)) + ")"
+                           : i == 2u ? "Side quests: not ready  (" + std::to_string(countOf(sides, Status::Unready)) + ")"
+                           : i == 3u ? "Side quests: done, missed  (" + std::to_string(countOf(sides, Status::Done)) + ", " + std::to_string(countOf(sides, Status::Missed)) + ")"
+                                     : story.chapters[story.chapters.size() + kPages - 1u - i].title;
         float size = 27.0f * u;
         while (size > 18.0f * u && sizeOf(name, size).x > split - x - 92.0f * u)
             size -= 1.0f * u;
-        if (i == 0u)
-            list.AddNgonFilled(ImVec2(x + 48.0f * u, ry + rowH * 0.46f), 8.0f * u, fade(on ? kGold : kGoldDark, a), 4);
-        text(list, size, ImVec2(x + (i == 0u ? 66.0f : 46.0f) * u, ry + (rowH - 4.0f * u - size) * 0.5f), fade(on ? kCream : i == 0u ? kGreen : kInk, a), name, false);
+        if (special)
+            list.AddNgonFilled(ImVec2(x + 48.0f * u, ry + rowH * 0.46f), 8.0f * u, fade(i == 0u ? (on ? kGold : kGoldDark) : on ? kTeal : kTealDark, a), 4);
+        text(list, size, ImVec2(x + (special ? 66.0f : 46.0f) * u, ry + (rowH - 4.0f * u - size) * 0.5f), fade(on ? kCream : special ? tint : kInk, a), name, false);
+        if (i + 1u == kPages)
+            list.AddLine(ImVec2(x + 34.0f * u, ry + rowH - 2.0f * u), ImVec2(split - 18.0f * u, ry + rowH - 2.0f * u), fade(kPaperDark, a), 2.0f * u);
     }
     if (rows > visible) // where in the list
     {
@@ -172,7 +257,7 @@ void drawJournal(ImDrawList &list, const Picture &p, const Story &story)
     // Right: the page.
     const float tx = split + 34.0f * u, tw = hi.x - 44.0f * u - tx;
     float ty = top + 4.0f * u;
-    std::string body, heading;
+    std::vector<Block> page;
     if (row == 0u)
     {
         const std::string objective = !story.objective.empty() ? story.objective : story.known ? "The story goes on by itself" : "Reading the story's scripts...";
@@ -192,27 +277,34 @@ void drawJournal(ImDrawList &list, const Picture &p, const Story &story)
         list.AddLine(ImVec2(tx, ty), ImVec2(tx + tw, ty), fade(kPaperDark, a), 2.0f * u);
         ty += 16.0f * u;
         if (!story.chapters.empty())
-            heading = story.chapters.back().title, body = story.chapters.back().parts.back();
+            page = {{story.chapters.back().title, 32.0f, kInk, 0.0f, 12.0f}, {story.chapters.back().parts.back(), 25.0f, kInk}};
     }
+    else if (row < kPages)
+        page = sidePage(row, sides);
     else
     {
-        const Chapter &c = story.chapters[story.chapters.size() - row];
-        heading = c.title;
+        const Chapter &c = story.chapters[story.chapters.size() + kPages - 1u - row];
+        page.push_back({c.title, 32.0f, kInk, 0.0f, 12.0f});
         for (const std::string &part : c.parts)
-            body += (body.empty() ? "" : "\n\n") + part;
+            page.push_back({part, 25.0f, kInk, 0.0f, 22.0f});
     }
-    text(list, 32.0f * u, ImVec2(tx, ty), fade(kInk, a), heading, false, tw);
-    ty += sizeOf(heading, 32.0f * u, tw).y + 12.0f * u;
-    const float size = 25.0f * u, page = bottom - ty, whole = sizeOf(body, size, tw).y, stepBy = page * 0.5f;
-    g_journal.scrollMost = whole > page ? static_cast<int>(std::ceil((whole - page) / stepBy)) : 0;
-    const float offset = std::min(static_cast<float>(g_journal.scroll) * stepBy, std::max(0.0f, whole - page));
+    const float room = bottom - ty, stepBy = room * 0.5f;
+    float whole = 0.0f;
+    std::vector<float> heights;
+    for (const Block &b : page)
+        heights.push_back(sizeOf(b.text, b.size * u, tw - b.indent * u).y + b.after * u), whole += heights.back();
+    g_journal.scrollMost = whole > room ? static_cast<int>(std::ceil((whole - room) / stepBy)) : 0;
+    const float offset = std::min(static_cast<float>(g_journal.scroll) * stepBy, std::max(0.0f, whole - room));
     list.PushClipRect(ImVec2(tx, ty), ImVec2(tx + tw + 4.0f * u, bottom), true);
-    text(list, size, ImVec2(tx, ty - offset), fade(kInk, a), body, false, tw);
+    float by = ty - offset;
+    for (size_t i = 0; i < page.size(); by += heights[i], ++i)
+        if (by + heights[i] > ty && by < bottom)
+            text(list, page[i].size * u, ImVec2(tx + page[i].indent * u, by), fade(page[i].colour, a), page[i].text, false, tw - page[i].indent * u);
     list.PopClipRect();
     if (g_journal.scroll < g_journal.scrollMost)
         list.AddTriangleFilled(ImVec2(hi.x - 34.0f * u, bottom - 16.0f * u), ImVec2(hi.x - 18.0f * u, bottom - 16.0f * u), ImVec2(hi.x - 26.0f * u, bottom - 4.0f * u),
                                fade(kGoldDark, a));
-    text(list, 22.0f * u, ImVec2(x + 40.0f * u, hi.y - 50.0f * u), fade(kInkSoft, a), "Up / Down: chapter     Left / Right: turn the page     Circle: close", false);
+    text(list, 22.0f * u, ImVec2(x + 40.0f * u, hi.y - 50.0f * u), fade(kInkSoft, a), "Up / Down: choose     Left / Right: turn the page     Circle: close", false);
 }
 
 // ---- The marker, and the line that tells a new goal.
@@ -221,6 +313,7 @@ struct Told
     std::string objective, here;
     double since = -100.0;
 } g_told;
+std::vector<std::string> g_warnings; // to be told, one after another
 
 void diamond(ImDrawList &list, ImVec2 c, float r, float a)
 {
@@ -281,6 +374,50 @@ void drawMark(ImDrawList &list, const Picture &p, const View &v)
              fade(kCream, a), v.label, true);
 }
 
+// The side quests' places on this map: smaller, without an arrow when out of sight.
+void drawSides(ImDrawList &list, const Picture &p, const View &v, float a)
+{
+    const float u = p.h / 1080.0f, *m = v.camera;
+    std::vector<const View::Side *> order;
+    for (const View::Side &s : v.sidesHere)
+        order.push_back(&s);
+    std::sort(order.begin(), order.end(), [](const View::Side *x, const View::Side *y) { return x->distance < y->distance; });
+    std::set<uint16_t> said;
+    size_t drawn = 0u;
+    for (const View::Side *s : order)
+    {
+        const float z = s->at[0] * m[2] + s->at[1] * m[6] + s->at[2] * m[10] + m[14];
+        if (z <= 0.0f || drawn >= 6u || s->quest >= v.sides->size())
+            continue;
+        const float sx = (s->at[0] * m[0] + s->at[1] * m[4] + s->at[2] * m[8] + m[12]) / z, sy = (s->at[0] * m[1] + s->at[1] * m[5] + s->at[2] * m[9] + m[13]) / z;
+        if (sx < 0.02f || sx > 0.98f || sy < 0.04f || sy > 0.9f)
+            continue;
+        ++drawn;
+        const ImVec2 c(p.x + sx * p.w, p.y + sy * p.h);
+        const float r = 9.0f * u, size = 20.0f * u;
+        list.AddNgonFilled(c, r * 1.35f, fade(IM_COL32(14, 40, 46, 255), a), 4);
+        list.AddNgonFilled(c, r, fade(kTeal, a), 4);
+        if (said.insert(s->quest).second)
+        {
+            const std::string title = (*v.sides)[s->quest].text->title;
+            text(list, size, ImVec2(c.x - sizeOf(title, size).x * 0.5f, c.y - r * 1.6f - size), fade(kCream, a * 0.95f), title, true);
+        }
+    }
+}
+
+// A side quest the next events of the story will close: told once.
+void warn(const View &v)
+{
+    static std::set<const side_quests::Text *> warned;
+    static std::shared_ptr<const side_quests::List> seen;
+    if (!v.roaming || !v.sides || v.sides == seen)
+        return;
+    seen = v.sides;
+    for (const side_quests::Quest &q : *v.sides)
+        if (q.status == side_quests::Status::Open && q.soon && warned.insert(q.text).second)
+            g_warnings.push_back(std::string("Last chance: ") + q.text->title + "  (" + places(q) + ")");
+}
+
 void drawTold(ImDrawList &list, const Picture &p, const Story &story, bool roaming)
 {
     const double now = ImGui::GetTime();
@@ -290,11 +427,19 @@ void drawTold(ImDrawList &list, const Picture &p, const Story &story, bool roami
             g_told.since = now;
         g_told.objective = story.objective, g_told.here = story.here;
     }
-    const float t = static_cast<float>(now - g_told.since);
-    if (!roaming || t < 0.0f || t > 7.0f || g_told.objective.empty())
+    float t = static_cast<float>(now - g_told.since);
+    static std::string line;
+    static double warnedAt = -100.0;
+    const bool goal = t >= 0.0f && t <= 7.0f;
+    if (roaming && !goal && now - warnedAt > 7.5 && !g_warnings.empty())
+        line = g_warnings.front(), g_warnings.erase(g_warnings.begin()), warnedAt = now;
+    if (!goal)
+        t = static_cast<float>(now - warnedAt);
+    const std::string &told = goal ? g_told.objective : line;
+    if (!roaming || t < 0.0f || t > 7.0f || told.empty())
         return;
     const float a = std::min({1.0f, t / 0.35f, (7.0f - t) / 0.6f}), u = p.h / 1080.0f;
-    const float size = 30.0f * u, tw = sizeOf(g_told.objective, size).x, w = tw + 110.0f * u, h = 58.0f * u;
+    const float size = 30.0f * u, tw = sizeOf(told, size).x, w = tw + 110.0f * u, h = 58.0f * u;
     const float x = p.x + (p.w - w) * 0.5f, y = p.y + 34.0f * u - (1.0f - std::min(1.0f, t / 0.35f)) * 20.0f * u;
     list.AddRectFilledMultiColor(ImVec2(x, y), ImVec2(x + w * 0.5f, y + h), fade(IM_COL32(28, 18, 10, 0), a), fade(IM_COL32(28, 18, 10, 215), a), fade(IM_COL32(28, 18, 10, 215), a),
                                  fade(IM_COL32(28, 18, 10, 0), a));
@@ -308,7 +453,7 @@ void drawTold(ImDrawList &list, const Picture &p, const Story &story, bool roami
                                      fade(IM_COL32(255, 208, 84, 0), a), fade(kGold, a));
     }
     diamond(list, ImVec2(x + 40.0f * u, y + h * 0.5f), 9.0f * u, a);
-    text(list, size, ImVec2(x + 66.0f * u, y + (h - size) * 0.5f), fade(kCream, a), g_told.objective, true);
+    text(list, size, ImVec2(x + 66.0f * u, y + (h - size) * 0.5f), fade(kCream, a), told, true);
 }
 
 View g_now;
@@ -329,12 +474,18 @@ void draw(ImDrawList &list, float width, float height)
     if (marked)
         last = g_now;
     g_markShown = std::clamp(g_markShown + (marked ? by * 0.6f : -by), 0.0f, 1.0f);
+    static float sidesShown = 0.0f;
+    const bool sides = g_now.roaming && g_now.sides && !g_journal.open;
+    sidesShown = std::clamp(sidesShown + (sides ? by * 0.6f : -by), 0.0f, 1.0f);
+    if (sides)
+        drawSides(list, p, g_now, sidesShown);
+    warn(g_now);
     if (g_markShown > 0.0f)
         drawMark(list, p, last);
     if (!g_journal.open)
         drawTold(list, p, *g_now.story, g_now.roaming);
     if (g_shown > 0.0f)
-        drawJournal(list, p, *g_now.story);
+        drawJournal(list, p, *g_now.story, g_now.sides.get());
 }
 } // namespace
 

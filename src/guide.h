@@ -5,6 +5,8 @@
 #include <string>
 #include <vector>
 
+#include "side_quests.h"
+
 class PS2Runtime;
 
 // The guide (docs/fork/guide.md): where the story goes on, a marker on the way there, and a journal over the game.
@@ -32,6 +34,14 @@ enum class Mark : uint8_t { None, Way, Talk, Spot };
 struct View // a copy a frame; any thread
 {
     std::shared_ptr<const Story> story; // null: no story running
+    std::shared_ptr<const side_quests::List> sides; // null until they are known
+    struct Side // a place on this map with something open, or that a side quest needs next
+    {
+        uint16_t quest = 0u; // in sides
+        float at[3]{};
+        float distance = 0.0f;
+    };
+    std::vector<Side> sidesHere;
     bool roaming = false;               // the party can be moved: markers show
     bool world = false;                 // on the world map
     Mark mark = Mark::None;
@@ -41,6 +51,7 @@ struct View // a copy a frame; any thread
     std::string label;  // what is behind it
 };
 View view();
+std::string placeName(int32_t map); // as the game shows it; main thread or the game's
 
 void install(PS2Runtime &runtime, std::filesystem::path dataDir);
 void installUi();

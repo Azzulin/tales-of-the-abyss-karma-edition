@@ -27,6 +27,14 @@ namespace
 std::mutex g_mutex;
 View g_view;
 } // namespace
+std::vector<std::string> g_placeNames; // by map; written once, before g_namesKnown
+std::atomic<bool> g_namesKnown{false};
+std::string placeName(int32_t map)
+{
+    if (map >= story_index::kWorld)
+        return "World map";
+    return g_namesKnown.load(std::memory_order_acquire) && map >= 0 && map < static_cast<int32_t>(g_placeNames.size()) ? g_placeNames[map] : std::string();
+}
 std::atomic<bool> g_openJournal{false}; // the button was pressed (guide_ui.cpp opens it)
 
 View view()
@@ -323,6 +331,57 @@ Point triggerAt(uint32_t scene, uint8_t trigger, uint32_t id)
     return a.found ? a : trigger == story_index::Area ? objectAt(scene, id) : areaAt(scene, id);
 }
 
+// The side quests: the state they depend on, looked at twice a second, and the places of the open ones on this map.
+void sides(View &v, uint32_t scene, bool world, float x, float z)
+{
+    static uint32_t frames = 0u;
+    if (frames++ % 30u == 0u)
+    {
+        side_quests::State state;
+        state.step = storyStep();
+        state.map = static_cast<int32_t>(r32(kMap));
+        const uint32_t G = r32(kGamePtr), variables = r32(kVariables);
+        state.flags.assign(g_rdram + ((G + 0x58u) & PS2_RAM_MASK), g_rdram + ((G + 0x58u) & PS2_RAM_MASK) + 0x260u);
+        for (uint32_t i = 0; i < 0x200u; ++i)
+            state.variables.push_back(static_cast<int32_t>(r32(variables + 8u * i + 4u)));
+        for (uint32_t c = 0; c < 7u; ++c)
+            state.titles.push_back(r32(G + 0x690u + c * 0x350u + 0x14u));
+        state.recipes = r32(G + 0x2110u);
+        state.items.assign(g_rdram + ((G + 0x3DFu) & PS2_RAM_MASK), g_rdram + ((G + 0x3DFu) & PS2_RAM_MASK) + 632u);
+        side_quests::update(state);
+    }
+    v.sides = side_quests::get();
+    if (!v.sides || (!world && !pointer(scene)))
+        return;
+    const int32_t map = story_index::worldScript(static_cast<int32_t>(r32(kMap)));
+    const story_index::Index *index = story_index::get();
+    static int32_t lookedAt = -1;
+    static uint32_t since = 0u; // frames on this map: what is on it comes in the first ones
+    since = lookedAt == map ? since + 1u : 0u;
+    lookedAt = map;
+    const bool looked = since == 60u;
+    for (size_t i = 0; i < v.sides->size(); ++i)
+    {
+        const side_quests::Quest &q = (*v.sides)[i];
+        if (q.status != side_quests::Status::Open)
+            continue;
+        for (const side_quests::Where &w : q.where)
+        {
+            if (w.map != map || w.trigger == story_index::Arrival)
+                continue;
+            Point p;
+            if (!world)
+                p = triggerAt(scene, w.trigger, w.id);
+            else if (const story_index::Place *place = index ? placeOf(*index, w.id) : nullptr)
+                p = {true, place->x, place->y + 900.0f, place->z};
+            if (g_log && looked)
+                std::fprintf(stderr, "[guide] here: %s %u:%u %s %.0f %.0f %.0f\n", q.text->title, w.trigger, w.id, p.found ? "at" : "not placed", p.x, p.y, p.z);
+            if (p.found)
+                v.sidesHere.push_back({static_cast<uint16_t>(i), {p.x, p.y, p.z}, std::hypot(p.x - x, p.z - z)});
+        }
+    }
+}
+
 void update()
 {
     ++g_sincePlayer;
@@ -336,6 +395,9 @@ void update()
         std::vector<std::string> names(kMaps);
         for (uint32_t i = 0; i < kMaps; ++i)
             names[i] = text(r32(r32(kMapNames) + 20u * i), 32u);
+        for (uint32_t i = 0; i < kMaps; ++i)
+            g_placeNames.push_back(mapName(static_cast<int32_t>(i)));
+        g_namesKnown.store(true, std::memory_order_release);
         story_index::start(g_dataDir / "guide.idx", std::move(names));
     }
     const bool field = mode == kModeField && g_sincePlayer <= 2u, world = mode == kModeWorld && g_sinceWorld <= 2u;
@@ -377,6 +439,7 @@ void update()
             for (const story_index::Exit &e : g_plan.exits)
                 offer(Mark::Way, e.trigger, e.id);
         v.label = g_plan.label;
+        sides(v, scene, world, x, z);
         const uint32_t pads = r32(kPadsPtr);
         if (pointer(pads) && (r32(pads + 0x40u) & g_button) != 0u)
             g_openJournal.store(true, std::memory_order_release);

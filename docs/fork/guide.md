@@ -17,9 +17,10 @@ An instruction is four words. The interpreter is `0x21DE00` (operations by the t
 | 0, 1 | push a variable's value, its address: {variable, 1, 0x22}. **0x88 is the story's step**, 1EEESSS (episode, step) |
 | 2 | push a constant (a = 1: an integer in b) |
 | 3 | end of a statement; 4 assignment; 0xA minus |
-| 0xB | compare: a = 24 ==, 25 !=, 26 >, 27 >=, 28 <, 29 <= |
+| 0xB | compare: a = 24 ==, 25 !=, 26 <, 27 <=, 28 >, 29 >= |
 | 0xC, 0xD | return, jump (c: offset from the function's start) |
-| 0xE | jump when false, or when true with b = 1 |
+| 0xE, 0xF | jump when false, when true; with b = 1 the value stays on the stack for the next one (a chain of "and", of "or") |
+| 0x21 | not |
 | 0x10 | call the function at table offset c |
 | 0x12, 0x14, 0x15, 0x16, 0x13 | switch: subject, case, case range, default, end |
 | 0x3ED and up | the game's commands (a: number of arguments), dispatched by `0x269730`, table at 0x576780 |
