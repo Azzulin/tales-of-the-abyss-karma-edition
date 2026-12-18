@@ -9,6 +9,7 @@
 #include "im2d_keep.h"
 #include "ps2_runtime.h"
 #include "ps2_runtime_macros.h"
+#include "runtime/ee_hold.h"
 
 namespace toa::battle_panels
 {
@@ -102,6 +103,7 @@ template <typename Draw> void around(uint8_t *rdram, R5900Context *ctx, uint32_t
     {
         ++g_waves;
         im2d::g_keepWhole = true;
+        const ps2x::EeHold hold; // to the call's end: the flag and the vertices below are put back after it
         draw();
         im2d::g_keepWhole = false;
         return;
@@ -133,6 +135,7 @@ template <typename Draw> void around(uint8_t *rdram, R5900Context *ctx, uint32_t
         writeFloat(rdram, at(i) + kVertexAlpha, a * edgeAlpha(x));
     }
     ++(shift != 0.0f ? g_pushed : g_faded);
+    const ps2x::EeHold hold;
     draw();
     for (uint32_t i = 0; i < count; ++i)
     {

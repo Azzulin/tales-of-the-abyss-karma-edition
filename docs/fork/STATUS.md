@@ -6,7 +6,7 @@ Updated 2026-12-18, third session in this fork. Upstream base: `f7b111c` (v0.5.0
 ## Resume here
 
 `build/clang/bin/toa.exe` is the newest build (all commits included). New test tools on the pad FIFO: `!dump PATH` (all EE RAM),
-`!shot` (a picture from the renderer, needs `PS2X_SCREENSHOT_DIR`), `!cmd TEXT` (a line for the hooks). Run folders r15 to r24 in
+`!shot` (a picture from the renderer, needs `PS2X_SCREENSHOT_DIR`), `!cmd TEXT` (a line for the hooks). Run folders r15 to r35 in
 `build/runs` (their `run.bat` and `fifo.txt` show how each test was driven).
 
 The owner's current requests, in their order:
@@ -21,10 +21,17 @@ The owner's current requests, in their order:
      interval, no invulnerability on entry, fallen reserves cannot be called), the weapon costume cases, experience after a swap.
    - Debug switches: `TOA_SWAP_TRACE=1` (each guest call of a swap), `TOA_RAM_GUARD="FROM-TO,..."` (who writes in those ranges of EE
      RAM, from the first swap on), `TOA_SWAP_CHECK=1` (0x570000..0x580000 compared after each call).
-3. **HUD artifacts in battle "that show sometimes"**: the owner says they are too quick to capture by hand, so the HUD has to be watched
-   over many frames. Seen so far: results screen (run r31, `build/runs/r31/shots`): "TIME" drawn twice over itself with a black
-   smear ("TIMEME"), "GRADE" with a black stroke, in some frames only; run r18: Guy's TP drawn broken (a "1/" in its box and "189"
-   outside it, to the right); run r17: an icon over the corner of Luke's box (the game's own status icon: it shows on others too).
+3. **HUD artifacts in battle "that show sometimes": found and fixed on 2026-12-18; waiting for the owner to confirm in play.** Parts of
+   numbers and letters showed out of place for one frame (Guy's TP, "TIME" and "GRADE" on the results screen). The 16:9 squeeze
+   of the 2D (`src/widescreen.h`) changes the vertices before RenderWare's Im2D handler and puts them back after it; a thread
+   switch or interrupt inside the handler ended the call half way, the vertices were put back too early and the rest was drawn
+   unsqueezed. Now `ps2x::EeHold` (`runtime/ee_hold.h`) lets the handler run to its end (at most 300,000 cycles).
+   - Same battle, 100 s each: with `PS2X_EE_HOLD=0` (as before) over 1,000 calls cut half way and, in 90 pictures in a row, Luke's
+     "166" outside its box for one field (run r33); with the fix none cut (r34), and none in r35 with three swaps, 150 pictures.
+   - 39 s of that battle: 15 presents over 20 ms before, 0 after (one run each, so part of it may be chance).
+   - The log says `[widescreen] 2D draw calls cut half way` if it ever happens again.
+   - Not looked into: small dark specks above the HUD boxes and thin lines by the results labels, the same in every frame (likely
+     the edge of a texture at 3x). Whole boxes that jump are the game's own shake when a member is hit.
 
 Test set-up that works: `build\runs\r14\run.bat` (16:9, 3x, 60 fps cap) or a later run folder; 25 s after start `!load` (the
 ruins), then `!poke BD0C88 61`, `!poke BD0C8C 15B`, `!poke 6D2C0C 80060008` (a battle against two Ligan, a Knight Replica and a
@@ -70,6 +77,8 @@ Battle addresses (USA build):
 | **Karma Edition title screen** (from toa-recomp): Tataroo Valley by night, Luke and Asch, "meaning of birth", the logo with "Karma Edition". On by default; `[Game] KarmaTitle = 0` or the panel's switch for the game's own title | `src/title_scene.*`, `src/render/title_logo.h`, the override in `src/render/gs_tex_pack.h`, `tools/karma_logo.py`; the logo picture goes in `<exe>/textures/karma` |
 | **field60 no longer falls back to 30 when the sound queue drains an excess**: such a time-stretch is counted apart (`drainStarts`), the guard still reacts to a shortfall (speed, queue, late), underruns and pitch dips | `runtime/ps2xRuntime/src/lib/ps2_audio_queue.h`, comment in `src/field60.cpp` |
 | **Battle free run on the left stick**, without holding L2 and without the Free Run skill; the d-pad keeps the line and jumps; attack, arte or guard go through the game's code. `[Game] FreeRun = original` turns it off | `src/battle_free_run.*` |
+| **HUD pieces out of place for one frame**: the checkpoints wait while a hook's 2D call runs | `runtime/.../runtime/ee_hold.h`, `ps2_runtime.cpp`, `src/widescreen.h`, `src/battle_panels.cpp` |
+| Pad FIFO `!shots N`: pictures of the next N fields | `ps2_host_input.cpp`, `src/render/gs_native_backend.cpp` |
 | `TOA_RAM_GUARD`: names who writes in given ranges of EE RAM (diagnosis, Windows) | `src/ram_guard.*` |
 | **Reserve swap, in progress**: `!cmd swap SLOT ID` replaces a party member mid-fight (hide, clean-up, model, animations, weapon, set-up; reserves kept loaded at the battle's start). No pad combination or rules yet | `src/reserve_swap.*`; FIFO `!cmd` in `ps2_host_input.cpp`, `ps2_save_state.*` |
 | Pad FIFO `!shot`: the native renderer saves the next field in `PS2X_SCREENSHOT_DIR` (works with the game window covered) | `ps2_host_input.cpp`, `ps2_save_state.*`, `src/render/gs_native_backend.cpp` |
@@ -118,3 +127,4 @@ jump on d-pad up, backstep, magic guard, artes by direction while running, semi-
 | Pressing Start during a mystic arte to open the battle menu | the picture stayed on the arte's last frame while the game ran on (not looked into; Start is pause, the menu is Triangle) |
 | Decoding the game's SLZ files with a window of zeros (`../toa-recomp/tools/analysis/slz.py`, not corrected there) | a few wrong bytes in some files; use `lzss` in `src/render/gs_tex_disc.cpp` or `unslz` in `src/reserve_swap.cpp` |
 | Pressing Cross ten times to leave the results screen in the ruins | the party stands at a save point: it opened the save menu (on "No", nothing written) |
+| A host hook that changes guest memory, calls the original function and puts it back | a checkpoint inside makes the call return half way, and it resumes in the original, not the hook: hold it with `ps2x::EeHold`, or check `ctx->pc` |

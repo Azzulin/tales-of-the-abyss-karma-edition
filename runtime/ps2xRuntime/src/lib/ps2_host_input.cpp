@@ -583,7 +583,13 @@ namespace ps2_host_input
                 // "!shot": a picture of the next field (PS2X_SCREENSHOT_DIR, native renderer).
                 if (line == "!shot")
                 {
-                    ps2x::savestate::g_shotRequested.store(true, std::memory_order_release);
+                    ps2x::savestate::g_shotRequested.store(1, std::memory_order_release);
+                    continue;
+                }
+                // "!shots N": pictures of the next N fields (the game runs slower meanwhile), for what shows in one field only.
+                if (line.substr(0, 7) == "!shots ")
+                {
+                    ps2x::savestate::g_shotRequested.store(std::atoi(std::string(line.substr(7)).c_str()), std::memory_order_release);
                     continue;
                 }
                 // "!dump PATH": all of EE RAM to a file.

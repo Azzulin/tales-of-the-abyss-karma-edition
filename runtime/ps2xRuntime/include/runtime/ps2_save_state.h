@@ -51,7 +51,7 @@ namespace ps2x::savestate
     // All of EE RAM written to a file (pad FIFO "!dump PATH"), on the EE thread before it next runs guest code.
     void requestDump(std::filesystem::path path);
     // Pad FIFO "!shot": the native renderer saves the next field it presents in PS2X_SCREENSHOT_DIR (cleared when saved).
-    extern std::atomic<bool> g_shotRequested;
+    extern std::atomic<int> g_shotRequested; // fields still to save ("!shots N")
     // Pad FIFO "!cmd TEXT": a line for the game's own hooks (src/), taken in order on the EE thread.
     void pushHostCommand(std::string text);
     [[nodiscard]] bool takeHostCommand(std::string &text);

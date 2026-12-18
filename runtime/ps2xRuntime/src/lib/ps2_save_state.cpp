@@ -251,7 +251,7 @@ namespace ps2x::savestate
         std::vector<std::filesystem::path> s_dumps;
     }
 
-    std::atomic<bool> g_shotRequested{false};
+    std::atomic<int> g_shotRequested{0};
 
     namespace
     {

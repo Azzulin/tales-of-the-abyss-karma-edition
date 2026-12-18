@@ -1,3 +1,4 @@
+#include "runtime/ee_hold.h"
 #include "runtime/ps2_async_vif.h"
 #include "ps2_runtime.h"
 #include "runtime/ps2_audio_sink.h"
@@ -2245,6 +2246,17 @@ extern std::atomic<uint64_t> g_ps2xEeDeferBudget;
 // (an A/B of that check in one build). Set in run() before the game thread starts; a plain global, as it is read on
 // every guest call.
 static bool g_ps2xEeDispatchFastPath = true;
+uint64_t g_ps2xEeHoldUntil = 0u; // runtime/ee_hold.h
+
+bool ps2x::EeHold::enabled() noexcept
+{
+    static const bool on = []
+    {
+        const char *v = std::getenv("PS2X_EE_HOLD");
+        return !v || *v != '0';
+    }();
+    return on;
+}
 
 bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
                                      R5900Context *ctx,
@@ -2270,6 +2282,10 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
         ps2xEeCycleStatsSite(targetPc | 0x80000000u);
     }
     if (g_ps2xEeDispatchFastPath && deferred < g_ps2xEeDeferBudget.load(std::memory_order_relaxed))
+    {
+        g_ps2xEeDeferred = deferred;
+    }
+    else if (deferred < g_ps2xEeHoldUntil) // a hook waits for this function's end
     {
         g_ps2xEeDeferred = deferred;
     }
@@ -3257,6 +3273,11 @@ bool PS2Runtime::eeCheckpointDue(uint32_t cycles) noexcept
     cycles = g_ps2xEeLoopCycles ? g_ps2xEeLoopCycles : std::min(cycles, g_ps2xEeLoopCap);
     const uint64_t deferred = g_ps2xEeDeferred + cycles;
     if (deferred < g_ps2xEeDeferBudget.load(std::memory_order_relaxed))
+    {
+        g_ps2xEeDeferred = deferred;
+        return false;
+    }
+    if (deferred < g_ps2xEeHoldUntil) // a hook waits for this function's end (runtime/ee_hold.h)
     {
         g_ps2xEeDeferred = deferred;
         return false;

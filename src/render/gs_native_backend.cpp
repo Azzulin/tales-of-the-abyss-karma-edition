@@ -1859,7 +1859,7 @@ namespace toa::render
 
             bool shotDue(const GSPresentationRequest &request) const
             {
-                return !m_shotDir.empty() && (ps2x::savestate::g_shotRequested.load(std::memory_order_acquire) ||
+                return !m_shotDir.empty() && (ps2x::savestate::g_shotRequested.load(std::memory_order_acquire) > 0 ||
                                               (!m_shotFields.empty() && request.vsyncTick >= m_shotFields.back()));
             }
 
@@ -1868,7 +1868,9 @@ namespace toa::render
             void saveShot(const GSPresentationRequest &request, const std::vector<uint8_t> &rgba, uint32_t width, uint32_t height)
             {
                 // the pad FIFO's "!shot" first, else the next asked field
-                if (!ps2x::savestate::g_shotRequested.exchange(false, std::memory_order_acq_rel))
+                if (ps2x::savestate::g_shotRequested.load(std::memory_order_acquire) > 0)
+                    ps2x::savestate::g_shotRequested.fetch_sub(1, std::memory_order_acq_rel);
+                else
                     m_shotFields.pop_back();
                 const std::string path =
                     (std::filesystem::path(m_shotDir) / ("field-" + std::to_string(request.vsyncTick) + ".png")).string();

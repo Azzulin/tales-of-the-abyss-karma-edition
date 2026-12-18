@@ -27,6 +27,7 @@
 #include "im2d_keep.h"
 #include "ps2_runtime.h"
 #include "ps2_runtime_macros.h"
+#include "runtime/ee_hold.h"
 
 #include <atomic>
 #include <cstdint>
@@ -510,6 +511,21 @@ namespace detail
         sub_001941F8_0x1941f8(rdram, ctx, runtime);
     }
 
+    // The vertices are put back right after the handler, so it has to run to its end: a thread switch or an interrupt half way
+    // left the rest of the call's vertices unsqueezed for one frame (parts of letters and numbers of the HUD drawn to the
+    // right or left of their place). EeHold keeps the checkpoints inside from ending it; what still gets cut is counted.
+    inline void runWhole(void (*orig)(uint8_t *, R5900Context *, PS2Runtime *), uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        static uint32_t cut = 0u;
+        const uint32_t ra = GPR_U32(ctx, 31);
+        {
+            const ps2x::EeHold hold;
+            orig(rdram, ctx, runtime);
+        }
+        if (ctx->pc != ra && (++cut <= 3u || cut % 100u == 0u))
+            std::fprintf(stderr, "[widescreen] 2D draw calls cut half way: %u (at 0x%x): parts of one may show out of place\n", cut, ctx->pc);
+    }
+
     // Im2D primitive handler wrapper: (a0 pipe, a1 0, a2 vertices, a3 count) or, indexed, (a2 vertices, a3 indices
     // u16, t0 index count).
     template <uint32_t kEntry, void (*kOrig)(uint8_t *, R5900Context *, PS2Runtime *), bool kIndexed>
@@ -566,7 +582,7 @@ namespace detail
         if (!wide)
             for (uint32_t i = 0; i < n; ++i)
                 WRITE32(verts + i * 0x40u, asBits(c + (asFloat(saved[i]) - c) / g_k));
-        kOrig(rdram, ctx, runtime);
+        runWhole(kOrig, rdram, ctx, runtime);
         if (!wide)
             for (uint32_t i = 0; i < n; ++i)
                 WRITE32(verts + i * 0x40u, saved[i]);
@@ -637,7 +653,7 @@ namespace detail
                 if (!dup)
                     WRITE32(ptr[i], asBits(c + (asFloat(saved[i]) - c) / g_k));
             }
-        kOrig(rdram, ctx, runtime);
+        runWhole(kOrig, rdram, ctx, runtime);
         if (squeeze)
             for (int i = kVerts - 1; i >= 0; --i)
                 WRITE32(ptr[i], saved[i]);
