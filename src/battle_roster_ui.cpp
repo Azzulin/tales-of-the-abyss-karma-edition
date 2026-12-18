@@ -206,7 +206,169 @@ void draw(ImDrawList &list, float width, float height)
         list.AddTriangleFilled(ImVec2(bx - s, by - s * 1.3f), ImVec2(bx + s, by - s * 1.3f), ImVec2(bx, by - s * 0.15f), IM_COL32(255, 210, 70, 255));
     }
 }
+
+// ---- "Mirror Resonance": two waves of light, one warm and one cold, cross the field through Luke out of tune with each other. As they
+// come into tune they grow and meet; when they are one wave there is a flash, and rings run out from where Asch now stands.
+Resonance g_tune;          // the change as last seen, kept while its light fades
+float g_light = 0.0f;      // 1 while it is shown, then down to 0
+float g_turn = 0.0f;       // the waves' own clock, in seconds
+constexpr float kPi = 3.14159265f;
+
+float smooth(float t) { t = std::clamp(t, 0.0f, 1.0f); return t * t * (3.0f - 2.0f * t); }
+ImU32 tone(float r, float g, float b, float a) { return ImGui::ColorConvertFloat4ToU32(ImVec4(r, g, b, std::clamp(a, 0.0f, 1.0f))); }
+
+// Soft to its edge: rings whose colours the GPU blends, so no step shows.
+void glow(ImDrawList &list, ImVec2 c, float radius, float r, float g, float b, float alpha)
+{
+    if (radius < 1.0f || alpha <= 0.004f)
+        return;
+    constexpr int kRings = 10, kSides = 48;
+    const ImVec2 uv = ImGui::GetFontTexUvWhitePixel();
+    list.PrimReserve(kRings * kSides * 6, (kRings + 1) * (kSides + 1));
+    const unsigned first = list._VtxCurrentIdx;
+    for (int i = 0; i <= kRings; ++i)
+    {
+        const float t = static_cast<float>(i) / kRings, fall = (1.0f - t * t) * (1.0f - t * t);
+        const ImU32 colour = tone(r, g, b, alpha * fall);
+        for (int k = 0; k <= kSides; ++k)
+        {
+            const float angle = 2.0f * kPi * static_cast<float>(k) / kSides;
+            list.PrimWriteVtx(ImVec2(c.x + std::cos(angle) * radius * t, c.y + std::sin(angle) * radius * t), uv, colour);
+        }
+    }
+    for (unsigned i = 0; i < kRings; ++i)
+        for (unsigned k = 0; k < kSides; ++k)
+        {
+            const unsigned a = first + i * (kSides + 1) + k, d = a + kSides + 1;
+            for (unsigned v : {a, a + 1, d + 1, a, d + 1, d})
+                list.PrimWriteIdx(static_cast<ImDrawIdx>(v));
+        }
+}
+
+// Thin beams out of the middle, fading along their length.
+void beams(ImDrawList &list, ImVec2 c, float reach, float turn, float alpha)
+{
+    const ImVec2 uv = ImGui::GetFontTexUvWhitePixel();
+    for (int i = 0; i < 18 && alpha > 0.004f; ++i)
+    {
+        const float seed = std::fmod(static_cast<float>(i) * 0.61803f, 1.0f), angle = 2.0f * kPi * static_cast<float>(i) / 18.0f + turn * (i % 2 ? 0.5f : -0.35f);
+        const float half = 0.012f + 0.022f * seed, far = reach * (0.55f + 0.45f * std::fmod(seed * 7.0f, 1.0f));
+        const ImU32 inner = tone(1.0f, 0.97f, 0.90f, alpha), outer = i % 2 ? tone(1.0f, 0.66f, 0.28f, 0.0f) : tone(0.35f, 0.82f, 0.95f, 0.0f);
+        list.PrimReserve(3, 3);
+        const ImDrawIdx first = static_cast<ImDrawIdx>(list._VtxCurrentIdx);
+        for (int v = 0; v < 3; ++v)
+            list.PrimWriteIdx(static_cast<ImDrawIdx>(first + v));
+        list.PrimWriteVtx(c, uv, inner);
+        list.PrimWriteVtx(ImVec2(c.x + std::cos(angle - half) * far, c.y + std::sin(angle - half) * far), uv, outer);
+        list.PrimWriteVtx(ImVec2(c.x + std::cos(angle + half) * far, c.y + std::sin(angle + half) * far), uv, outer);
+    }
+}
+
+bool resonanceShows()
+{
+    const View v = view();
+    if (v.resonance.shown)
+        g_tune = v.resonance;
+    else
+        g_tune.shown = false, g_tune.slot = v.fight ? v.resonance.slot : -1, g_tune.left = v.resonance.left;
+    return g_tune.shown || g_light > 0.0f || g_tune.slot >= 0;
+}
+
+void resonanceDraw(ImDrawList &list, float width, float height)
+{
+    const float step = std::min(0.05f, ImGui::GetIO().DeltaTime);
+    g_light = g_tune.shown ? 1.0f : std::max(0.0f, g_light - step / 0.25f);
+    const float aspect = ps2_host_display::aspect();
+    const float w = std::min(width, height * aspect), h = w / aspect, left = (width - w) * 0.5f, top = (height - h) * 0.5f, u = h / 1080.0f;
+    list.PushClipRect(ImVec2(left, top), ImVec2(left + w, top + h), true);
+    if (g_tune.slot >= 0 && !g_tune.shown) // over the box of his slot: how long Asch stays
+    {
+        const float middle = std::min(w, h * 4.0f / 3.0f), x0 = left + (w - middle) * 0.5f;
+        const float bw = middle * 0.15f, bx = x0 + middle * (0.115f + 0.2375f * static_cast<float>(g_tune.slot)), by = top + h * 0.782f, bh = 7.0f * u;
+        const float pulse = g_tune.left < 0.17f ? 0.6f + 0.4f * std::sin(static_cast<float>(ImGui::GetTime()) * 10.0f) : 1.0f;
+        list.AddRectFilled(ImVec2(bx - 2.0f * u, by - 2.0f * u), ImVec2(bx + bw + 2.0f * u, by + bh + 2.0f * u), kGroove, 3.0f * u);
+        list.AddRectFilledMultiColor(ImVec2(bx, by), ImVec2(bx + bw * g_tune.left, by + bh), tone(1.0f, 0.72f, 0.30f, pulse), tone(0.45f, 0.85f, 0.95f, pulse),
+                                     tone(0.30f, 0.65f, 0.85f, pulse), tone(0.90f, 0.50f, 0.18f, pulse));
+    }
+    if (g_light > 0.0f)
+    {
+        const float *m = g_tune.camera, *at = g_tune.at;
+        const float z = at[0] * m[2] + at[1] * m[6] + at[2] * m[10] + m[14];
+        float sx = 0.5f, sy = 0.5f;
+        if (z > 1e-3f)
+        {
+            sx = std::clamp((at[0] * m[0] + at[1] * m[4] + at[2] * m[8] + m[12]) / z, 0.0f, 1.0f);
+            sy = std::clamp((at[0] * m[1] + at[1] * m[5] + at[2] * m[9] + m[13]) / z, 0.0f, 1.0f);
+        }
+        const ImVec2 c(left + sx * w, top + sy * h);
+        const float in = smooth(g_tune.gather * 4.0f), tune = smooth(g_tune.gather), out = g_tune.emerge;
+        const float alive = g_light * in * (1.0f - smooth(out * 2.2f)); // the waves
+        g_turn += step * (1.0f + 2.5f * tune);
+        // The waves: the gap between them, in pitch and in phase, closes with the tuning.
+        constexpr int kPoints = 120;
+        for (int pass = 0; pass < 3 && alive > 0.004f; ++pass) // wide and faint, then thin and bright
+            for (int wave = 0; wave < 2; ++wave)
+            {
+                const float side = wave == 0 ? 1.0f : -1.0f, gap = 1.0f - tune;
+                std::array<ImVec2, kPoints> line;
+                for (int i = 0; i < kPoints; ++i)
+                {
+                    const float x = static_cast<float>(i) / (kPoints - 1), d = x - sx;
+                    const float pitch = 17.0f + side * 7.0f * gap, lift = std::exp(-d * d * 9.0f);
+                    const float swing = std::sin(d * pitch * 2.0f + g_turn * 7.0f * (1.0f + side * 0.35f * gap) + side * 1.4f * gap);
+                    line[i] = ImVec2(left + x * w, c.y + swing * lift * h * (0.06f + 0.19f * tune));
+                }
+                const float white = 0.55f * tune * tune + (pass == 2 ? 0.25f : 0.0f);
+                const float r = wave == 0 ? 1.0f : 0.28f, g = wave == 0 ? 0.62f : 0.80f, b = wave == 0 ? 0.22f : 0.95f;
+                const float thick = (pass == 0 ? 46.0f : pass == 1 ? 17.0f : 5.0f) * u * (0.7f + 0.6f * tune), a = pass == 0 ? 0.13f : pass == 1 ? 0.30f : 0.95f;
+                list.AddPolyline(line.data(), kPoints, tone(r + (1.0f - r) * white, g + (1.0f - g) * white, b + (1.0f - b) * white, a * alive), 0, thick);
+            }
+        // What gathers: motes drawn in along spirals, and the light in the middle.
+        if (out <= 0.0f)
+            for (int i = 0; i < 46; ++i)
+            {
+                const float seed = static_cast<float>(i) * 0.61803f, t = std::fmod(seed + g_tune.gather * 2.2f, 1.0f), far = (1.0f - t) * (1.0f - t);
+                const float angle = seed * 2.0f * kPi * 5.0f + t * 3.2f * (i % 2 ? 1.0f : -1.0f), reach = h * (0.04f + 0.50f * far);
+                const ImVec2 p(c.x + std::cos(angle) * reach, c.y + std::sin(angle) * reach * 0.62f);
+                const float size = (2.0f + 3.5f * t) * u, a = g_light * in * std::sin(t * kPi);
+                list.AddCircleFilled(p, size * 2.4f, i % 2 ? tone(1.0f, 0.65f, 0.25f, a * 0.25f) : tone(0.35f, 0.82f, 0.95f, a * 0.25f), 12);
+                list.AddCircleFilled(p, size, tone(1.0f, 0.97f, 0.90f, a), 12);
+            }
+        glow(list, c, h * (0.05f + 0.30f * tune * tune) * (1.0f + 0.9f * out), 1.0f, 0.93f, 0.78f, g_light * (0.10f + 0.80f * tune * tune) * (1.0f - smooth(out * 1.5f)));
+        beams(list, c, h * 0.95f, g_turn, g_light * 0.75f * smooth((g_tune.gather - 0.45f) / 0.5f) * (1.0f - smooth(out * 1.6f)));
+        // The flash the two change places in, and the rings after it.
+        const float flash = out > 0.0f ? 1.0f - smooth(out / 0.45f) : smooth((g_tune.gather - 0.86f) / 0.14f);
+        list.AddRectFilled(ImVec2(left, top), ImVec2(left + w, top + h), tone(1.0f, 0.98f, 0.93f, flash * g_light));
+        if (out > 0.0f)
+            for (int i = 0; i < 4; ++i)
+            {
+                const float t = out * 1.25f - 0.11f * static_cast<float>(i);
+                if (t <= 0.0f || t >= 1.0f)
+                    continue;
+                const float radius = h * 0.85f * (1.0f - (1.0f - t) * (1.0f - t)), a = (1.0f - t) * g_light;
+                const ImVec2 size(radius, radius * 0.42f);
+                list.AddEllipse(c, size, i % 2 ? tone(0.40f, 0.82f, 0.95f, a * 0.30f) : tone(1.0f, 0.68f, 0.30f, a * 0.30f), 0.0f, 72, 26.0f * u * (1.0f - t) + 2.0f);
+                list.AddEllipse(c, size, tone(1.0f, 0.96f, 0.88f, a * 0.9f), 0.0f, 72, 3.0f * u);
+            }
+        // The arte's name, as it begins.
+        const float name = g_light * in * (1.0f - smooth((g_tune.gather - 0.72f) / 0.2f));
+        if (out <= 0.0f && name > 0.01f)
+        {
+            const char *what = "Mirror Resonance";
+            const float size = 44.0f * u, y = top + h * 0.19f, cx = left + w * 0.5f, half = 300.0f * u;
+            const ImU32 band = tone(0.05f, 0.04f, 0.09f, 0.62f * name), none = tone(0.05f, 0.04f, 0.09f, 0.0f);
+            list.AddRectFilledMultiColor(ImVec2(cx - half, y), ImVec2(cx, y + size * 1.5f), none, band, band, none);
+            list.AddRectFilledMultiColor(ImVec2(cx, y), ImVec2(cx + half, y + size * 1.5f), band, none, none, band);
+            text(list, size, ImVec2(cx, y + size * 0.22f), tone(0.97f, 0.95f, 0.86f, name), what, 0.5f);
+        }
+    }
+    list.PopClipRect();
+}
 } // namespace
 
-void installUi() { host_ui::addLayer({&shows, &draw}); }
+void installUi()
+{
+    host_ui::addLayer({&shows, &draw});
+    host_ui::addLayer({&resonanceShows, &resonanceDraw});
+}
 } // namespace toa::battle_roster

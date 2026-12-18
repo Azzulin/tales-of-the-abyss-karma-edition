@@ -4,7 +4,7 @@ usage: python tools/battle_stress.py RUN SECONDS FORMATION...     (from the repo
 
 build/runs/RUN/run.bat must start the game with PS2X_PAD_FIFO=build\\runs\\RUN\\fifo.txt, TOA_ROSTER_LOG=1, TOA_SWAP_INTERVAL=0 and
 PS2X_MEMCARD=0 (a button meant for the results can reach a save point), with its output in build\\runs\\RUN\\log.txt. SEED
-picks the sequence. A battle that does not end leaves pictures and stuck.bin (EE RAM) in the run folder. Only the game
+picks the sequence, RESONANCE (0 to 1) how often Luke's arte takes a swap's place. A battle that does not end leaves pictures and stuck.bin (EE RAM) in the run folder. Only the game
 started here is stopped.
 """
 import os, random, subprocess, sys, time
@@ -30,7 +30,9 @@ def text():
 
 
 def random_swap():
-    if random.random() < 0.6:
+    if random.random() < float(os.environ.get('RESONANCE', '0')):
+        send(random.choice(['!cmd resonance', 'r3:0.1']))
+    elif random.random() < 0.6:
         send('!cmd call %d %d' % (random.randrange(4), random.randrange(1, 8)))
     else:
         send('l2:0.1'); time.sleep(0.3)

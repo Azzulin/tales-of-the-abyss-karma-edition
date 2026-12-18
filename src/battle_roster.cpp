@@ -71,6 +71,10 @@ constexpr uint32_t kActorClean = TOA_A(0x668830u);
 constexpr uint32_t kEffect = TOA_A(0x689120u); // (actor, where, follows, bank, effect, 1 = also while paused; f12 size): a common effect
 constexpr uint32_t kSound = TOA_A(0x6AD320u);  // (id): the battle's menu sounds
 constexpr uint32_t kSoundChosen = 1u, kSoundBack = 2u, kSoundNo = 3u, kSoundMove = 5u;
+constexpr uint32_t kStill = TOA_A(0x67D1F0u);    // (B, owner, 8, frames, -1): all stands still but the owner, as in an overlimit
+constexpr uint32_t kCameraTo = TOA_A(0x655A40u); // (B+0xA8, 0, actor, 4; f12 1000, f13 0, f14 0.1): the overlimit's close look at a fighter
+constexpr uint32_t kDim = TOA_A(0x67B250u);      // (B, 0, frames, 0x80; f12 how much): the field darkens
+constexpr uint32_t kSoundAt = TOA_A(0x6ACF30u);  // (id, position): a sound of the battle
 constexpr uint32_t kFind = TOA_A(0x67CDD0u); // (id, standing): the fighter with that character or enemy id, 0 when not in the field
 // The last boss's script (enemy 0x11A) needs Luke and Tear: it looks them up once and later uses them without a check.
 constexpr uint32_t kLastBossScript = TOA_A(0x6B9EF0u), kLastBossScriptEnd = TOA_A(0x6BAC00u);
@@ -106,7 +110,8 @@ constexpr uint32_t kActorWeapon = 0x4E0u, kActorWeaponSize = 0x278u;
 constexpr uint32_t kWeaponBase = 0xBEu, kWeaponTable = 12u;
 // Character records in the game data G.
 constexpr uint32_t kLineUp = 0x661u, kRecords = 0x690u, kRecordSize = 0x350u, kRecordHp = 0x1Cu;
-constexpr uint32_t kAnise = 4u, kGuy = 5u;
+constexpr uint32_t kLuke = 1u, kAnise = 4u, kGuy = 5u, kAsch = 7u;
+constexpr uint32_t kStillOwner = 0x2264u, kCameraOn = 0xA8u + 0x88u, kSysPtr = TOA_A(0x5D802Cu);
 
 // What this module adds to the block: actors 17..19 (the first whose place lies after the retail block) and model slots
 // 35..37 sit where the game's own index arithmetic finds them.
@@ -127,6 +132,11 @@ constexpr uint32_t kNextSwap = kState + 0x14u;   // battle clock from which a sw
 constexpr uint32_t kSwaps = kState + 0x18u;
 constexpr uint32_t kOurPause = kState + 0x1Cu;   // 1 while the choice holds the battle's menu pause
 constexpr uint32_t kNeeded = kState + 0x20u;     // characters the battle's script needs in the field, as bits (1 << id)
+constexpr uint32_t kTwin = kState + 0x24u;       // place + 1 of an Asch who is not in the line-up, here for the resonance only
+constexpr uint32_t kLoan = kState + 0x28u;       // place + 1 that holds Luke while Asch stands in for him
+constexpr uint32_t kLoanSlot = kState + 0x2Cu, kLoanEnd = kState + 0x30u; // the party slot, and the battle clock at which it ends
+constexpr uint32_t kTwinRecord = 0xD5000u;       // his character record: Asch's artes and sword with Luke's level and strength
+static_assert(kTwinRecord + kRecordSize <= kBlock);
 constexpr uint32_t kNodeKinds = kState + 0x100u; // [fighter 0..6][20] the kind list's head of each parked unit
 constexpr uint32_t kMaxNodes = 20u;
 enum Phase : uint32_t { Fresh = 0x524F5330u, Building = 0x524F5331u, Ready = 0x524F5332u, Off = 0x524F5333u };
@@ -142,6 +152,9 @@ bool g_newBlock = false;  // the block was just made: its added part is still to
 uint32_t g_button = 0x0001u; // L2
 uint32_t g_interval = 480u;  // battle frames between swaps
 bool g_log = false;
+bool g_resonance = true;
+uint32_t g_resonanceButton = 0x0400u; // R3
+uint32_t g_resonanceCost = 40u, g_resonanceFrames = 1800u; // TP; battle frames Asch stays
 
 uint32_t r32(uint32_t a)
 {
@@ -253,7 +266,7 @@ struct Call
     std::function<void(uint32_t)> after = nullptr;
     std::function<bool()> when = nullptr; // false: skipped (decided when it comes)
     bool floats = false;
-    float f12 = 0.0f, f13 = 0.0f;
+    float f12 = 0.0f, f13 = 0.0f, f14 = 0.0f;
 };
 struct Runner
 {
@@ -308,7 +321,7 @@ bool run(Runner &r, uint32_t home, double budgetMs, uint8_t *rdram, R5900Context
         for (int i = 0; i < 6; ++i)
             SET_GPR_U32(ctx, 4 + i, a[i]);
         if (call.floats)
-            ctx->f[12] = call.f12, ctx->f[13] = call.f13;
+            ctx->f[12] = call.f12, ctx->f[13] = call.f13, ctx->f[14] = call.f14;
         SET_GPR_U32(ctx, 31, home);
         ctx->pc = call.address;
         r.entered = true;
@@ -357,7 +370,8 @@ bool buildReserve(uint32_t B, uint32_t place, uint32_t id, std::string &why)
 {
     Files &f = g_files[place];
     f = {};
-    const uint32_t rec = record(id), costume = r8(rec + 0x11u) & 0x7Fu;
+    const bool twin = r32(B + kTwin) == place + 1u;
+    const uint32_t rec = twin ? B + kTwinRecord : record(id), costume = r8(rec + 0x11u) & 0x7Fu;
     std::string file;
     for (uint32_t a = r32(kNameTable + ((id - 1u) * 11u + std::min(costume, 10u)) * 4u); a != 0u && r8(a) != 0u && file.size() < 64u; ++a)
         file += static_cast<char>(std::toupper(r8(a)));
@@ -490,6 +504,36 @@ void logRecords()
                      r32(record(c) + kRecordHp), r32(record(c) + 0x20u));
 }
 
+bool inLineUp(uint32_t id)
+{
+    for (uint32_t i = 0; i < 8u; ++i)
+        if (r8(game() + kLineUp + i) == id)
+            return true;
+    return false;
+}
+
+// Luke's resonance needs Asch. Outside the line-up he gets a place of his own, which the choice never offers, and a record of his own:
+// his name, artes and sword with Luke's level and strength. The game's record of him, and so the save, is never written.
+uint32_t addTwin(uint32_t B, uint32_t place)
+{
+    if (!g_resonance || r8(B + kCount) != 4u || place >= kReserves || !inLineUp(kLuke) || inLineUp(kAsch))
+        return 0u;
+    const uint32_t own = B + kTwinRecord, luke = record(kLuke);
+    std::memcpy(g_rdram + (own & PS2_RAM_MASK), g_rdram + (record(kAsch) & PS2_RAM_MASK), kRecordSize);
+    w8(own + 0x10u, r8(luke + 0x10u)); // the level; then experience, HP, TP and strength with what Luke wears
+    std::memcpy(g_rdram + ((own + 0x18u) & PS2_RAM_MASK), g_rdram + ((luke + 0x18u) & PS2_RAM_MASK), 0x70u);
+    w32(B + kTwin, place + 1u);
+    std::string why;
+    if (!buildReserve(B, place, kAsch, why))
+    {
+        w32(B + kTwin, 0u);
+        std::fprintf(stderr, "[resonance] not in this battle: %s\n", why.c_str());
+        return 0u;
+    }
+    w8(B + kPlaces + place, kFirstActor + place);
+    return 1u;
+}
+
 // The battle opens: the reserves of the line-up, when the party is the usual four (an event's smaller party swaps with no one).
 void begin(uint32_t B)
 {
@@ -514,6 +558,7 @@ void begin(uint32_t B)
             w8(B + kPlaces + found, kFirstActor + found);
             ++found;
         }
+    found += addTwin(B, found);
     w32(B + kPhase, found ? Building : Off);
     if (g_log)
     {
@@ -599,7 +644,13 @@ bool interruptible(uint32_t actor)
     return (state == 7u || state == 8u) && height <= 0.1f;
 }
 
-bool needed(uint32_t B, uint32_t slot) { return (r32(B + kNeeded) >> (r8(actorAt(B, r8(B + kOrder + slot)) + 0x24Cu) & 31u)) & 1u; }
+// A reserve the choice may offer: not the resonance's Asch, nor Luke while he is away.
+bool offered(uint32_t B, uint32_t place)
+{
+    return place < kReserves && ((r32(B + kReady) >> place) & 1u) && r32(B + kTwin) != place + 1u && r32(B + kLoan) != place + 1u;
+}
+
+bool needed(uint32_t B, uint32_t slot) { return (r32(B + kLoan) != 0u && r32(B + kLoanSlot) == slot) || (r32(B + kNeeded) >> (r8(actorAt(B, r8(B + kOrder + slot)) + 0x24Cu) & 31u)) & 1u; }
 
 // The next place in the party, from `slot` on, whose member may leave.
 uint32_t leaver(uint32_t B, uint32_t slot)
@@ -749,6 +800,285 @@ void transition(uint32_t B)
     }
 }
 
+// ---- Luke's arte "Mirror Resonance": Asch comes out of him and fights in his place for a while.
+// The battle stands still under the game's own still (as in an overlimit) while two waves of light come into tune
+// (battle_roster_ui.cpp draws them); at the moment they are one the fighters change places. The line-up does not change: for the
+// game's records, the results and the save it was Luke all along. An Asch made for this shares Luke's HP and TP.
+constexpr uint32_t kGather = 66u, kEmerge = 44u, kFade = 14u;
+struct Echo
+{
+    enum Phase : uint8_t { None, Wait, Gather, Emerge, WaitBack, Fade, Back } phase = None;
+    uint32_t frames = 0u, last = 0u;
+    uint32_t place = 0u, slot = 0u;
+    bool asked = false;
+    bool busy() const { return phase != None; }
+} g_echo;
+
+void soundAt(uint32_t actor, uint32_t id)
+{
+    g_build.add({kSoundAt, true, [=] { return Args{id, actor + 0x2878u}; }});
+}
+void lightAt(uint32_t actor, uint32_t where, uint32_t id, float size) // one of the common effects, which lives on in the still
+{
+    g_build.add({kEffect, true, [=] { return Args{actor, where, 0u, 0u, id, 1u}; }, nullptr, nullptr, true, size, 0.0f});
+}
+
+bool sharesLife(uint32_t B) { return r32(B + kTwin) != 0u; }
+void passLife(uint32_t from, uint32_t to)
+{
+    for (uint32_t i = 0; i < 2u; ++i) // HP, TP
+        w32(vitals(to) + 4u + 4u * i, std::min(r32(vitals(from) + 4u + 4u * i), r32(vitals(to) + 0xCu + 4u * i)));
+    w16(to + 0x23Eu, r16(from + 0x23Eu)); // the overlimit gauge
+}
+
+// The one in `place` and the one in `slot` change places, with nothing else: no line-up, no record.
+void crossOver(uint32_t B, uint32_t slot, uint32_t place)
+{
+    const uint32_t outgoing = r8(B + kOrder + slot), incoming = r8(B + kPlaces + place), from = actorAt(B, outgoing), to = actorAt(B, incoming);
+    if (sharesLife(B))
+        passLife(from, to);
+    exchange(B, slot, incoming);
+    std::memcpy(g_rdram + ((to + kMiddle) & PS2_RAM_MASK), g_rdram + ((from + kMiddle) & PS2_RAM_MASK), 12u); // the light goes there this very frame
+    w8(B + kPlaces + place, outgoing);
+    if (r32(B + kCameraOn) == from)
+        w32(B + kCameraOn, to);
+}
+
+void lukeReturns(uint32_t B)
+{
+    const uint32_t slot = r32(B + kLoanSlot), place = r32(B + kLoan) - 1u;
+    const bool fell = fallen(actorAt(B, r8(B + kOrder + slot)));
+    crossOver(B, slot, place);
+    const uint32_t luke = actorAt(B, r8(B + kOrder + slot));
+    if (g_log && fell)
+        std::fprintf(stderr, "[resonance] Asch fell\n");
+    if (fell && sharesLife(B)) // what felled Asch broke the resonance, not Luke
+        w32(vitals(luke) + 4u, std::max(1u, r32(vitals(luke) + 0xCu) / 4u));
+    w32(B + kLoan, 0u);
+    if (g_log)
+        std::fprintf(stderr, "[resonance] Luke is back, HP %u, TP %u\n", r32(vitals(luke) + 4u), r32(vitals(luke) + 8u));
+}
+
+// The fight is over, or the battle goes away: at once and without calls.
+void lukeBackNow(uint32_t B)
+{
+    if (g_echo.phase == Echo::Gather || g_echo.phase == Echo::Emerge || g_echo.phase == Echo::Fade || g_echo.phase == Echo::Back)
+        look(actorAt(B, r8(B + kOrder + g_echo.slot)), 255u, 0x80u);
+    const uint32_t last = g_echo.last;
+    g_echo = {};
+    g_echo.last = last;
+    if (r32(B + kLoan) != 0u)
+        lukeReturns(B);
+}
+
+void refuseResonance(const char *why)
+{
+    const uint32_t last = g_echo.last; // the button is still down: one press, one answer
+    g_echo = {};
+    g_echo.last = last;
+    sound(kSoundNo);
+    if (g_log)
+        std::fprintf(stderr, "[resonance] no: %s\n", why);
+}
+
+void askResonance(uint32_t B)
+{
+    Echo &e = g_echo;
+    if (r32(B + kLoan) != 0u) // again: Luke comes back before the time
+    {
+        e.phase = Echo::WaitBack;
+        e.frames = 0u;
+        if (g_log)
+            std::fprintf(stderr, "[resonance] Luke is called back\n");
+        return;
+    }
+    uint32_t slot = 4u, place = kReserves;
+    for (uint32_t s = 0; s < r8(B + kCount) && s < 4u; ++s)
+        if (r8(actorAt(B, r8(B + kOrder + s)) + 0x24Cu) == kLuke)
+            slot = s;
+    for (uint32_t p = 0; p < kReserves; ++p)
+        if (((r32(B + kReady) >> p) & 1u) && r8(actorAt(B, r8(B + kPlaces + p)) + 0x24Cu) == kAsch)
+            place = p;
+    if (slot == 4u || place == kReserves)
+        return refuseResonance(slot == 4u ? "Luke is not in the field" : "Asch cannot be reached");
+    const uint32_t luke = actorAt(B, r8(B + kOrder + slot));
+    if (needed(B, slot) || fallen(luke) || fallen(actorAt(B, r8(B + kPlaces + place))))
+        return refuseResonance(needed(B, slot) ? "the story needs Luke here" : "one of the two has fallen");
+    if (r32(vitals(luke) + 8u) < g_resonanceCost)
+        return refuseResonance("not enough TP");
+    e.phase = Echo::Wait;
+    e.frames = 0u;
+    e.slot = slot;
+    e.place = place;
+}
+
+void resonance(uint32_t B)
+{
+    Echo &e = g_echo;
+    const uint32_t pads = r32(kPadsPtr), held = pads != 0u ? r32(pads + kPadHeld) : 0u, pressed = held & ~e.last;
+    e.last = held;
+    if (!g_resonance)
+        return;
+    if (pads != 0u) // the game sees nothing of the button
+        for (uint32_t i = 0; i < kPadWords; ++i)
+            w32(pads + kPadHeld + 4u * i, r32(pads + kPadHeld + 4u * i) & ~g_resonanceButton);
+    const bool asked = e.asked || (pressed & g_resonanceButton);
+    e.asked = false;
+    const bool still = e.phase == Echo::Gather || e.phase == Echo::Emerge;
+    if ((r32(B + kPaused) & ~(still ? 8u : 0u)) != 0u || g_controls.open || (r32(B + kMystic) != 0u && !still))
+    {
+        e.asked = asked && (r32(B + kPaused) & 7u) == 0u && !g_controls.open; // pressed in another arte's still: taken up after it
+        return;
+    }
+    if (e.phase == Echo::None)
+    {
+        if (r32(B + kLoan) != 0u)
+        {
+            const uint32_t asch = actorAt(B, r8(B + kOrder + r32(B + kLoanSlot)));
+            e.slot = r32(B + kLoanSlot);
+            if (fallen(asch) || static_cast<int32_t>(r32(B + kClock) - r32(B + kLoanEnd)) >= 0)
+                e.phase = Echo::WaitBack, e.frames = 0u;
+        }
+        if (e.phase == Echo::None && asked && !g_request.busy() && !scene(B))
+            askResonance(B);
+        if (e.phase == Echo::None)
+            return;
+    }
+    const uint32_t actor = actorAt(B, r8(B + kOrder + e.slot));
+    ++e.frames;
+    switch (e.phase)
+    {
+    case Echo::Wait:
+    case Echo::WaitBack:
+    {
+        const bool back = e.phase == Echo::WaitBack, cut = e.frames > (back ? kCourtesy : 4u) && interruptible(actor);
+        if (!back && (fallen(actor) || needed(B, e.slot)))
+            return refuseResonance("Luke cannot now");
+        if (cut)
+            neutral(actor);
+        if (!cut && !atEase(actor) && !(back && fallen(actor)))
+        {
+            if (!back && e.frames > kPatience)
+                refuseResonance("Luke is busy");
+            return;
+        }
+        e.frames = 0u;
+        if (back)
+        {
+            e.phase = Echo::Fade;
+            lightAt(actor, actor + 0x2800u, kShafts, 1.0f);
+            return;
+        }
+        w32(vitals(actor) + 8u, r32(vitals(actor) + 8u) - g_resonanceCost);
+        e.phase = Echo::Gather;
+        g_build.add({kMotion, true, [=] { return Args{actor, 0x18u, 8u, 1u}; }, nullptr, nullptr, true, 1.0f, 4.0f}); // the overlimit's pose
+        g_build.add({kStill, true, [=] { return Args{B, actor, 8u, kGather + kEmerge, 0xFFFFFFFFu}; }});
+        g_build.add({kCameraTo, true, [=] { return Args{B + 0xA8u, 0u, actor, 4u}; }, nullptr, nullptr, true, 1000.0f, 0.0f, 0.1f});
+        g_build.add({kDim, true, [=] { return Args{B, 0u, kGather + kEmerge, 0x80u}; }, nullptr, nullptr, true, 0.5f, 0.0f});
+        soundAt(actor, 0x18Fu);
+        lightAt(actor, actor + 0x2800u, kShafts, 1.0f);
+        if (g_log)
+            std::fprintf(stderr, "[resonance] begins, HP %u, TP %u\n", r32(vitals(actor) + 4u), r32(vitals(actor) + 8u));
+        return;
+    }
+    case Echo::Gather:
+        look(actor, 255u, 0x80u + 0x7Fu * e.frames / kGather);
+        if (e.frames == kGather / 2u)
+            lightAt(actor, actor + kMiddle, kRing, 1.0f);
+        if (e.frames < kGather)
+            return;
+        {
+            crossOver(B, e.slot, e.place);
+            const uint32_t asch = actorAt(B, r8(B + kOrder + e.slot));
+            w32(B + kLoan, e.place + 1u);
+            w32(B + kLoanSlot, e.slot);
+            w32(B + kLoanEnd, r32(B + kClock) + g_resonanceFrames);
+            if (r32(B + kStillOwner) == actor)
+                w32(B + kStillOwner, asch);
+            look(asch, 0u, 0xFFu);
+            neutral(actor);
+            g_build.add({kTurnTo, true, [=] { return Args{asch, r32(asch + 0x40u), 1u, 0u, 0u}; }});
+            g_build.add({kMotion, true, [=] { return Args{asch, 0x18u, 8u, 1u}; }, nullptr, nullptr, true, 1.0f, 0.0f});
+            soundAt(asch, 0x18Bu);
+            lightAt(asch, asch + kMiddle, kRing, 1.6f);
+            e.phase = Echo::Emerge;
+            e.frames = 0u;
+            if (g_log)
+                std::fprintf(stderr, "[resonance] Asch, HP %u, TP %u\n", r32(vitals(asch) + 4u), r32(vitals(asch) + 8u));
+        }
+        return;
+    case Echo::Emerge:
+    {
+        const uint32_t t = std::min(e.frames, kEmerge);
+        look(actor, std::min(255u, 255u * 2u * t / kEmerge), 0xFFu - 0x7Fu * t / kEmerge);
+        if (e.frames >= kEmerge && !(r32(B + kPaused) & 8u))
+        {
+            look(actor, 255u, 0x80u);
+            g_build.add({kNeutral, true, [=] { return Args{actor, 0u, 1u, 1u}; }, [=](uint32_t) { w32(actor + 4u, 1u); }, [=] { return !fallen(actor); }, true, 8.0f, 0.0f});
+            e.phase = Echo::None;
+        }
+        return;
+    }
+    case Echo::Fade:
+        look(actor, 255u * (kFade - std::min(e.frames, kFade)) / kFade, std::min(0xFFu, 0x80u + 0x7Fu * 2u * e.frames / kFade));
+        if (e.frames < kFade)
+            return;
+        {
+            const bool fell = fallen(actor);
+            look(actor, 255u, 0x80u);
+            lukeReturns(B);
+            const uint32_t luke = actorAt(B, r8(B + kOrder + e.slot));
+            if (!fell)
+                neutral(actor);
+            look(luke, 0u, 0xFFu);
+            g_build.add({kTurnTo, true, [=] { return Args{luke, r32(luke + 0x40u), 1u, 0u, 0u}; }});
+            lightAt(luke, luke + kMiddle, kRing, 1.0f);
+            e.phase = Echo::Back;
+            e.frames = 0u;
+        }
+        return;
+    case Echo::Back:
+        look(actor, std::min(255u, 255u * 3u * e.frames / (2u * kEnter)), 0xFFu - 0x7Fu * std::min(e.frames, kEnter) / kEnter);
+        if (e.frames >= kEnter)
+        {
+            look(actor, 255u, 0x80u);
+            e.phase = Echo::None;
+        }
+        return;
+    case Echo::None:
+        return;
+    }
+}
+
+void showResonance(uint32_t B, Resonance &r)
+{
+    const Echo &e = g_echo;
+    if (r32(B + kLoan) != 0u)
+    {
+        const int32_t left = static_cast<int32_t>(r32(B + kLoanEnd) - r32(B + kClock));
+        r.slot = static_cast<int32_t>(r32(B + kLoanSlot));
+        r.left = std::clamp(static_cast<float>(left) / static_cast<float>(g_resonanceFrames), 0.0f, 1.0f);
+    }
+    if (e.phase != Echo::Gather && e.phase != Echo::Emerge)
+        return;
+    r.gather = e.phase == Echo::Gather ? static_cast<float>(e.frames) / kGather : 1.0f;
+    r.emerge = e.phase == Echo::Emerge ? std::min(1.0f, static_cast<float>(e.frames) / kEmerge) : 0.0f;
+    auto real = [](uint32_t a) {
+        const uint32_t bits = r32(a);
+        float v;
+        std::memcpy(&v, &bits, 4u);
+        return v;
+    };
+    const uint32_t middle = actorAt(B, r8(B + kOrder + e.slot)) + kMiddle, sys = r32(kSysPtr), camera = sys != 0u ? r32(sys + 0x74u) : 0u;
+    if (camera == 0u)
+        return;
+    r.shown = true;
+    for (uint32_t i = 0; i < 3u; ++i)
+        r.at[i] = real(middle + 4u * i);
+    for (uint32_t i = 0; i < 16u; ++i)
+        r.camera[i] = real(camera + 0x20u + 4u * i);
+}
+
 void closeChoice(uint32_t B)
 {
     g_controls.open = false;
@@ -775,7 +1105,8 @@ void controls(uint32_t B)
     c.last = held;
     if (!c.open)
     {
-        if ((pressed & g_button) && r32(B + kPaused) == 0u && !g_request.busy() && !scene(B) && r32(B + kMystic) == 0u)
+        if ((pressed & g_button) && r32(B + kPaused) == 0u && !g_request.busy() && !g_echo.busy() && !scene(B) && r32(B + kMystic) == 0u &&
+            (offered(B, 0u) || offered(B, 1u) || offered(B, 2u)))
         {
             c.open = true;
             c.kept = false;
@@ -795,7 +1126,7 @@ void controls(uint32_t B)
         if (place >= 0)
         {
             const int32_t wait = static_cast<int32_t>(r32(B + kNextSwap) - r32(B + kClock));
-            const char *why = !(r32(B + kReady) & (1u << place))                  ? "no one in that place"
+            const char *why = !offered(B, static_cast<uint32_t>(place))           ? "no one in that place"
                               : needed(B, c.slot)                                 ? "the story needs that member here"
                               : fallen(actorAt(B, r8(B + kPlaces + place)))       ? "the reserve has fallen"
                               : r32(B + kSwaps) != 0u && wait > 0                 ? "too soon"
@@ -847,7 +1178,7 @@ void commands(uint32_t B) // pad FIFO, for tests: "!cmd swap SLOT ID" (at once, 
         {
             bool done = false;
             for (uint32_t p = 0; p < kReserves && !done; ++p)
-                if ((r32(B + kReady) & (1u << p)) && r8(actorAt(B, r8(B + kPlaces + p)) + 0x24Cu) == id)
+                if (offered(B, p) && !g_echo.busy() && r8(actorAt(B, r8(B + kPlaces + p)) + 0x24Cu) == id)
                     done = swap(B, slot, p);
             if (!done)
                 std::fprintf(stderr, "[roster] '%s': not in reserve\n", line.c_str());
@@ -859,7 +1190,7 @@ void commands(uint32_t B) // pad FIFO, for tests: "!cmd swap SLOT ID" (at once, 
         else if (verb == "call" && ready && slot < 4u) // as the pad does it, without the wait between swaps
         {
             for (uint32_t p = 0; p < kReserves; ++p)
-                if (!g_request.busy() && (r32(B + kReady) & (1u << p)) && r8(actorAt(B, r8(B + kPlaces + p)) + 0x24Cu) == id)
+                if (!g_request.busy() && !g_echo.busy() && offered(B, p) && r8(actorAt(B, r8(B + kPlaces + p)) + 0x24Cu) == id)
                 {
                     g_request.slot = static_cast<int32_t>(slot);
                     g_request.place = static_cast<int32_t>(p);
@@ -868,6 +1199,10 @@ void commands(uint32_t B) // pad FIFO, for tests: "!cmd swap SLOT ID" (at once, 
         }
         else if (verb == "effect" && ready) // "!cmd effect ID BANK" on the leader
             effect(actorAt(B, r8(B + kOrder)), actorAt(B, r8(B + kOrder)) + kMiddle, id, slot, 1.0f);
+        else if (verb == "resonance" && ready) // "!cmd resonance": as the button does it
+            g_echo.asked = true;
+        else if (verb == "frail" && ready && r32(B + kLoan) != 0u) // "!cmd frail": the next blow fells Asch
+            w32(vitals(actorAt(B, r8(B + kOrder + r32(B + kLoanSlot)))) + 4u, 1u);
         else if (verb == "weaken" && B != 0u && r32(B + 0x68u) == kFight) // "!cmd weaken": the enemies have 1 HP (to end a test's battle)
         {
             for (uint32_t i = 0; i < r8(B + kCount + 1u) && i < 8u; ++i)
@@ -916,7 +1251,7 @@ void publish(uint32_t B)
         for (uint32_t s = 0; s < v.members; ++s)
             v.active[s] = member(r8(B + kOrder + s), true);
         for (uint32_t p = 0; p < kReserves; ++p)
-            if (r32(B + kReady) & (1u << p))
+            if (offered(B, p))
                 v.reserve[p] = member(r8(B + kPlaces + p), true);
         v.open = g_controls.open;
         v.slot = g_controls.slot;
@@ -927,6 +1262,8 @@ void publish(uint32_t B)
         v.refusedPlace = g_controls.refusedPlace;
         v.waitingPlace = g_request.frames > 0u || g_request.leaving > 0u ? g_request.place : -1;
     }
+    if (v.fight)
+        showResonance(B, v.resonance);
     const std::lock_guard<std::mutex> lock(g_viewMutex);
     g_view = v;
 }
@@ -947,6 +1284,7 @@ void frame(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
             g_build = {};
             g_request = {};
             g_controls = {};
+            g_echo = {};
             w32(B + kPhase, Fresh);
             ram_guard::arm(rdram, ctx);
         }
@@ -961,6 +1299,7 @@ void frame(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
             w32(B + kPhase, r32(B + kReady) ? Ready : Off);
         if (phase == Ready && state == kFight)
         {
+            resonance(B);
             controls(B);
             if (g_controls.refused > 0u)
                 --g_controls.refused;
@@ -969,6 +1308,8 @@ void frame(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         }
         else if (g_controls.open && B != 0u)
             closeChoice(B);
+        if (phase == Ready && state != kFight)
+            lukeBackNow(B); // won, lost or fled: the results are Luke's
         commands(B);
         publish(B);
     }
@@ -989,8 +1330,9 @@ void teardown(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         while (!g_build.idle()) // ended while the reserves were being set up: the rest of it first
             g_end.add(std::move(g_build.calls[g_build.step++]));
         g_build = {};
+        lukeBackNow(B);
         for (uint32_t p = 0; p < kReserves; ++p) // who fell and was taken out gets up with 1 HP, as the active ones do
-            if (const uint32_t a = actorAt(B, r8(B + kPlaces + p)); (r32(B + kReady) & (1u << p)) && r32(vitals(a) + 4u) == 0u)
+            if (const uint32_t a = actorAt(B, r8(B + kPlaces + p)); offered(B, p) && r32(vitals(a) + 4u) == 0u)
             {
                 const uint32_t rec = record(r8(a + 0x24Cu));
                 g_end.add({kRecordStatus, false, [=] { return w32(rec + kRecordHp, 1u), Args{rec, 1u, 0u}; }});
@@ -1050,7 +1392,7 @@ void unload(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     {
         const uint32_t G = game(), id = getRegU32(ctx, 19); // s3
         for (uint32_t i = 4u; G != 0u && i < 8u; ++i)
-            if (id != 0u && r8(G + kLineUp + i) == id)
+            if (id != 0u && (r8(G + kLineUp + i) == id || (g_resonance && id == kAsch && inLineUp(kLuke))))
             {
                 setReturnU32(ctx, 0u);
                 ctx->pc = kUnloadReturn;
@@ -1121,6 +1463,12 @@ void install(PS2Runtime &runtime)
         if (const auto it = names.find(button); it != names.end())
             g_button = it->second;
     }
+    if (const char *v = std::getenv("TOA_RESONANCE"); v && *v == '0')
+        g_resonance = false;
+    if (const char *v = std::getenv("TOA_RESONANCE_SECONDS"); v && *v)
+        g_resonanceFrames = static_cast<uint32_t>(std::clamp(std::atof(v), 3.0, 600.0) * 60.0);
+    if (g_resonanceButton == g_button) // the choice was put on R3: the resonance goes to L3
+        g_resonanceButton = 0x0200u;
     for (uint32_t a : {kFree, kAnimDestroy, kAnimLoad, kClumpDestroy, kClumpLoad, kFaceReset, kRecordStatus})
         g_main[a] = runtime.lookupFunction(a);
     g_malloc = g_main[kMalloc] = runtime.lookupFunction(kMalloc);
@@ -1129,7 +1477,8 @@ void install(PS2Runtime &runtime)
     for (const auto &[a, fn] : g_main)
         ok = ok && fn;
     for (uint32_t a : {kRegistry, kVectorAt, kUnitSelf, kActorReset, kBind, kActorBones, kBody, kMotion, kActorHome, kWeaponLoad, kWeaponCreate, kWeaponAttach,
-                       kWeaponFree, kAiSetup, kFaceSet, kArteSetup, kPart, kRefresh, kStore, kTurnTo, kNeutral, kActorClean, kEffect, kSound})
+                       kWeaponFree, kAiSetup, kFaceSet, kArteSetup, kPart, kRefresh, kStore, kTurnTo, kNeutral, kActorClean, kEffect, kSound,
+                       kStill, kCameraTo, kDim, kSoundAt})
         ok = ok && btl(a);
     ok = ok && runtime.replaceFunction(kMalloc, &allocate) && runtime.replaceFunction(kUnload, &unload);
     ok = ok && bind(kFrame, &frame, g_frame) && bind(kTeardown, &teardown, g_teardown) && bind(kFind, &find, g_find) && bind(kPauseList, &pauseList, g_pauseList) && bind(kPauseSign, &pauseSign, g_pauseSign);

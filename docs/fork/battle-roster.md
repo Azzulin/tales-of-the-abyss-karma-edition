@@ -93,6 +93,39 @@ experience at both ends of a battle. Pad FIFO, for tests: `!cmd call SLOT ID` (a
 once), `!cmd roster`, `!cmd records`, `!cmd weaken` (the enemies have 1 HP), `!cmd experience N` (N more for everyone), `!cmd effect ID BANK`.
 `tools/battle_stress.py` plays battles with random swaps and reports the ones that do not end.
 
+## Luke's arte "Mirror Resonance"
+
+**R3** (L3 when the choice was put on R3): Luke spends 40 TP and Asch fights in his place for 30 s of battle time, with whoever controls
+Luke. R3 again calls Luke back early. It works whichever slot Luke is in and also when the AI plays him.
+
+**How it looks.** The battle stands still with the game's own still (`0x67D1F0(B, owner, 8, frames, -1)`), the overlimit's pose (motion 0x18),
+its close camera (`0x655A40`), its darkening (`0x67B250`) and its sounds (`0x6ACF30`, 0x18F and 0x18B). Over the picture
+`src/battle_roster_ui.cpp` draws the arte's own light: a warm and a cold wave cross the field through Luke out of tune, come into tune in
+66 frames and meet; they change places in the flash, and rings run out from Asch in 44. A bar over the slot's box shows his time.
+The picture is an original one, not a copy of a scene of the game.
+
+**Who Asch is.** Outside the line-up he is built as one more reserve when the battle opens, in a place the choice never offers. His record is a
+copy at B+0xD5000 (actor +0x28): his own name, artes and sword, with Luke's level, experience, HP, TP and strength (record +0x10 and
++0x18..+0x87). The game's record of him is never written. The two share HP, TP and the overlimit gauge; ailments and boosts are not passed on.
+When Asch is a real reserve, that fighter comes, with his own record, HP and TP.
+
+**The line-up does not change**, so experience, results and the save are Luke's. When the fight's state ends, Luke is put back before the results.
+
+| Case | What happens |
+|---|---|
+| Under 40 TP, Luke out of the field or fallen, the last boss's script needs him | refused, with the game's sound |
+| Luke in an arte or attack | cut short after 4 frames; hit or in the air: waits up to 4 s |
+| Asch falls | Luke returns with a quarter of his HP; no more resonance in that battle |
+| A swap with L2 | Asch cannot be sent out, nor Luke called, while the resonance lasts |
+| R3 in another arte's still | taken up when it ends |
+| A party of fewer than four | not available, as the roster |
+
+`TOA_RESONANCE=0` turns it off, `TOA_RESONANCE_SECONDS=N` sets his time. Pad FIFO: `!cmd resonance`, `!cmd frail` (Asch at 1 HP);
+`tools/battle_stress.py` mixes it into the swaps with `RESONANCE=0..1`.
+
+**Open**: the HUD's box keeps Luke's portrait (Asch's is in `BTL_FACE02.SLZ`, which the game loads only with him in the party; the sheets are
+not in RAM as they are on the disc); it has no entry in the artes menu, since an arte number the game does not know would go into the save.
+
 ## Overlay layers (`src/host_ui.h`)
 
 `toa::host_ui::addLayer` draws over the game's picture with ImGui's primitives in window pixels, `image` makes a picture for it. The

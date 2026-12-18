@@ -24,6 +24,17 @@ struct Member
     uint32_t hp = 0u, hpMax = 0u, tp = 0u, tpMax = 0u;
 };
 
+// Luke's arte "Mirror Resonance": Asch fights in his place for a while (docs/fork/battle-roster.md).
+struct Resonance
+{
+    bool shown = false;                // the change is under way and the battle stands still
+    float gather = 0.0f, emerge = 0.0f; // 0..1: the two waves come into tune; then the light leaves Asch
+    float at[3]{};                     // where, in the world
+    float camera[16]{};                // world to screen: x' = x / z, 0..1
+    int32_t slot = -1;                 // the party slot where Asch stands in for Luke, or -1
+    float left = 0.0f;                 // of his time, 1..0
+};
+
 // What a battle shows of itself (a copy taken once a frame; any thread).
 struct View
 {
@@ -37,6 +48,7 @@ struct View
     uint32_t refused = 0u;                 // frames left of showing a refusal
     int32_t refusedPlace = -1;
     int32_t waitingPlace = -1;             // asked for, until the member who leaves has finished what they do
+    Resonance resonance;
 };
 View view();
 

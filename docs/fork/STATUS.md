@@ -50,6 +50,13 @@ The owner's current requests, in their order:
      their own place are no longer squeezed (`screenPiece` in `src/widescreen.h`; `TOA_SCREEN_PIECES=squeeze` shows the old way).
    - Diagnosis: `TOA_HUD_LOG=N`, `TOA_SCREEN_PIECES=shots`. The straight edges in "Turbulence" are the arte's own cylinders, as far as
      the pictures tell; not compared with PCSX2.
+5. **Luke's arte "Mirror Resonance": done on 2026-12-18** ([battle-roster.md](battle-roster.md)), waiting for the owner to try it. R3 in a battle:
+   the fight stands still, two waves of light come into tune, and Asch fights in Luke's place for 30 s (40 TP), in the party or not.
+   - Checked, on the ruins' stage: pictures of the whole change; R3 through the pad FIFO, again to call Luke back (0.5 s), Asch felled (Luke back with a
+     quarter of his HP, refused afterwards); formations 15B, 1C and 2B won with it mixed into swaps, also with Asch in the field at the
+     end; Luke's experience and HP right, Asch's record unchanged; 13,453 presents, mean 16.63 ms, one over 20 (22.3).
+   - Not checked: a real pad, the sounds by ear, Luke on manual, Asch as a real member of the line-up, fights inside the story.
+   - Open: the HUD keeps Luke's portrait; no entry in the artes menu (its number would go into the save).
 
 Test set-up that works: `build\runs\r14\run.bat` (16:9, 3x, 60 fps cap) or a later run folder; 25 s after start `!load` (the
 ruins), then `!poke BD0C88 61`, `!poke BD0C8C 15B`, `!poke 6D2C0C 80060008` (a battle against two Ligan, a Knight Replica and a
@@ -101,6 +108,7 @@ Battle addresses (USA build):
 | `TOA_RAM_GUARD`: names who writes in given ranges of EE RAM (diagnosis, Windows) | `src/ram_guard.*` |
 | **128 MB of EE RAM**, 96 of them added to the game's own heap; states made before load | `src/extended_ram.*`, `runtime/.../ps2_memory.h`, `ps2_save_state.cpp` |
 | **The whole party in every battle**: reserves as parked fighters, swapped at once with L2 and the d-pad | `src/battle_roster.*`, `src/battle_files.*` |
+| **Luke's arte "Mirror Resonance"**: Asch in his place for a while, on R3. `TOA_RESONANCE=0` turns it off | `src/battle_roster.*`, `src/battle_roster_ui.cpp` |
 | **Guide**: the story's next place marked in the world, the journal on L3. `[Game] Guide = 0` turns it off | `src/story_index.*`, `src/guide.*`, `src/guide_ui.cpp` |
 | Overlay layers over the game's picture; the reserves' cards | `src/host_ui.*`, `src/battle_roster_ui.*` |
 | **16:9**: screen pieces (the battle's opening) keep their place; HUD pieces do not read past their cut | `src/widescreen.h`, `src/battle_panels.cpp` |
@@ -149,6 +157,7 @@ jump on d-pad up, backstep, magic guard, artes by direction while running, semi-
 | Pressing Start during a mystic arte to open the battle menu | the picture stayed on the arte's last frame while the game ran on (not looked into; Start is pause, the menu is Triangle) |
 | Decoding the game's SLZ files with a window of zeros (`../toa-recomp/tools/analysis/slz.py`, not corrected there) | a few wrong bytes in some files; use `lzss` in `src/render/gs_tex_disc.cpp` or `unslz` in `src/reserve_swap.cpp` |
 | Pressing Cross ten times to leave the results screen in the ruins | the party stands at a save point: it opened the save menu (on "No", nothing written) |
+| Resonance: common effect 0xD made in the still at the newcomer | it froze, bright, in front of him until the still ended, and stood aside: a parked fighter's middle (+0x2854) is old. Taken out; the middle is now handed over |
 | A host hook that changes guest memory, calls the original function and puts it back | a checkpoint inside makes the call return half way, and it resumes in the original, not the hook: hold it with `ps2x::EeHold`, or check `ctx->pc` |
 | Reading a battle sheet's size from its raster (+0xC, +0x10) | it is the palettes' (16x2): the sheets are 256 a side |
 | Starting a battle by poke while another one runs | CRI's sound code writes through a null handle: wait for the field first |
