@@ -559,6 +559,8 @@ namespace toa::overlay
         }
     }
 
+    void showHeldPicture() { represent(); }
+
     void install(const Start &start)
     {
         const char *off = std::getenv("PS2X_PORT_PANEL");

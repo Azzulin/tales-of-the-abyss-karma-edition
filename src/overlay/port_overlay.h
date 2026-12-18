@@ -21,5 +21,7 @@ namespace toa::overlay
              envWidescreen = false;
     };
     // Registers the panel with the runtime; nothing else happens until it is opened. PS2X_PORT_PANEL=0 leaves it out.
+    // While the game is held (ps2_hold.h) no field comes: shows the last picture again, with the overlays as they are now.
+    void showHeldPicture();
     void install(const Start &start);
 }

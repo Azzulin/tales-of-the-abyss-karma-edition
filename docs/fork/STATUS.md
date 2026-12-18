@@ -30,7 +30,13 @@ The owner's current requests, in their order:
    - stress with `tools/battle_stress.py`: about 400 swaps in 13 formations, the last 90 on the final code; frame times as without the roster (mean 16.63 ms, none over 22).
    Not checked: these fights inside the story itself (the tests start them from the ruins), sounds and voices by ear, two players, the
    weapon costume cases (`0x6A1790`), a state saved in a battle (loading one in a battle freezes the picture anyway, "Next" 1).
-3. **HUD and 2D at 16:9**, all found on 2026-12-18; waiting for the owner to confirm in play:
+3. **Markers and a better journal: first version done on 2026-12-18** ([guide.md](guide.md)). The story's next place is read from the game's own
+   scripts; a marker leads there map by map, L3 opens a journal over the stopped game. Checked in the pictures of test runs: an area in
+   the Meggiora Highlands, exits (Daath, the highlands), the world map (Daath, Belkend), people in Sheridan and Daath's cathedral, the
+   journal's pages; frame times with and without it are the same (16.64, 16.63 ms). **Not checked**: L3 and the journal's buttons on a real pad (tests
+   use the FIFO and `PS2X_PANEL_SCRIPT`), flying the Albiore, a whole chapter played by its markers. **Open**: side quests with their
+   deadlines, a mark on the world map's small map.
+4. **HUD and 2D at 16:9**, all found on 2026-12-18; waiting for the owner to confirm in play:
    - numbers and letters out of place for one frame: a thread switch in the middle of a 2D call (`runtime/ee_hold.h`);
    - dark specks over the numbers and thin lines by the boxes: the filter read the next piece of the sheet; each piece is now drawn
      from its first texel's centre to its last's (`cutInside` in `src/battle_panels.cpp`; `TOA_HUD_CUT=0` is the game's way);
@@ -89,6 +95,7 @@ Battle addresses (USA build):
 | `TOA_RAM_GUARD`: names who writes in given ranges of EE RAM (diagnosis, Windows) | `src/ram_guard.*` |
 | **128 MB of EE RAM**, 96 of them added to the game's own heap; states made before load | `src/extended_ram.*`, `runtime/.../ps2_memory.h`, `ps2_save_state.cpp` |
 | **The whole party in every battle**: reserves as parked fighters, swapped at once with L2 and the d-pad | `src/battle_roster.*`, `src/battle_files.*` |
+| **Guide**: the story's next place marked in the world, the journal on L3. `[Game] Guide = 0` turns it off | `src/story_index.*`, `src/guide.*`, `src/guide_ui.cpp` |
 | Overlay layers over the game's picture; the reserves' cards | `src/host_ui.*`, `src/battle_roster_ui.*` |
 | **16:9**: screen pieces (the battle's opening) keep their place; HUD pieces do not read past their cut | `src/widescreen.h`, `src/battle_panels.cpp` |
 | Pad FIFO `!shot`: the native renderer saves the next field in `PS2X_SCREENSHOT_DIR` (works with the game window covered) | `ps2_host_input.cpp`, `ps2_save_state.*`, `src/render/gs_native_backend.cpp` |

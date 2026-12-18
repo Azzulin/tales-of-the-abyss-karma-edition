@@ -75,6 +75,7 @@
 #include "battle_free_run.h"
 #include "extended_ram.h"
 #include "battle_roster.h"
+#include "guide.h"
 #if defined(__APPLE__) && defined(__has_include)
 #if __has_include(<SDL3/SDL.h>)
 #define TOA_DISPLAY_AUTO_SDL3 1
@@ -673,6 +674,7 @@ namespace
         setDefault("PS2X_FAST_LOAD", get("Game", "FastLoad"));      // 0 off, log: with diagnostics; empty: on (since 2026-11-14)
         setDefault("PS2X_SKIP_INTRO", get("Game", "SkipIntro"));    // 1: logos, and the movie when a save exists
         setDefault("TOA_TITLE_KARMA", get("Game", "KarmaTitle"));
+        setDefault("TOA_GUIDE", get("Game", "Guide"));            // 0: no marker and no journal
         setDefault("TOA_FREE_RUN", get("Game", "FreeRun"));        // original: free run needs its button and skill; empty: the left stick runs  // 0: the game's own title screen; empty: Karma Edition
         // Save format: one file per save (savedata/SLUS-21386, with save-NN.json) is the default since 2026-11-17.
         // [Game] SaveFormat = card keeps the card file memcards/Mcd001.ps2 (hidden option: no row in the launcher);
@@ -1135,6 +1137,7 @@ int main(int argc, char *argv[])
 #if defined(TOA_HOST_UI)
         toaHostUiInstall(); // ImGui on the SDL3 window when the native renderer presents there (n3 S5b)
         toa::battle_roster::installUi();
+        toa::guide::installUi(); // after the settings panel: the journal passes on what is not its own
 #endif
 #endif
         // Before initialize: its IOP reset reads the card paths, and the runtime's default is the cwd (mac-mcdirs).
@@ -1184,6 +1187,7 @@ int main(int argc, char *argv[])
         toa::battle_panels::install(runtime, toa::widescreen::detail::g_k); // battle panels off the side bands
         // Cheats (cheats-1211): toa.ini [Cheats] (the launcher's Cheats page) or PS2X_PNACH; nothing when neither is set.
         const auto cheatsSection = settings.find("Cheats");
+        toa::guide::install(runtime, dataDir); // the story's next place and the journal; after field60, whose frame hook it wraps
         toa::cheats::install(runtime, cheatsSection == settings.end() ? nullptr : &cheatsSection->second, dataDir);
 #ifdef TOA_VU1_PROGRAMS
         registerGeneratedVu1Programs(); // PS2X_VU1_RECOMP=0 runs them in the interpreter instead

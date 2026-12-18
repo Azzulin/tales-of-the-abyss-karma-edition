@@ -97,7 +97,7 @@ if(NOT EXISTS "${TOA_GENERATED_DIR}/ee_native/ee_native_gen.inc")
     message(FATAL_ERROR "generated/ee_native/ee_native_gen.inc is missing: run build.bat (or tools/generate.sh) "
                         "again; it writes generated/ from your disc")
 endif()
-add_executable(toa main.cpp elf_digest.cpp overlays.cpp hle.cpp status.cpp ee_native.cpp se_bank_guard.cpp save_thumb.cpp se_bank_ready.cpp wm_music.cpp fast_load.cpp title_scene.cpp battle_panels.cpp battle_free_run.cpp extended_ram.cpp battle_files.cpp battle_roster.cpp ram_guard.cpp undub_talk.cpp state_image.cpp skip_intro.cpp field60.cpp cheats.cpp cpu_check.cpp
+add_executable(toa main.cpp elf_digest.cpp overlays.cpp hle.cpp status.cpp ee_native.cpp se_bank_guard.cpp save_thumb.cpp se_bank_ready.cpp wm_music.cpp fast_load.cpp title_scene.cpp battle_panels.cpp battle_free_run.cpp extended_ram.cpp battle_files.cpp battle_roster.cpp story_index.cpp guide.cpp ram_guard.cpp undub_talk.cpp state_image.cpp skip_intro.cpp field60.cpp cheats.cpp cpu_check.cpp
     overlay/port_overlay.cpp overlay/panel_raster.cpp)
 # The in-game settings panel (overlay-1212) writes toa.ini with the launcher's allowlist: the same source in both.
 target_sources(toa PRIVATE "${CMAKE_SOURCE_DIR}/launcher/config.cpp")
@@ -237,7 +237,7 @@ endif()
 # The SDL3 host window's ImGui layer (host_ui.cpp, n3 S5b): while the native renderer presents on that window, the
 # debug panel (F1) and the on-screen text are ImGui's, drawn by the renderer's own overlay pass.
 if(PS2X_ENABLE_DEBUG_UI AND TARGET rlImGui AND TARGET toa_render_backend AND TARGET SDL3::SDL3-shared)
-    target_sources(toa PRIVATE host_ui.cpp battle_roster_ui.cpp)
+    target_sources(toa PRIVATE host_ui.cpp battle_roster_ui.cpp guide_ui.cpp)
     target_link_libraries(toa PRIVATE SDL3::SDL3-shared)
     target_compile_definitions(toa PRIVATE TOA_HOST_UI=1)
 endif()

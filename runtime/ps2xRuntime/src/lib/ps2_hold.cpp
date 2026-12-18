@@ -291,6 +291,8 @@ namespace ps2x::hold
 
     void setPanelTick(PanelTick tick) noexcept { g_tick.store(tick, std::memory_order_release); }
 
+    PanelTick panelTick() noexcept { return g_tick.load(std::memory_order_acquire); }
+
     PanelResult panelFrame(bool fpsVisible)
     {
         const PanelTick tick = g_tick.load(std::memory_order_acquire);

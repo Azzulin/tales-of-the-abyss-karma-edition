@@ -3,22 +3,30 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <mutex>
 #include <unordered_map>
 
 #include "runtime/ps2_cd_image.h"
 
 namespace toa::battle_files
 {
-// ---- The disc: TO7BTL.CVM holds an ISO 9660 volume; the battle files are in its root.
+// ---- The disc: a .CVM holds an ISO 9660 volume with its files in the root.
 bool read(const std::string &name, std::vector<uint8_t> &out, uint32_t offset, uint32_t length)
 {
-    static uint64_t volume = 0u; // byte offset of the inner volume in the image
-    static std::unordered_map<std::string, std::pair<uint64_t, uint32_t>> files;
+    return readFrom("TO7BTL.CVM", name, out, offset, length);
+}
+
+bool readFrom(const std::string &archive, const std::string &name, std::vector<uint8_t> &out, uint32_t offset, uint32_t length)
+{
+    static std::mutex mutex; // the index of the story's scripts is read on a thread of its own
+    static std::unordered_map<std::string, std::unordered_map<std::string, std::pair<uint64_t, uint32_t>>> archives;
+    const std::lock_guard<std::mutex> lock(mutex);
+    std::unordered_map<std::string, std::pair<uint64_t, uint32_t>> &files = archives[archive];
     PS2CdImage &image = PS2CdImage::instance();
     if (files.empty())
     {
         PS2CdImage::Entry cvm;
-        if (!image.ensureOpenFromIoPaths() || !image.find("cdrom0:\\TO7BTL.CVM;1", cvm) || cvm.directory)
+        if (!image.ensureOpenFromIoPaths() || !image.find("cdrom0:\\" + archive + ";1", cvm) || cvm.directory)
             return false;
         const uint64_t start = uint64_t{cvm.lba} * PS2CdImage::kSectorSize;
         std::vector<uint8_t> head(0x20000u);
@@ -31,7 +39,7 @@ bool read(const std::string &name, std::vector<uint8_t> &out, uint32_t offset, u
         }
         if (at + 6u > head.size() || at < 16u * PS2CdImage::kSectorSize)
             return false;
-        volume = start + at - 16u * PS2CdImage::kSectorSize;
+        const uint64_t volume = start + at - 16u * PS2CdImage::kSectorSize;
         const uint8_t *pvd = &head[at];
         uint32_t rootLba = 0u, rootSize = 0u;
         std::memcpy(&rootLba, pvd + 156 + 2, 4u);

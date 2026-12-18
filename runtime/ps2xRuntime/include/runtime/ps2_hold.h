@@ -52,5 +52,6 @@ namespace ps2x::hold
     };
     using PanelTick = PanelResult (*)(const PanelInput &input, bool fpsVisible);
     void setPanelTick(PanelTick tick) noexcept; // before the game loop starts (main.cpp)
+    [[nodiscard]] PanelTick panelTick() noexcept; // the one set: another screen can put itself in front of it and pass on
     PanelResult panelFrame(bool fpsVisible);     // the main loop; nothing happens without a registered tick
 }
