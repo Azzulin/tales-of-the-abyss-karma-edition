@@ -1,11 +1,10 @@
 # Fork status
 
-Updated 2026-12-17, end of the second session in this fork. Upstream base: `f7b111c` (v0.5.0). Evaluation of that base on the owner's PC:
+Updated 2026-12-18, third session in this fork. Upstream base: `f7b111c` (v0.5.0). Evaluation of that base on the owner's PC:
 [EVALUATION.md](EVALUATION.md).
 
 ## Resume here
 
-Second session closed by the owner on 2026-12-17; everything committed and pushed to `origin`, no program left running.
 `build/clang/bin/toa.exe` is the newest build (all commits included). New test tools on the pad FIFO: `!dump PATH` (all EE RAM),
 `!shot` (a picture from the renderer, needs `PS2X_SCREENSHOT_DIR`), `!cmd TEXT` (a line for the hooks). Run folders r15 to r24 in
 `build/runs` (their `run.bat` and `fifo.txt` show how each test was driven).
@@ -14,26 +13,18 @@ The owner's current requests, in their order:
 
 1. **Free run without holding L2: done** (below, "Changed from upstream"). Waiting for the owner to try it by hand with Luke on
    manual or semi-auto (their save has him on auto, where it never applies).
-2. **Swapping a character for a reserve in the middle of a battle: in progress. Works for Tear and Anise, crashes with Jade.**
-   Everything known is in [reserve-swap.md](reserve-swap.md); read its last section, "Weapons, Jade and the sound crash", first.
-   - Code: `src/reserve_swap.*`, started from the pad FIFO, `!cmd swap SLOT ID` (party slot 0..3, character id 1..7). A swap hides
-     the member leaving, waits 45 frames, runs the game's own clean-up of the actor, loads model, animations and weapon (files read
-     from the image by the host), sets the actor up again as at the battle's start, then shows it. The reserves are kept loaded at
-     the battle's start (hook on `0x296600`), about 290 KB of heap.
-   - Measured: heap 1.5 to 3.8 MB free in five battles (run r15), steady while a fight runs; the swap checks the heap first. 20
-     swaps Tear/Anise: no crash, no leak (run r23). The HUD portrait follows the character by itself (run r16).
-   - **Open: any run with Jade ends in a crash in the sound command code** (`0x2CFF40` reads a garbage command), even after the
-     swap has finished (run r24). Next steps for it are at the end of reserve-swap.md. Do not use the swap in play until it is gone.
-   - Then: the 100-swap test, Jade's AI (his TP did not move), the weapon costume cases, the pad combination (L2 + d-pad) and the
-     plan's rules (`../toa-recomp/docs/PLAN.md`, section 6, "Group C": 8 s interval, no invulnerability on entry, fallen
-     reserves cannot be called), the results screen and experience after a swap.
-   - Debug switches: `TOA_SWAP_TRACE=1` (each guest call of a swap), `TOA_SWAP_CHECK=1` (0x570000..0x580000 compared after each
-     call and for 1,200 frames after).
-3. **HUD artifacts in battle "that show sometimes"** (the owner's request at the end of the second session): not started. Seen in
-   this session's pictures: run r18 (Guy's TP drawn broken, a "1/" in its box and "189" outside it, to the right) and run r17 (an
-   icon over the corner of Luke's box, maybe the game's own status icon). Ask the owner which ones they mean, or catch each in a
-   picture (`!shot`); then look at the battle HUD drawing, `src/widescreen.h` (the 2D squeeze) and `src/battle_panels.cpp` (it
-   moves only pieces outside the 4:3 screen, so probably not the cause).
+2. **Swapping a character for a reserve in the middle of a battle: works with every character tried (Luke, Tear, Jade, Anise, Asch).**
+   The crash after Jade was our SLZ decoder, solved on 2026-12-18. Everything known is in [reserve-swap.md](reserve-swap.md).
+   - Code: `src/reserve_swap.*`, still started from the pad FIFO only, `!cmd swap SLOT ID` (party slot 0..3, character id 1..7).
+   - 64 swaps in one fight: no crash, no leak; a fight ended with Jade and Tear in, back to the field (runs r31, r32).
+   - **Next:** the pad combination (L2 + d-pad) and the plan's rules (`../toa-recomp/docs/PLAN.md`, section 6, "Group C": 8 s
+     interval, no invulnerability on entry, fallen reserves cannot be called), the weapon costume cases, experience after a swap.
+   - Debug switches: `TOA_SWAP_TRACE=1` (each guest call of a swap), `TOA_RAM_GUARD="FROM-TO,..."` (who writes in those ranges of EE
+     RAM, from the first swap on), `TOA_SWAP_CHECK=1` (0x570000..0x580000 compared after each call).
+3. **HUD artifacts in battle "that show sometimes"**: the owner says they are too quick to capture by hand, so the HUD has to be watched
+   over many frames. Seen so far: results screen (run r31, `build/runs/r31/shots`): "TIME" drawn twice over itself with a black
+   smear ("TIMEME"), "GRADE" with a black stroke, in some frames only; run r18: Guy's TP drawn broken (a "1/" in its box and "189"
+   outside it, to the right); run r17: an icon over the corner of Luke's box (the game's own status icon: it shows on others too).
 
 Test set-up that works: `build\runs\r14\run.bat` (16:9, 3x, 60 fps cap) or a later run folder; 25 s after start `!load` (the
 ruins), then `!poke BD0C88 61`, `!poke BD0C8C 15B`, `!poke 6D2C0C 80060008` (a battle against two Ligan, a Knight Replica and a
@@ -79,7 +70,8 @@ Battle addresses (USA build):
 | **Karma Edition title screen** (from toa-recomp): Tataroo Valley by night, Luke and Asch, "meaning of birth", the logo with "Karma Edition". On by default; `[Game] KarmaTitle = 0` or the panel's switch for the game's own title | `src/title_scene.*`, `src/render/title_logo.h`, the override in `src/render/gs_tex_pack.h`, `tools/karma_logo.py`; the logo picture goes in `<exe>/textures/karma` |
 | **field60 no longer falls back to 30 when the sound queue drains an excess**: such a time-stretch is counted apart (`drainStarts`), the guard still reacts to a shortfall (speed, queue, late), underruns and pitch dips | `runtime/ps2xRuntime/src/lib/ps2_audio_queue.h`, comment in `src/field60.cpp` |
 | **Battle free run on the left stick**, without holding L2 and without the Free Run skill; the d-pad keeps the line and jumps; attack, arte or guard go through the game's code. `[Game] FreeRun = original` turns it off | `src/battle_free_run.*` |
-| **Reserve swap, in progress**: `!cmd swap SLOT ID` replaces a party member mid-fight (hide, clean-up, model, animations, weapon, set-up; reserves kept loaded at the battle's start). Crashes after Jade: not ready | `src/reserve_swap.*`; FIFO `!cmd` in `ps2_host_input.cpp`, `ps2_save_state.*` |
+| `TOA_RAM_GUARD`: names who writes in given ranges of EE RAM (diagnosis, Windows) | `src/ram_guard.*` |
+| **Reserve swap, in progress**: `!cmd swap SLOT ID` replaces a party member mid-fight (hide, clean-up, model, animations, weapon, set-up; reserves kept loaded at the battle's start). No pad combination or rules yet | `src/reserve_swap.*`; FIFO `!cmd` in `ps2_host_input.cpp`, `ps2_save_state.*` |
 | Pad FIFO `!shot`: the native renderer saves the next field in `PS2X_SCREENSHOT_DIR` (works with the game window covered) | `ps2_host_input.cpp`, `ps2_save_state.*`, `src/render/gs_native_backend.cpp` |
 | Pad FIFO `!dump PATH`: all 32 MB of EE RAM to a file, on the EE thread |  `runtime/.../ps2_host_input.cpp`, `ps2_save_state.*` |
 | Pad FIFO `!poke8 ADDRESS VALUE` (one byte) | `runtime/.../ps2_host_input.cpp`, `ps2_save_state.*` |
@@ -124,3 +116,5 @@ jump on d-pad up, backstep, magic guard, artes by direction while running, semi-
 | Reserve swap: destroying only the model instance and animations, keeping the actor's action state | after Jade, the actor's old action and sound numbers were read in the newcomer's tables (suspected; the sound crash) |
 | Reserve swap: the heap's largest free block as a leak measure | it falls at the first swap (fragmentation) and then stays; the total free is the measure |
 | Pressing Start during a mystic arte to open the battle menu | the picture stayed on the arte's last frame while the game ran on (not looked into; Start is pause, the menu is Triangle) |
+| Decoding the game's SLZ files with a window of zeros (`../toa-recomp/tools/analysis/slz.py`, not corrected there) | a few wrong bytes in some files; use `lzss` in `src/render/gs_tex_disc.cpp` or `unslz` in `src/reserve_swap.cpp` |
+| Pressing Cross ten times to leave the results screen in the ruins | the party stands at a save point: it opened the save menu (on "No", nothing written) |

@@ -9,8 +9,8 @@ class PS2Runtime;
 // again (0x667DB0, 0x668010). All of it runs in one frame, from the battle's frame dispatcher (BTL 0x64FBB0) in the fight
 // state (6), before that frame's logic.
 //
-// First step: started from the pad FIFO, "!cmd swap SLOT ID" (party slot 0..3, character id 1..7). Weapons are not
-// swapped yet. USA release only.
+// Started from the pad FIFO for now, "!cmd swap SLOT ID" (party slot 0..3, character id 1..7); the weapon follows. USA
+// release only.
 namespace toa::reserve_swap
 {
 void install(PS2Runtime &runtime);

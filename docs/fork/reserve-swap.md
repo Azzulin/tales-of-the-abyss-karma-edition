@@ -174,7 +174,9 @@ swaps, shows Anise on her doll beside the party and the fight going on.
 Not checked yet: the newcomer seen on screen in a picture, weapons, a member the battle had unloaded (Jade, Asch: the registry's
 own load), the pad combination, the rules (8 s interval, fallen reserves), the results screen and experience after a swap.
 
-## Weapons, Jade and the sound crash (runs r19 to r24, 2026-12-17, work in progress)
+## Weapons, Jade and the sound crash (runs r19 to r24, 2026-12-17)
+
+**The crash below is solved; its cause is in the next section.**
 
 **State of `src/reserve_swap.cpp` (committed as work in progress; not safe yet, see the crash below).** A swap now runs in
 three phases from the frame hook: the member leaving is hidden as `0x6B6A90` hides one (actor +0x246 bits 0 and 1, timer +0x2578
@@ -224,10 +226,45 @@ return address; compare the actor's sound fields (+0x2B8 and what `0x6A1070` set
 after a swap. Also try Luke to Jade to Luke without weapons, to rule the weapon attach (`0x6A1070` creates sound or effect
 objects) in or out.
 
+## The crash solved: our own decompressor (runs r25 to r32, 2026-12-18)
+
+**Cause.** Not Jade and not the sound. The host's SLZ decoder (`unslz`, ported from toa-recomp's `slz.py`) started from a window of
+zeros; the game's decoders (`0x335560` type 1, `0x3351E0` type 3) start from a filled one: 256 runs of n,0,n,0,n,0,n,0, then 256 of
+n,FF,n,FF,n,FF,n, the rest zero. A few bytes of some files came out wrong: in every Luke file (and Asch's `BTL_ASH01`) the frame
+count of animation 0, his idle, read 0 (its chunk, 0x1A18 bytes, holds 185 frames). So the crash came when **Luke came back**; every
+run with Jade had then swapped that slot back to Luke, while the good runs (Tear, Anise) never loaded Luke's file.
+
+**How it crashed.** `0x660420` starts motion 0, `0x1863D0` looks for the second key frame of an animation without any and returns
+0x38E38E nodes, the allocation of 128 MB fails, and `0x186418` fills the interpolator from address 0 up. That writes over the
+executable's data; the first reader of it is usually the jump table of `0x2CFF40` (0x57C040). `0x2CFF40` is not a queue of
+sound commands as the section above says: it is the state machine of the 7 sound bank slots at 0x608320 (finding 020). The
+check of 0x570000..0x580000 saw nothing because it runs once a frame, before the write.
+
+**Found with** `src/ram_guard.*` (`TOA_RAM_GUARD="0-1000,57C000-57D000"`, Windows): ranges of EE RAM made read-only from the first swap
+on, each write logged with the EE's registers, the guest call chain and the host stack. The keys of an animation do change in play:
+`0x11BFA8` negates quaternions in place, that is the game's.
+
+**Changed in the swap.**
+- The decoder's window. A file with an animation without frames is refused.
+- `0x660420(actor, 0, 1, 0)`, f12 = 1, f13 = 0, is called again where `0x64E1C0` calls it (it had been left out because of this crash).
+- Before the clean-up, the battle end's `0x6601F0(actor, 0, 0)` and `0x208730(actor + 0x2C8)` (`0x69D6E0`).
+- The file goes through the guest's memory one entry at a time, in a block as large as the largest entry. With one block for the
+  whole file, swaps to Anise and Asch were refused after some thirty swaps (run r30: 2.6 MB free, largest block 1.3 MB). The check is
+  now: largest block against that entry, total free against it + 1.33 times the file + 256 KB.
+- A character is not swapped for themself.
+
+**Results.**
+- r31: 64 swaps in one fight (slot 0 Luke, Jade, Asch; slot 1 Anise, Tear), none refused, no stray write; heap free with Luke and
+  Tear 2,648 KB each round, largest block 1,442 KB from the second round on. Won, results screen as usual.
+- r32: Jade and Tear in for Luke and Anise, to the fight's end: Jade casts (TP 312 to 199), back in the field, the HP and TP spent are
+  in their records, and the line-up is the one from before the battle (1, 4, 6, 5, 3, 2): the game puts it back itself.
+
+Not checked: experience for those who came in and those who left, the results screen with a newcomer in it, sounds and voices by ear.
+
 ## Open, for the run-time spike
 
 1. ~~Unpack target~~: the heap, above.
 2. ~~Free heap in heavy battles~~: measured above; the swap checks it at run time.
 3. ~~HUD~~ (follows the id); AI and weapons: rerun the set-up above, weapons reloaded with the model.
-4. 100 swaps of one slot: heap before and after, no stale pointers, no crash.
+4. ~~100 swaps~~: 64 in one fight (run r31), no leak, no crash.
 5. Results and experience: they read the line-up at G+0x661 at the end.

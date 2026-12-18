@@ -1,4 +1,5 @@
 #include "reserve_swap.h"
+#include "ram_guard.h"
 
 #include <array>
 #include <cctype>
@@ -43,6 +44,7 @@ constexpr uint32_t kActorReset = TOA_A(0x667C10u);  // (actor, 0, party slot): s
 constexpr uint32_t kActorClean = TOA_A(0x668830u);  // (actor): the battle end's clean-up of one actor
 constexpr uint32_t kActorBones = TOA_A(0x6678F0u);  // (actor): after the binding (0x64E1C0)
 constexpr uint32_t kMotionObject = TOA_A(0x68A950u); // (actor, actor+0x2800, A.h[0x264+2i], 0, t0 = *0x5D6AB8; f12, f13)
+constexpr uint32_t kFirstMotion = TOA_A(0x660420u); // (actor, motion, flags, 0; f12 speed, f13 blend): starts a motion
 constexpr uint32_t kActorHome = TOA_A(0x665B20u);   // (out, actor): three floats for actor+0x2824
 constexpr uint32_t kPart = TOA_A(0x68EC80u);        // (model instance, part, 0)
 constexpr uint32_t kSetupWord = TOA_A(0x5D6AB8u);   // gp-0x6A38: the four bytes 0x64E1C0 passes as t0
@@ -51,6 +53,7 @@ constexpr uint32_t kNameTable = TOA_A(0x6C2030u); // [7 characters][11 costumes]
 constexpr uint32_t kInstanceDestroy = TOA_A(0x20B5F0u); // (instance): a model instance (zeroes its 0x110 bytes)
 constexpr uint32_t kAnimDestroy = TOA_A(0x20F330u);     // (animation)
 constexpr uint32_t kClumpDestroy = TOA_A(0x20C9C0u);    // (model): a model read from a stream (Anise's doll)
+constexpr uint32_t kFaceReset = TOA_A(0x208730u);    // (actor + 0x2C8): applies the picture animations to the materials
 constexpr uint32_t kClumpLoad = TOA_A(0x20CB00u);       // (model, {pointer, size})
 constexpr uint32_t kAnimLoad = TOA_A(0x20F420u);        // (animation, {pointer, size})
 constexpr uint32_t kUnload = TOA_A(0x296600u);         // (registry object): marks it pending and drops what it holds
@@ -63,6 +66,7 @@ constexpr uint32_t kBattlePtr = TOA_A(0x5D86E0u); // B, the battle state block
 constexpr uint32_t kHeapTable = TOA_A(0x5D8010u); // 12 bytes a heap: +4 free list (block: +4 next, +8 size)
 constexpr uint32_t kHeapIndex = TOA_A(0x5D68ACu); // the heap malloc uses
 
+constexpr uint32_t kHeapMargin = 256u * 1024u; // left free for the battle's own effects
 constexpr uint32_t kFightState = 6u;
 constexpr uint32_t kActors = 0x99070u, kActorSize = 0x2D10u, kModelSlots = 0xBB4A0u, kModelSlotSize = 0xA38u;
 constexpr uint32_t kAnimCount = 0xA34u, kAnims = 0x34u, kAnimSize = 0x20u;
@@ -206,7 +210,12 @@ bool unslz(const std::vector<uint8_t> &in, std::vector<uint8_t> &out)
     }
     if (type != 1u && type != 3u)
         return false;
+    // The window the game's decoders start from (0x335560, 0x3351E0), not zeros: 256 runs of n,0,n,0,n,0,n,0, then 256 runs
+    // of n,FF,n,FF,n,FF,n. With zeros a few bytes come out wrong: the frame count of Luke's first animation was 0.
     std::array<uint8_t, 4096> ring{};
+    for (uint32_t n = 0, p = 0; n < 512u; ++n)
+        for (uint32_t k = 0; k < (n < 256u ? 8u : 7u); ++k)
+            ring[p++] = (k & 1u) == 0u ? static_cast<uint8_t>(n) : n < 256u ? 0u : 0xFFu;
     uint32_t w = type == 1u ? 0xFEEu : 0xFEFu, flags = 0u;
     auto put = [&](uint8_t v) {
         out.push_back(v);
@@ -301,7 +310,7 @@ bool plan(uint32_t slot, uint32_t id, std::string &why)
     if (slot >= members || id < 1u || id > 7u)
         return why = "bad slot or id", false;
     for (uint32_t i = 0; i < members; ++i)
-        if (i != slot && r8(G + kLineUp + i) == id)
+        if (r8(G + kLineUp + i) == id)
             return why = "that character is already in the party", false;
     const uint32_t actor = B + kActors + r8(B + 0x2292u + slot) * kActorSize;
     const uint32_t modelSlot = (r8(actor + 0x249u) >> 3) & 7u;
@@ -327,6 +336,15 @@ bool plan(uint32_t slot, uint32_t id, std::string &why)
     if (count < 2u || count - 2u > (kAnimCount - kAnims) / kAnimSize || 4u * (count + 1u) > d.size())
         return why = name + ": bad archive", false;
     const uint32_t size = static_cast<uint32_t>(d.size());
+    for (uint32_t i = 2u; i < count; ++i) // an animation without frames sends the game writing from address 0 up
+    {
+        const uint32_t at = entry(i);
+        uint32_t frames = 0u;
+        if (at != 0u && at + 0x18u <= size)
+            std::memcpy(&frames, &d[at + 0x14u], 4u);
+        if (at != 0u && frames == 0u)
+            return why = name + ": animation " + std::to_string(i - 2u) + " has no frames", false;
+    }
     // The weapon: the piece of btl_wep.bin for the record's equipped weapon (+0x88), as 0x6A1790 picks it (without its
     // costume cases), unpacked after the character's file.
     const uint32_t common = r32(B + 0x6Cu);
@@ -348,9 +366,24 @@ bool plan(uint32_t slot, uint32_t id, std::string &why)
     if (weaponOffset == 0u)
         std::fprintf(stderr, "[swap] weapon %u of character %u not read: the weapon stays as it is\n", weaponId, id);
     const uint32_t total = static_cast<uint32_t>(g_swap.data.size());
-    const uint32_t need = total + 0x40u + size / 3u * 4u; // the unpacked files, then the objects (about 1.3 times them)
-    if (largestFreeBlock() < need)
-        return why = "not enough heap (" + std::to_string(largestFreeBlock() / 1024u) + " KB free, " + std::to_string(need / 1024u) + " KB needed)", false;
+    auto next = [=](uint32_t i) { // the end of entry i: the next nonzero offset, else the file's end
+        for (uint32_t j = i + 1u; j <= count; ++j)
+            if (entry(j) != 0u)
+                return entry(j);
+        return size;
+    };
+    // The entries go through the guest's memory one at a time, in a block as large as the largest of them: a block for the
+    // whole file (800 KB for Anise) was refused after some thirty swaps, the free heap being the same but in smaller pieces.
+    uint32_t piece = total - weaponOffset; // the weapon (or, without one, the whole: never smaller than an entry)
+    for (uint32_t i = 1u; i < count; ++i)
+        if (entry(i) != 0u && entry(i) < size)
+            piece = std::max(piece, next(i) - entry(i));
+    uint32_t heapFree = 0u;
+    const uint32_t largest = largestFreeBlock(&heapFree);
+    const uint32_t need = piece + size / 3u * 4u + kHeapMargin; // the objects take about 1.3 times the file
+    if (largest < piece + 0x40u || heapFree < need)
+        return why = "not enough heap (" + std::to_string(heapFree / 1024u) + " KB free, " + std::to_string(need / 1024u) + " KB needed; largest block " +
+                     std::to_string(largest / 1024u) + " KB, " + std::to_string(piece / 1024u) + " KB needed)", false;
 
     const uint32_t oldId = r8(actor + 0x24Cu);
     g_swap.what = "slot " + std::to_string(slot) + " " + std::to_string(oldId) + " -> " + std::to_string(id) + " (" + name + ")";
@@ -362,8 +395,11 @@ bool plan(uint32_t slot, uint32_t id, std::string &why)
     auto parameters = [=](uint32_t n) { return W + 0x18u + n * 0x50u; };
     auto u16 = [](uint32_t a) { return static_cast<uint32_t>(r8(a) | (r8(a + 1u) << 8)); };
 
-    // 1. Destroy: the game's own clean-up of the actor (0x668830: its motion objects, 0x666150, the chain at +0x2D0, the
+    // 1. Destroy, as the battle's end does (0x69D6E0): the face back to its first pictures (0x6601F0, 0x208730: the model's
+    //    materials are shared), then the game's own clean-up of the actor (0x668830: its motion objects, 0x666150, the chain at +0x2D0, the
     //    model instance, its weapons, the block at +0x20), then the model slot's animations and model, and the slot's weapon set.
+    c.push_back({kMotionSet, true, [=] { return Args{actor, 0, 0, 0, 0}; }, none});
+    c.push_back({kFaceReset, false, [=] { return Args{actor + 0x2C8u, 0, 0, 0, 0}; }, none});
     c.push_back({kActorClean, true, [=] { return Args{actor, 0, 0, 0, 0}; }, none});
     const uint32_t oldAnims = r32(blk + kAnimCount);
     for (uint32_t i = 0; i < oldAnims && i < 80u; ++i)
@@ -378,26 +414,20 @@ bool plan(uint32_t slot, uint32_t id, std::string &why)
     if (weaponOffset != 0u)
         c.push_back({kWeaponFree, true, [=] { return Args{set(slot), 0, 0, 0, 0}; }, none});
 
-    // 2. Load: the files into one heap block (its last 32 bytes: the {pointer, size} argument, then 0x665B20's three floats).
-    const uint32_t argOffset = (total + 15u) & ~15u;
+    // 2. Load, through one heap block (its last 32 bytes: the {pointer, size} argument, then 0x665B20's three floats).
+    const uint32_t argOffset = (piece + 15u) & ~15u;
     c.push_back({kMalloc, false, [=] { return Args{argOffset + 32u, 0, 0, 0, 0}; },
                  [=](uint32_t block) {
                      if (block == 0u)
                          return false;
                      g_swap.buffer = block;
-                     std::memcpy(g_rdram + (block & PS2_RAM_MASK), g_swap.data.data(), total);
                      return true;
                  }});
     auto arg = [=](uint32_t start, uint32_t end) {
-        w32(g_swap.buffer + argOffset, g_swap.buffer + start);
+        std::memcpy(g_rdram + (g_swap.buffer & PS2_RAM_MASK), &g_swap.data[start], end - start);
+        w32(g_swap.buffer + argOffset, g_swap.buffer);
         w32(g_swap.buffer + argOffset + 4u, end - start);
         return g_swap.buffer + argOffset;
-    };
-    auto next = [=](uint32_t i) { // the end of entry i: the next nonzero offset, else the file's end
-        for (uint32_t j = i + 1u; j <= count; ++j)
-            if (entry(j) != 0u)
-                return entry(j);
-        return size;
     };
     // The model: Anise's doll from the file, the others from the resource registry (loaded there if the battle had dropped it).
     if (id == kAnise)
@@ -419,7 +449,10 @@ bool plan(uint32_t slot, uint32_t id, std::string &why)
         c.push_back({kAnimLoad, false, [=] { return Args{blk + kAnims + i * kAnimSize, arg(start, next(i + 2u)), 0, 0, 0}; }, none});
     }
     if (weaponOffset != 0u)
-        c.push_back({kWeaponLoad, true, [=] { return Args{g_swap.buffer + weaponOffset, set(slot), parameters(slot), 0, 0}; }, none});
+        c.push_back({kWeaponLoad, true, [=] {
+                         std::memcpy(g_rdram + (g_swap.buffer & PS2_RAM_MASK), &g_swap.data[weaponOffset], total - weaponOffset);
+                         return Args{g_swap.buffer, set(slot), parameters(slot), 0, 0};
+                     }, none});
     // The line-up: the newcomer takes the slot; the one leaving takes the newcomer's reserve place.
     // The actor's state (action, flags, parameter blocks) is reset as at the battle's start, so that nothing of the one
     // leaving (an action or sound number of its own) is read in the newcomer's tables.
@@ -443,8 +476,7 @@ bool plan(uint32_t slot, uint32_t id, std::string &why)
         c.push_back({kMotionObject, true, [=] { return Args{actor, actor + 0x2800u, u16(actor + 0x264u + 2u * i), 0u, r32(kSetupWord)}; },
                      [=](uint32_t object) { return w32(actor + 0x254u + 4u * i, object), true; },
                      [=] { return i < u16(actor + 0x26Cu); }, true, reach, 75.0f});
-    // 0x660420 (actor, 0, 1, 0), the set-up's first motion, is left out: started here it sent a broken sound command
-    // (run r24, Jade back to Luke); the AI picks a motion at once.
+    c.push_back({kFirstMotion, true, [=] { return Args{actor, 0, 1u, 0, 0}; }, none, nullptr, true, 1.0f, 0.0f});
     c.push_back({kActorHome, true, [=] { return Args{g_swap.buffer + argOffset + 16u, actor, 0, 0, 0}; },
                  [=](uint32_t) {
                      for (uint32_t k = 0; k < 3u; ++k)
@@ -554,6 +586,7 @@ void frame(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
             if (plan(p.slot, p.id, why))
             {
                 s.active = true;
+                ram_guard::arm(rdram, ctx);
                 s.step = 0u;
                 for (int r = 0; r < 4; ++r)
                     s.saved[r] = getRegU32(ctx, 4 + r);
@@ -671,7 +704,7 @@ bool bind(uint32_t address, PS2Runtime::RecompiledFunction fn, PS2Runtime::Recom
 
 void install(PS2Runtime &runtime)
 {
-    for (uint32_t a : {kInstanceDestroy, kAnimDestroy, kClumpDestroy, kClumpLoad, kAnimLoad, kMalloc, kFree})
+    for (uint32_t a : {kFaceReset, kInstanceDestroy, kAnimDestroy, kClumpDestroy, kClumpLoad, kAnimLoad, kMalloc, kFree})
         g_main[a] = runtime.lookupFunction(a);
     for (const auto &[a, fn] : g_main)
         if (!fn)
