@@ -20,8 +20,16 @@ The owner's current requests, in their order:
      allocation above 32 MB (`TOA_EXT_RAM=only`); 11 battles in a row in two runs (200 swaps), won and lost, back to the field;
    - frame times with a swap a second against the roster off: 16.64 and 16.63 ms, two presents of 3,366 over 20 ms (20.1, 20.7);
    - HP and TP stay with each one across swaps.
-   Not checked: experience of those who left, sounds and voices by ear, two players, story battles with an event line-up, the weapon
-   costume cases (`0x6A1790`), a state saved in a battle (loading one in a battle freezes the picture anyway, "Next" 1).
+   - **added later the same day** (details in battle-roster.md): L2 stops the battle while choosing (49 choices, the fight's clock did not
+     move a frame); the one who leaves dissolves into light and the other comes out of it; an arte is cut short after a third of a
+     second instead of refusing the swap;
+   - **experience**: right for who left, who came in and who never played, with level-ups and skills on the results screen;
+   - **story battles**: boss formations 1C, 1E, 23, 24, 2B, 2E, 36, 37 and 43 with swaps, no crash (36 and 43 were only lost, never won, in
+     the tests); 3B and 3D set up the reserves and were won, without a swap; 17 has its own smaller party. In 37 the last boss's
+     script held Luke, then Tear, in the field;
+   - stress with `tools/battle_stress.py`: about 400 swaps in 13 formations, the last 90 on the final code; frame times as without the roster (mean 16.63 ms, none over 22).
+   Not checked: these fights inside the story itself (the tests start them from the ruins), sounds and voices by ear, two players, the
+   weapon costume cases (`0x6A1790`), a state saved in a battle (loading one in a battle freezes the picture anyway, "Next" 1).
 3. **HUD and 2D at 16:9**, all found on 2026-12-18; waiting for the owner to confirm in play:
    - numbers and letters out of place for one frame: a thread switch in the middle of a 2D call (`runtime/ee_hold.h`);
    - dark specks over the numbers and thin lines by the boxes: the filter read the next piece of the sheet; each piece is now drawn
@@ -33,8 +41,9 @@ The owner's current requests, in their order:
 
 Test set-up that works: `build\runs\r14\run.bat` (16:9, 3x, 60 fps cap) or a later run folder; 25 s after start `!load` (the
 ruins), then `!poke BD0C88 61`, `!poke BD0C8C 15B`, `!poke 6D2C0C 80060008` (a battle against two Ligan, a Knight Replica and a
-Rune Replica; `!poke8 6D2EC9 0` sets Luke to manual). Pictures: `!shot` with `PS2X_SCREENSHOT_DIR` set (the window may be covered;
-`tools\grab_window.ps1` copies the screen and fails then). Buttons on the FIFO: `cross:0.2`; stick: `lup`, `ldown`, `lleft`,
+Rune Replica; `!poke8 6D2EC9 0` sets Luke to manual). Pictures: `!shot` with `PS2X_SCREENSHOT_DIR` set (the picture without the port's own
+overlays; `tools\grab_window.ps1` has the whole window, covered or not, and never reads the rest of the screen). **Set `PS2X_MEMCARD=0` in
+test runs**: that spot is next to a save point, and a stray cross once opened the save screen (nothing was written). Buttons on the FIFO: `cross:0.2`; stick: `lup`, `ldown`, `lleft`,
 `lright`; together with `+` (`lright+cross:0.4`). Start pauses a battle; Triangle opens its menu.
 
 Battle addresses (USA build):

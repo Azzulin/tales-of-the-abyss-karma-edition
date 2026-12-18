@@ -18,6 +18,7 @@
 #include "ps2_runtime.h"
 #include "ps2_runtime_macros.h"
 #include "ram_guard.h"
+#include "runtime/ee_hold.h"
 #include "runtime/ps2_save_state.h"
 
 extern const uint32_t g_ps2RecompiledFunctionTableBase_btl;
@@ -65,7 +66,16 @@ constexpr uint32_t kPart = TOA_A(0x68EC80u);         // (model instance, part, 0
 constexpr uint32_t kRefresh = TOA_A(0x668010u);      // (actor): control mode, HP, TP and status from the character's record
 constexpr uint32_t kStore = TOA_A(0x667EE0u);        // (actor): the other way, as the battle's end does for the active ones
 constexpr uint32_t kTurnTo = TOA_A(0x669EC0u);       // (actor, target, 1, 0, 0): faces the target
+constexpr uint32_t kNeutral = TOA_A(0x658340u);     // (actor, 0, 1, 1; f12 blend): drops the arte under way, back to the standing motion
 constexpr uint32_t kActorClean = TOA_A(0x668830u);
+constexpr uint32_t kEffect = TOA_A(0x689120u); // (actor, where, follows, bank, effect, 1 = also while paused; f12 size): a common effect
+constexpr uint32_t kSound = TOA_A(0x6AD320u);  // (id): the battle's menu sounds
+constexpr uint32_t kSoundChosen = 1u, kSoundBack = 2u, kSoundNo = 3u, kSoundMove = 5u;
+constexpr uint32_t kFind = TOA_A(0x67CDD0u); // (id, standing): the fighter with that character or enemy id, 0 when not in the field
+// The last boss's script (enemy 0x11A) needs Luke and Tear: it looks them up once and later uses them without a check.
+constexpr uint32_t kLastBossScript = TOA_A(0x6B9EF0u), kLastBossScriptEnd = TOA_A(0x6BAC00u);
+// What slides in while the battle menu's pause lasts: the items found so far, the tactics' sign.
+constexpr uint32_t kPauseList = TOA_A(0x66AE30u), kPauseSign = TOA_A(0x67C2F0u);
 constexpr uint32_t kNameTable = TOA_A(0x6C2030u);    // [7 characters][11 costumes] of battle file names
 constexpr uint32_t kSetupWord = TOA_A(0x5D6AB8u);
 // Main executable.
@@ -82,7 +92,11 @@ constexpr uint32_t kGamePtr = TOA_A(0x5D7808u), kBattlePtr = TOA_A(0x5D86E0u), k
 // The battle's state block B.
 constexpr uint32_t kRetailBlock = 0xC8C20u;
 constexpr uint32_t kOpening = 5u, kFight = 6u;  // B+0x68
-constexpr uint32_t kCount = 0x2290u, kOrder = 0x2292u, kClock = 0x2254u, kLeader = 0x2240u, kCameraActor = 0x10Cu;
+constexpr uint32_t kCount = 0x2290u, kOrder = 0x2292u, kClock = 0x224Cu, kPaused = 0x2278u, kLeader = 0x2240u, kCameraActor = 0x10Cu;
+constexpr uint32_t kMystic = 0x233Cu; // the fighter whose mystic arte runs: the game hides their side and the HUD until it ends
+constexpr uint32_t kMenuPause = 2u; // a bit of B+0x2278: the battle menu's; 1 is Start's, 8 an overlimit's or mystic arte's
+// A fighter's colour (s16 each: red, green, blue, 0x80 as painted) and how solid they are drawn (0..255).
+constexpr uint32_t kColour = 0x27F8u, kSolid = 0x27FEu, kTintFrames = 0x28B4u, kMiddle = 0x2854u;
 constexpr uint32_t kUnits = 0x3480u, kUnitSize = 0x300u, kRunHeads = kUnits + 0x60010u, kKindHeads = kUnits + 0x60F10u, kKinds = 4u;
 constexpr uint32_t kSlotTable = 0x67DE8u, kSlotTableStep = 0xCu;
 constexpr uint32_t kActors = 0x99070u, kActorSize = 0x2D10u, kModelSlots = 0xBB4A0u, kModelSlotSize = 0xA38u;
@@ -96,6 +110,8 @@ constexpr uint32_t kAnise = 4u, kGuy = 5u;
 
 // What this module adds to the block: actors 17..19 (the first whose place lies after the retail block) and model slots
 // 35..37 sit where the game's own index arithmetic finds them.
+// Two of the game's common effects (0x689120, bank 0; "!cmd effect ID 0" shows one) make the light a swap happens in.
+constexpr uint32_t kShafts = 2u, kRing = 8u; // shafts of light with sparks from the ground; a soft rainbow ring that opens
 constexpr uint32_t kReserves = 3u, kFirstActor = 17u, kFirstModel = 35u;
 static_assert(kActors + kFirstActor * kActorSize >= kRetailBlock);
 static_assert(kModelSlots + kFirstModel * kModelSlotSize >= kActors + (kFirstActor + kReserves) * kActorSize);
@@ -109,15 +125,18 @@ constexpr uint32_t kReserveIds = kState + 0x0Cu; // u8[3]: who was set up in act
 constexpr uint32_t kPlaces = kState + 0x10u;     // u8[3]: the actor in each reserve place
 constexpr uint32_t kNextSwap = kState + 0x14u;   // battle clock from which a swap is allowed
 constexpr uint32_t kSwaps = kState + 0x18u;
+constexpr uint32_t kOurPause = kState + 0x1Cu;   // 1 while the choice holds the battle's menu pause
+constexpr uint32_t kNeeded = kState + 0x20u;     // characters the battle's script needs in the field, as bits (1 << id)
 constexpr uint32_t kNodeKinds = kState + 0x100u; // [fighter 0..6][20] the kind list's head of each parked unit
 constexpr uint32_t kMaxNodes = 20u;
 enum Phase : uint32_t { Fresh = 0x524F5330u, Building = 0x524F5331u, Ready = 0x524F5332u, Off = 0x524F5333u };
 
-constexpr uint32_t kPadSize = 0x7Cu, kPadHeld = 0x38u, kPadWords = 4u; // +0x38.. held, changed, pressed, repeated
+constexpr uint32_t kPadSize = 0x7Cu, kPadHeld = 0x38u, kPadWords = 5u; // +0x38.. held, changed, pressed, released, repeated
+constexpr uint32_t kStick = 0x30u, kCircle = 0x20u, kTriangle = 0x10u, kStart = 0x800u;
 constexpr uint32_t kUp = 0x1000u, kRight = 0x2000u, kDown = 0x4000u, kLeft = 0x8000u, kDpad = 0xF000u;
 
 uint8_t *g_rdram = nullptr;
-PS2Runtime::RecompiledFunction g_frame = nullptr, g_teardown = nullptr, g_malloc = nullptr, g_unload = nullptr;
+PS2Runtime::RecompiledFunction g_frame = nullptr, g_teardown = nullptr, g_malloc = nullptr, g_unload = nullptr, g_find = nullptr, g_pauseList = nullptr, g_pauseSign = nullptr;
 std::unordered_map<uint32_t, PS2Runtime::RecompiledFunction> g_main;
 bool g_newBlock = false;  // the block was just made: its added part is still to be cleared
 uint32_t g_button = 0x0001u; // L2
@@ -138,6 +157,11 @@ uint32_t r16(uint32_t a)
 }
 uint8_t r8(uint32_t a) { return g_rdram[a & PS2_RAM_MASK]; }
 void w32(uint32_t a, uint32_t v) { std::memcpy(g_rdram + (a & PS2_RAM_MASK), &v, 4u); }
+void w16(uint32_t a, uint32_t v)
+{
+    const uint16_t h = static_cast<uint16_t>(v);
+    std::memcpy(g_rdram + (a & PS2_RAM_MASK), &h, 2u);
+}
 void w8(uint32_t a, uint32_t v) { g_rdram[a & PS2_RAM_MASK] = static_cast<uint8_t>(v); }
 
 uint32_t battle() { return r32(kBattlePtr); }
@@ -220,7 +244,7 @@ void unpark(uint32_t B, uint32_t index)
 }
 
 // ---- Guest calls run one after another from a hook; one may be interrupted, and then it comes back through the hook's entry.
-using Args = std::array<uint32_t, 5>; // a0..a3, t0
+using Args = std::array<uint32_t, 6>; // a0..a3, t0, t1
 struct Call
 {
     uint32_t address;
@@ -281,7 +305,7 @@ bool run(Runner &r, uint32_t home, double budgetMs, uint8_t *rdram, R5900Context
             break;
         PS2Runtime::RecompiledFunction fn = call.overlay ? btl(call.address) : g_main[call.address];
         const Args a = call.args();
-        for (int i = 0; i < 5; ++i)
+        for (int i = 0; i < 6; ++i)
             SET_GPR_U32(ctx, 4 + i, a[i]);
         if (call.floats)
             ctx->f[12] = call.f12, ctx->f[13] = call.f13;
@@ -459,6 +483,13 @@ bool buildReserve(uint32_t B, uint32_t place, uint32_t id, std::string &why)
     return true;
 }
 
+void logRecords()
+{
+    for (uint32_t c = 1; c <= 7u; ++c)
+        std::fprintf(stderr, "[roster] record %s level %u experience %u HP %u TP %u\n", name(c), r8(record(c) + 0x10u), r32(record(c) + 0x18u),
+                     r32(record(c) + kRecordHp), r32(record(c) + 0x20u));
+}
+
 // The battle opens: the reserves of the line-up, when the party is the usual four (an event's smaller party swaps with no one).
 void begin(uint32_t B)
 {
@@ -485,7 +516,10 @@ void begin(uint32_t B)
         }
     w32(B + kPhase, found ? Building : Off);
     if (g_log)
+    {
         std::fprintf(stderr, "[roster] a battle with %u members, %u reserve(s)\n", members, found);
+        logRecords();
+    }
 }
 
 // ---- The swap.
@@ -511,6 +545,14 @@ void follow(uint32_t B, uint32_t slot, uint32_t from, uint32_t to)
         }
 }
 
+void look(uint32_t actor, uint32_t solid, uint32_t colour)
+{
+    w16(actor + kSolid, solid);
+    for (uint32_t i = 0; i < 3u; ++i)
+        w16(actor + kColour + 2u * i, colour);
+    w16(actor + kTintFrames, 0u);
+}
+
 void exchange(uint32_t B, uint32_t slot, uint32_t incoming)
 {
     const uint32_t outgoing = r8(B + kOrder + slot), from = actorAt(B, outgoing), to = actorAt(B, incoming);
@@ -524,8 +566,55 @@ void exchange(uint32_t B, uint32_t slot, uint32_t incoming)
     const uint32_t target = r32(from + 0x40u);
     if (target >= actorAt(B, 4u) && target < actorAt(B, 12u))
         w32(to + 0x40u, target);
+    look(from, 255u, 0x80u);
     follow(B, slot, from, to);
     unpark(B, incoming);
+}
+
+bool fallen(uint32_t actor) { return r32(vitals(actor) + 4u) == 0u || r8(actor + 0x24Bu) < 3u; }
+
+// On their feet with nothing going on: standing, walking or running (states 1 to 4).
+bool atEase(uint32_t actor)
+{
+    const uint32_t state = r32(actor + 4u);
+    return state >= 1u && state <= 4u;
+}
+
+// The battle plays a scene (the last boss's talk): the whole party is held in state 22.
+bool scene(uint32_t B)
+{
+    for (uint32_t s = 0; s < r8(B + kCount) && s < 4u; ++s)
+        if ((r32(actorAt(B, r8(B + kOrder + s)) + 4u) & 0xFFu) != 22u)
+            return false;
+    return true;
+}
+
+// In an arte or attack (state 7) or a cast (8) of their own, on the ground: what a swap may cut short. Not while hit, down or in the air.
+bool interruptible(uint32_t actor)
+{
+    const uint32_t state = r32(actor + 4u) & 0xFFu;
+    float height;
+    const uint32_t bits = r32(actor + 0x2804u);
+    std::memcpy(&height, &bits, 4u);
+    return (state == 7u || state == 8u) && height <= 0.1f;
+}
+
+bool needed(uint32_t B, uint32_t slot) { return (r32(B + kNeeded) >> (r8(actorAt(B, r8(B + kOrder + slot)) + 0x24Cu) & 31u)) & 1u; }
+
+// The next place in the party, from `slot` on, whose member may leave.
+uint32_t leaver(uint32_t B, uint32_t slot)
+{
+    const uint32_t members = std::clamp<uint32_t>(r8(B + kCount), 1u, 4u);
+    for (uint32_t i = 0; i < members; ++i)
+        if (!needed(B, (slot + i) % members))
+            return (slot + i) % members;
+    return slot % members;
+}
+
+void neutral(uint32_t actor)
+{
+    g_build.add({kNeutral, true, [=] { return Args{actor, 0u, 1u, 1u}; }, [=](uint32_t) { w32(actor + 4u, 1u); },
+                 [=] { return !fallen(actor) && !atEase(actor); }, true, 8.0f, 0.0f});
 }
 
 bool swap(uint32_t B, uint32_t slot, uint32_t place)
@@ -542,6 +631,7 @@ bool swap(uint32_t B, uint32_t slot, uint32_t place)
     w32(B + kSwaps, r32(B + kSwaps) + 1u);
     // The one who leaves is written to their record now: the battle's end does it for the active four only.
     g_build.add({kStore, true, [=] { return Args{from}; }});
+    neutral(from); // else they would go on with it when they come back
     g_build.add({kTurnTo, true, [=] { return Args{to, r32(to + 0x40u), 1u, 0u, 0u}; }});
     if (g_log)
         std::fprintf(stderr, "[roster] swap %u: slot %u, %s (HP %u, TP %u, state %u) out, %s (HP %u, TP %u) in\n", r32(B + kSwaps), slot, name(idOut),
@@ -549,25 +639,31 @@ bool swap(uint32_t B, uint32_t slot, uint32_t place)
     return true;
 }
 
-bool fallen(uint32_t actor) { return r32(vitals(actor) + 4u) == 0u || r8(actor + 0x24Bu) < 3u; }
-
-// On their feet with nothing going on: standing, walking or running (states 1 to 4).
-bool atEase(uint32_t actor)
+void sound(uint32_t id)
 {
-    const uint32_t state = r32(actor + 4u);
-    return state >= 1u && state <= 4u;
+    g_build.add({kSound, true, [=] { return Args{id}; }});
+}
+void effect(uint32_t actor, uint32_t where, uint32_t bank, uint32_t id, float size)
+{
+    g_build.add({kEffect, true, [=] { return Args{actor, where, 0u, bank, id, 0u}; }, nullptr, nullptr, true, size, 0.0f});
 }
 
-constexpr uint32_t kPatience = 240u; // frames a swap waits for the member to be done (an AI chains its artes)
+// A swap asked for: it waits for the member to be done, then one dissolves into light and the other comes out of it.
+constexpr uint32_t kPatience = 240u; // frames a swap waits for a member who is hit, down or in the air
+constexpr uint32_t kCourtesy = 20u;  // frames it waits for an arte to end by itself (an AI chains them) before cutting it short
+constexpr uint32_t kLeave = 12u, kEnter = 18u;
 struct Request
 {
     int32_t slot = -1, place = -1;
-    uint32_t frames = 0u; // how long it still waits for the fighter to be at ease
+    uint32_t frames = 0u; // how long it still waits
+    uint32_t leaving = 0u, entering = 0u; // frames to go of each half
+    uint32_t actor = 0u;                  // who leaves, then who enters
+    bool busy() const { return frames > 0u || leaving > 0u || entering > 0u; }
 } g_request;
 struct Controls
 {
-    bool open = false, swallow = false;
-    uint32_t last = 0u, slot = 0u;
+    bool open = false, swallow = false, kept = false;
+    uint32_t last = 0u, slot = 0u, held = 0u;
     uint32_t refused = 0u;
     int32_t refusedPlace = -1;
 } g_controls;
@@ -580,41 +676,161 @@ void refuse(int32_t place, const char *why)
         std::fprintf(stderr, "[roster] no swap: %s\n", why);
 }
 
-// Pad 1: the button held opens the choice; left, right and down take the reserve in that place, up picks the slot to change.
+void transition(uint32_t B)
+{
+    Request &r = g_request;
+    if (const uint32_t performer = r32(B + kMystic)) // it waits for a mystic arte's end: cut short, the party would stay hidden
+    {
+        if (performer == r.actor && r.leaving > 0u) // begun by the one who leaves: they stay after all
+        {
+            look(r.actor, 255u, 0x80u);
+            r.leaving = 0u;
+            r.frames = kPatience;
+        }
+        if (performer != r.actor || r.entering == 0u)
+            return;
+    }
+    if (r.frames > 0u)
+    {
+        const uint32_t actor = actorAt(B, r8(B + kOrder + static_cast<uint32_t>(r.slot)));
+        if (needed(B, static_cast<uint32_t>(r.slot)))
+        {
+            r.frames = 0u;
+            return refuse(r.place, "the story needs that member here");
+        }
+        const bool cut = r.frames <= kPatience - kCourtesy && interruptible(actor);
+        if (cut)
+            neutral(actor);
+        if (cut || atEase(actor) || fallen(actor))
+        {
+            if (g_log)
+                std::fprintf(stderr, "[roster] %s leaves after %u frame(s)%s\n", name(r8(actor + 0x24Cu)), kPatience - r.frames, cut ? ", cut short" : "");
+            r.frames = 0u;
+            r.leaving = kLeave;
+            r.actor = actor;
+            effect(actor, actor + 0x2800u, 0u, kShafts, 1.0f);
+        }
+        else if (--r.frames == 0u)
+        {
+            refuse(r.place, "the fighter is busy");
+            sound(kSoundNo);
+        }
+        return;
+    }
+    if (r.leaving > 0u && needed(B, static_cast<uint32_t>(r.slot))) // the script asked for them this moment
+    {
+        look(r.actor, 255u, 0x80u);
+        r.leaving = 0u;
+        return refuse(r.place, "the story needs that member here");
+    }
+    if (r.leaving > 0u)
+    {
+        --r.leaving;
+        const uint32_t t = kLeave - r.leaving; // brighter first, then gone
+        look(r.actor, 255u * r.leaving / kLeave, std::min(0xFFu, 0x80u + 0x7Fu * 2u * t / kLeave));
+        if (r.leaving == 0u)
+        {
+            const uint32_t leaver = r.actor;
+            swap(B, static_cast<uint32_t>(r.slot), static_cast<uint32_t>(r.place));
+            r.actor = actorAt(B, r8(B + kOrder + static_cast<uint32_t>(r.slot)));
+            r.entering = kEnter;
+            look(r.actor, 0u, 0xFFu);
+            effect(r.actor, leaver + kMiddle, 0u, kRing, 1.0f);
+        }
+        return;
+    }
+    if (r.entering > 0u)
+    {
+        --r.entering;
+        const uint32_t t = kEnter - r.entering;
+        look(r.actor, std::min(255u, 255u * 3u * t / (2u * kEnter)), 0x80u + 0x7Fu * r.entering / kEnter);
+        if (r.entering == 0u)
+            r = {};
+    }
+}
+
+void closeChoice(uint32_t B)
+{
+    g_controls.open = false;
+    g_controls.swallow = true;
+    w32(B + kPaused, r32(B + kPaused) & ~kMenuPause);
+    w32(B + kOurPause, 0u);
+    if (g_log)
+        std::fprintf(stderr, "[roster] choice closed, clock %u\n", r32(B + kClock));
+}
+
+// Pad 1. The button opens the choice and the battle stands still as under its own menu: held, it closes when let go; tapped, it
+// stays until someone is chosen or the button, circle, triangle or Start is pressed. Left, down and right take the reserve in
+// that place, up picks the member who leaves.
 void controls(uint32_t B)
 {
+    constexpr uint32_t kTap = 15u; // frames
+    Controls &c = g_controls;
     const uint32_t pads = r32(kPadsPtr);
     if (pads == 0u)
         return;
-    const uint32_t held = r32(pads + kPadHeld), pressed = held & ~g_controls.last;
-    g_controls.last = held;
-    const bool open = (held & g_button) != 0u;
-    if (open && !g_controls.open)
-        g_controls.slot = 0u;
-    g_controls.open = open;
-    if (open)
+    if (r32(B + kOurPause) != 0u && !c.open) // a state saved with the choice open
+        closeChoice(B);
+    const uint32_t held = r32(pads + kPadHeld), pressed = held & ~c.last;
+    c.last = held;
+    if (!c.open)
     {
-        if (pressed & kUp)
-            g_controls.slot = (g_controls.slot + 1u) % std::max<uint32_t>(1u, std::min<uint32_t>(4u, r8(B + kCount)));
+        if ((pressed & g_button) && r32(B + kPaused) == 0u && !g_request.busy() && !scene(B) && r32(B + kMystic) == 0u)
+        {
+            c.open = true;
+            c.kept = false;
+            c.slot = leaver(B, 0u);
+            c.held = 0u;
+            w32(B + kPaused, r32(B + kPaused) | kMenuPause);
+            w32(B + kOurPause, 1u);
+            if (g_log)
+                std::fprintf(stderr, "[roster] choice open, clock %u\n", r32(B + kClock));
+            sound(kSoundMove);
+        }
+    }
+    else
+    {
+        ++c.held;
         const int32_t place = (pressed & kLeft) ? 0 : (pressed & kRight) ? 1 : (pressed & kDown) ? 2 : -1;
         if (place >= 0)
         {
             const int32_t wait = static_cast<int32_t>(r32(B + kNextSwap) - r32(B + kClock));
-            if (!(r32(B + kReady) & (1u << place)))
-                refuse(place, "no one in that place");
-            else if (fallen(actorAt(B, r8(B + kPlaces + place))))
-                refuse(place, "the reserve has fallen");
-            else if (wait > 0)
-                refuse(place, "too soon");
+            const char *why = !(r32(B + kReady) & (1u << place))                  ? "no one in that place"
+                              : needed(B, c.slot)                                 ? "the story needs that member here"
+                              : fallen(actorAt(B, r8(B + kPlaces + place)))       ? "the reserve has fallen"
+                              : r32(B + kSwaps) != 0u && wait > 0                 ? "too soon"
+                                                                                  : nullptr;
+            if (why)
+                refuse(place, why), sound(kSoundNo);
             else
-                g_request = {static_cast<int32_t>(g_controls.slot), place, kPatience};
+            {
+                g_request = {};
+                g_request.slot = static_cast<int32_t>(c.slot);
+                g_request.place = place;
+                g_request.frames = kPatience;
+                sound(kSoundChosen);
+                closeChoice(B);
+            }
+        }
+        else if (pressed & kUp)
+        {
+            c.slot = leaver(B, c.slot + 1u);
+            sound(kSoundMove);
+        }
+        else if ((held & g_button) == 0u && c.held <= kTap)
+            c.kept = true; // a tap: it stays open
+        else if ((!c.kept && (held & g_button) == 0u) || (pressed & (kCircle | kTriangle | kStart)) || (c.kept && (pressed & g_button)))
+        {
+            sound(kSoundBack);
+            closeChoice(B);
         }
     }
-    // The game sees neither the button nor the d-pad meanwhile, nor a d-pad still held when the button is let go.
-    g_controls.swallow = open || (g_controls.swallow && (held & kDpad) != 0u);
-    const uint32_t hide = g_button | (g_controls.swallow ? kDpad : 0u);
+    // The game sees nothing of pad 1 meanwhile, nor what is still held when the choice closes, and never the button.
+    c.swallow = c.open || (c.swallow && held != 0u);
     for (uint32_t i = 0; i < kPadWords; ++i)
-        w32(pads + kPadHeld + 4u * i, r32(pads + kPadHeld + 4u * i) & ~hide);
+        w32(pads + kPadHeld + 4u * i, c.swallow ? 0u : r32(pads + kPadHeld + 4u * i) & ~g_button);
+    if (c.open)
+        w32(pads + kStick, 0u), w32(pads + kStick + 4u, 0u);
 }
 
 void commands(uint32_t B) // pad FIFO, for tests: "!cmd swap SLOT ID" (at once, no rules), "!cmd roster"
@@ -627,7 +843,7 @@ void commands(uint32_t B) // pad FIFO, for tests: "!cmd swap SLOT ID" (at once, 
         uint32_t slot = 9u, id = 0u;
         in >> verb >> slot >> id;
         const bool ready = B != 0u && r32(B + kPhase) == Ready && r32(B + 0x68u) == kFight;
-        if (verb == "swap" && ready && slot < 4u)
+        if (verb == "swap" && ready && slot < 4u && r32(B + kMystic) == 0u)
         {
             bool done = false;
             for (uint32_t p = 0; p < kReserves && !done; ++p)
@@ -637,7 +853,39 @@ void commands(uint32_t B) // pad FIFO, for tests: "!cmd swap SLOT ID" (at once, 
                 std::fprintf(stderr, "[roster] '%s': not in reserve\n", line.c_str());
         }
         else if (verb == "swap")
-            std::fprintf(stderr, "[roster] '%s': no fight, or the reserves are not ready\n", line.c_str());
+            std::fprintf(stderr, "[roster] '%s': no fight, a mystic arte, or the reserves are not ready\n", line.c_str());
+        else if (verb == "call" && ready && slot < 4u && needed(B, slot))
+            std::fprintf(stderr, "[roster] '%s': the story needs that member here\n", line.c_str());
+        else if (verb == "call" && ready && slot < 4u) // as the pad does it, without the wait between swaps
+        {
+            for (uint32_t p = 0; p < kReserves; ++p)
+                if (!g_request.busy() && (r32(B + kReady) & (1u << p)) && r8(actorAt(B, r8(B + kPlaces + p)) + 0x24Cu) == id)
+                {
+                    g_request.slot = static_cast<int32_t>(slot);
+                    g_request.place = static_cast<int32_t>(p);
+                    g_request.frames = kPatience;
+                }
+        }
+        else if (verb == "effect" && ready) // "!cmd effect ID BANK" on the leader
+            effect(actorAt(B, r8(B + kOrder)), actorAt(B, r8(B + kOrder)) + kMiddle, id, slot, 1.0f);
+        else if (verb == "weaken" && B != 0u && r32(B + 0x68u) == kFight) // "!cmd weaken": the enemies have 1 HP (to end a test's battle)
+        {
+            for (uint32_t i = 0; i < r8(B + kCount + 1u) && i < 8u; ++i)
+                if (const uint32_t enemy = actorAt(B, r8(B + kOrder + 8u + i) + 4u); r32(vitals(enemy) + 4u) > 1u)
+                    w32(vitals(enemy) + 4u, 1u);
+        }
+        else if (verb == "records") // "!cmd records": level, experience, HP and TP of everyone
+            logRecords();
+        else if (verb == "experience") // "!cmd experience N": N more for everyone (the results then raise levels)
+            for (uint32_t c = 1; c <= 7u; ++c)
+                w32(record(c) + 0x18u, r32(record(c) + 0x18u) + slot);
+        else if (verb == "stage" && ready) // "!cmd stage": all still but the leader's effects, as in a mystic arte (to look at effects)
+        {
+            w32(B + 0x2264u, actorAt(B, r8(B + kOrder)));
+            w32(B + 0x2268u, 1000000u);
+            w32(B + 0x226Cu, 0xFFFFFFFFu);
+            w32(B + kPaused, r32(B + kPaused) | 8u);
+        }
         else if (verb == "roster" && B != 0u)
             for (uint32_t i = 0; i < 4u + kReserves; ++i)
             {
@@ -677,7 +925,7 @@ void publish(uint32_t B)
         v.waitFull = g_interval;
         v.refused = g_controls.refused;
         v.refusedPlace = g_controls.refusedPlace;
-        v.waitingPlace = g_request.frames > 0u ? g_request.place : -1;
+        v.waitingPlace = g_request.frames > 0u || g_request.leaving > 0u ? g_request.place : -1;
     }
     const std::lock_guard<std::mutex> lock(g_viewMutex);
     g_view = v;
@@ -705,7 +953,9 @@ void frame(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         const uint32_t phase = B != 0u ? r32(B + kPhase) : 0u, state = B != 0u ? r32(B + 0x68u) : 0u;
         if (static uint32_t last = 0u; g_log && state != last)
             std::fprintf(stderr, "[roster] battle state %u\n", last = state);
-        if (phase == Fresh && state == kOpening) // a block without the added part (an older build's state) never shows Fresh
+        // A battle that follows another without an opening (the last boss's second) starts right in the fight. A block without the
+        // added part (an older build's state) never shows Fresh.
+        if (phase == Fresh && (state == kOpening || state == kFight))
             begin(B);
         else if (phase == Building && g_build.idle())
             w32(B + kPhase, r32(B + kReady) ? Ready : Off);
@@ -714,18 +964,11 @@ void frame(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
             controls(B);
             if (g_controls.refused > 0u)
                 --g_controls.refused;
-            if (g_request.frames > 0u)
-            {
-                const uint32_t actor = actorAt(B, r8(B + kOrder + static_cast<uint32_t>(g_request.slot)));
-                if (atEase(actor) || fallen(actor))
-                {
-                    swap(B, static_cast<uint32_t>(g_request.slot), static_cast<uint32_t>(g_request.place));
-                    g_request = {};
-                }
-                else if (--g_request.frames == 0u)
-                    refuse(g_request.place, "the fighter is busy");
-            }
+            if (r32(B + kPaused) == 0u)
+                transition(B);
         }
+        else if (g_controls.open && B != 0u)
+            closeChoice(B);
         commands(B);
         publish(B);
     }
@@ -778,7 +1021,10 @@ void teardown(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         }
         w32(B + kPhase, Off);
         if (g_log)
+        {
             std::fprintf(stderr, "[roster] the battle ends after %u swap(s)\n", r32(B + kSwaps));
+            logRecords();
+        }
     }
     if (!g_end.idle() && !run(g_end, kTeardown, 0.0, rdram, ctx, runtime))
         return;
@@ -813,6 +1059,38 @@ void unload(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     }
     g_unload(rdram, ctx, runtime);
 }
+
+void find(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+{
+    const uint32_t ra = getRegU32(ctx, 31), id = getRegU32(ctx, 4);
+    const bool script = ctx->pc == kFind && ra >= kLastBossScript && ra < kLastBossScriptEnd && (id == 1u || id == 2u);
+    g_find(rdram, ctx, runtime);
+    if (!script || ctx->pc != ra || getRegU32(ctx, 2) == 0u)
+        return;
+    g_rdram = rdram;
+    if (const uint32_t B = battle(); r32(B + kPhase) == Building || r32(B + kPhase) == Ready)
+    {
+        if (g_log && !((r32(B + kNeeded) >> id) & 1u))
+            std::fprintf(stderr, "[roster] the script needs %s: they stay\n", name(id));
+        w32(B + kNeeded, r32(B + kNeeded) | (1u << id));
+    }
+}
+
+// Under the choice the pause is ours: the menu's own pieces stay away.
+void withoutOurPause(uint32_t entry, PS2Runtime::RecompiledFunction original, uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+{
+    g_rdram = rdram;
+    const uint32_t B = battle();
+    if (ctx->pc != entry || B == 0u || r32(B + kPhase) != Ready || r32(B + kOurPause) == 0u)
+        return original(rdram, ctx, runtime);
+    const ps2x::EeHold hold; // to the call's end: the pause is put back after it
+    const uint32_t paused = r32(B + kPaused);
+    w32(B + kPaused, paused & ~kMenuPause);
+    original(rdram, ctx, runtime);
+    w32(B + kPaused, paused);
+}
+void pauseList(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) { withoutOurPause(kPauseList, g_pauseList, rdram, ctx, runtime); }
+void pauseSign(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) { withoutOurPause(kPauseSign, g_pauseSign, rdram, ctx, runtime); }
 
 bool bind(uint32_t address, PS2Runtime::RecompiledFunction fn, PS2Runtime::RecompiledFunction &orig)
 {
@@ -851,10 +1129,10 @@ void install(PS2Runtime &runtime)
     for (const auto &[a, fn] : g_main)
         ok = ok && fn;
     for (uint32_t a : {kRegistry, kVectorAt, kUnitSelf, kActorReset, kBind, kActorBones, kBody, kMotion, kActorHome, kWeaponLoad, kWeaponCreate, kWeaponAttach,
-                       kWeaponFree, kAiSetup, kFaceSet, kArteSetup, kPart, kRefresh, kStore, kTurnTo, kActorClean})
+                       kWeaponFree, kAiSetup, kFaceSet, kArteSetup, kPart, kRefresh, kStore, kTurnTo, kNeutral, kActorClean, kEffect, kSound})
         ok = ok && btl(a);
     ok = ok && runtime.replaceFunction(kMalloc, &allocate) && runtime.replaceFunction(kUnload, &unload);
-    ok = ok && bind(kFrame, &frame, g_frame) && bind(kTeardown, &teardown, g_teardown);
+    ok = ok && bind(kFrame, &frame, g_frame) && bind(kTeardown, &teardown, g_teardown) && bind(kFind, &find, g_find) && bind(kPauseList, &pauseList, g_pauseList) && bind(kPauseSign, &pauseSign, g_pauseSign);
     std::fprintf(stderr, ok ? "[roster] on: the whole party in every battle; a swap every %.1f s\n" : "[roster] functions missing: off\n", g_interval / 60.0);
 }
 #else

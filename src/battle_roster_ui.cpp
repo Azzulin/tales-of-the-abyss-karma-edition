@@ -174,6 +174,12 @@ void draw(ImDrawList &list, float width, float height)
     const float aspect = ps2_host_display::aspect();
     const float w = std::min(width, height * aspect), h = w / aspect, left = (width - w) * 0.5f, top = (height - h) * 0.5f;
     const float middle = std::min(w, h * 4.0f / 3.0f), x0 = left + (w - middle) * 0.5f;
+    if (g_last.open) // the world stands still: a veil over it, the party's boxes stay bright
+    {
+        const ImU32 veil = IM_COL32(8, 10, 26, static_cast<int>(95.0f * ease)), none = IM_COL32(8, 10, 26, 0);
+        list.AddRectFilled(ImVec2(left, top), ImVec2(left + w, top + h * 0.70f), veil);
+        list.AddRectFilledMultiColor(ImVec2(left, top + h * 0.70f), ImVec2(left + w, top + h * 0.82f), veil, veil, none, none);
+    }
     int count = 0;
     for (const Member &m : g_last.reserve)
         count += m.id != 0u;

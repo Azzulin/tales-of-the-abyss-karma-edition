@@ -31,7 +31,7 @@ struct View
     uint32_t members = 0u;                 // active slots
     std::array<Member, 4> active{};        // by party slot
     std::array<Member, 3> reserve{};       // by place; a swap leaves the one who goes out in the place of the one who came in
-    bool open = false;                     // the swap button is held
+    bool open = false;                     // choosing who comes in; the battle stands still
     uint32_t slot = 0u;                    // the party slot a swap would change
     uint32_t wait = 0u, waitFull = 0u;     // battle frames to the next swap, and the whole interval
     uint32_t refused = 0u;                 // frames left of showing a refusal
