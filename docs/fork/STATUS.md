@@ -6,8 +6,11 @@ Updated 2026-12-18, third session in this fork. Upstream base: `f7b111c` (v0.5.0
 ## Resume here
 
 `build/clang/bin/toa.exe` is the newest build (all commits included). New test tools on the pad FIFO: `!dump PATH` (all EE RAM),
-`!shot` (a picture from the renderer, needs `PS2X_SCREENSHOT_DIR`), `!cmd TEXT` (a line for the hooks). Run folders r15 to r35 in
-`build/runs` (their `run.bat` and `fifo.txt` show how each test was driven).
+`!shot` (a picture from the renderer, needs `PS2X_SCREENSHOT_DIR`), `!cmd TEXT` (a line for the hooks). The old run folders were
+deleted in the clean-up of 2026-12-18; `build/runs` keeps r14 (the plain set-up), r44 (the battle stress set-up) and r40 (pictures of the resonance).
+Run numbers in the documents are history. The same clean-up took `build/recomp-out` (a copy of `generated/`, made again by `build.bat generate`)
+and the old port's builds, runs and clang. **Do not delete `../toa-recomp/build/toolchain/ninja`**: this build uses it. `../toa-recomp/build` also
+keeps `pcsx2` (with the copied saves; its `textures/SLUS-21386` is a junction to the HD pack), `cards`, `reference`, `rg` and `wsl`.
 
 The owner's current requests, in their order:
 
