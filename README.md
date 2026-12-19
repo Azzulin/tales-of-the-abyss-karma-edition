@@ -7,6 +7,10 @@
 </p>
 
 <p align="center">
+  <a href="https://ko-fi.com/lostthecodeinside"><img src="https://img.shields.io/badge/Ko--fi-Support-FF5E5B?style=for-the-badge&logo=kofi&logoColor=white" alt="Support on Ko-fi"></a>
+</p>
+
+<p align="center">
   <a href="#getting-started">Getting started</a> ·
   <a href="#questions">Questions</a> ·
   <a href="docs/PLAYING.md">Playing</a> ·
