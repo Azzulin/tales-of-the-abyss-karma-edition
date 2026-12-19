@@ -727,6 +727,7 @@ namespace ps2_host_input
         std::atomic<const std::atomic<uint64_t> *> g_fieldCounter{nullptr};
         std::atomic<bool> g_blocked{false}; // the in-game menu has the input
         std::atomic<ButtonSource> g_buttonSource{nullptr};
+        std::atomic<ButtonFilter> g_buttonFilter{nullptr};
 
         // The fast-forward key: PS2X_FF_KEY (toa.ini [Input] FastForwardKey, a key name as in controls.ini), default
         // Backspace (the default pad map does not use it; Tab is Select). A key that a pad binding already uses is
@@ -1341,6 +1342,11 @@ namespace ps2_host_input
         g_buttonSource.store(source);
     }
 
+    void setButtonFilter(ButtonFilter filter)
+    {
+        g_buttonFilter.store(filter);
+    }
+
     void setVibration(uint32_t port, uint32_t slot, uint8_t smallMotor, uint8_t largeMotor)
     {
         const int player = playerFor(port, slot);
@@ -1474,6 +1480,17 @@ namespace ps2_host_input
                 {
                     state.connected = true;
                     state.buttons |= buttons;
+                    applyPressure(state);
+                }
+            }
+            const ButtonFilter filter = g_buttonFilter.load(std::memory_order_relaxed);
+            if (player == 0 && filter)
+            {
+                if (const uint16_t buttons = filter(state.buttons); buttons != state.buttons)
+                {
+                    if (buttons & ~state.buttons)
+                        state.connected = true;
+                    state.buttons = buttons;
                     applyPressure(state);
                 }
             }

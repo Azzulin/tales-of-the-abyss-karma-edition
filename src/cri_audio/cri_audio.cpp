@@ -5,6 +5,7 @@
 #include "rna_native.h"
 
 #include "ps2_runtime.h"
+#include "ps2x/iop/audio_volume.h"
 
 #include <array>
 #include <atomic>
@@ -153,6 +154,7 @@ namespace toa::cri_audio
         if (value == "cri")
         {
             std::cerr << "[cri-audio] TOA_CRI_AUDIO=cri: CRI's own path (CRI_ADX_Driver on the IOP)" << std::endl;
+            ps2x::audio_volume::g_criDriver.store(true); // audio-vol-1214: music + voices mixed on the IOP: both follow Music
             return;
         }
         if (value == "native")

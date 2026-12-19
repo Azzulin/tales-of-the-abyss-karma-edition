@@ -6,6 +6,12 @@ const pending = new Map();
 const listeners = new Map();
 let nextId = 1;
 
+// The last script error, for a call without an answer: the page's own, or one the launcher reports ({fault}) because
+// its message never reached the page.
+let fault = '';
+window.addEventListener('error', ({ message }) => { fault = message || fault; });
+window.addEventListener('unhandledrejection', ({ reason }) => { fault = String(reason?.message ?? reason); });
+
 export const inLauncher = Boolean(webview);
 
 // timeout: milliseconds, or 0 for commands that wait on the player (file dialogs) or on the disk (backups).
@@ -18,7 +24,7 @@ export function call(cmd, args = {}, timeout = 15000) {
     const id = nextId++;
     const timer = timeout ? setTimeout(() => {
       pending.delete(id);
-      reject(new Error('The launcher did not answer.'));
+      reject(new Error(`The launcher did not answer.${fault ? ` Script error: ${fault}` : ''}`));
     }, timeout) : 0;
     pending.set(id, { resolve, reject, timer });
     webview.postMessage(JSON.stringify({ id, cmd, args }));
@@ -40,6 +46,7 @@ webview?.addEventListener('message', ({ data }) => {
     else reject(new Error(data.error || 'The launcher reported an error.'));
     return;
   }
+  if (typeof data.fault === 'string') fault = data.fault;
   if (typeof data.event === 'string') {
     for (const handler of listeners.get(data.event) ?? []) {
       try {

@@ -73,6 +73,7 @@ All but the last are also in the launcher's Settings page.
 | `[Game] SkipIntro` | Game > Skip intro | `0` (default); `1` skips the publisher logos, and the opening movie when a save exists |
 | `[Input] ButtonIcons` | Game > Button icons | `playstation` (default), `auto` (follows the device pressed last), `xbox`, `keyboard` (the bound keys) |
 | `[Audio] Interp`, `[Audio] AdxResample` | Sound > Audio quality | HD (default): `sinc16` and `sinc`; Original: `gauss` and `off`, the console's own sound sample for sample |
+| `[Audio] MusicVolume`, `EffectsVolume`, `VoiceVolume`, `MovieVolume` | Sound > Music, Sound effects, Voices, Movies | `0` to `100` in steps of 5; `100` (default) is the game's own level, `0` turns that sound off. Mute still turns all sound off. Takes effect the next time the game starts |
 | `[Display] Renderer` | Display > Renderer | `native-vk` (default): the port's own Vulkan renderer, which also draws the in-between frames above 60 fps; `pcsx2`: PCSX2's GS renderer. Without a usable Vulkan device the game starts with PCSX2's GS |
 | `[Display] Widescreen` | Screen > Widescreen | `off` (default), `16:9`, `21:9`, `32:9`: shows more of the world to the sides, menus keep their size (experimental). It sets the picture's shape, so Aspect ratio waits while it is on. Japanese disc: `16:9` only |
 | `[Game] SaveFormat` | none | one file per save in `savedata\` (default) or `card` (keep the memory card file) |
@@ -89,12 +90,17 @@ at the chosen resolution. HD packs cost GPU time. The macOS launcher has no impo
 Saves are written next to the game (`savedata\`, or a memory card file with `SaveFormat = card`). The launcher's
 Saves page backs them up.
 
-## Updating to 0.5.0 on Windows
+Saves from PCSX2 (or a real PS2): Saves > Import PCSX2 saves. Choose File for a memory card (`.ps2`) or a `.psu` save, or
+Folder for a PCSX2 folder card or a single save folder. Only saves of the disc you play come in. Nothing you have is
+replaced: a save whose number is taken gets a free one, and your saves are backed up first. The game reads 8 MB of
+saves, as on a PS2 memory card; what does not fit is listed and left out. Not available with `SaveFormat = card`.
 
-The launchers of 0.4.0 and older cannot install 0.5.0 themselves. Once, by hand:
+## Updating from 0.4.0 or older on Windows
+
+The launchers of 0.4.0 and older cannot install 0.5.0 or newer themselves. Once, by hand:
 
 1. Close the game and the launcher.
-2. Download the 0.5.0 zip and unzip it over your game folder. Let it replace the files.
+2. Download the new zip and unzip it over your game folder. Let it replace the files.
 
 Your saves, settings and texture packs stay. Later updates work from the launcher again.
 
@@ -108,5 +114,5 @@ The 0.1.0 launcher cannot update itself, so move to a newer version by hand once
 4. Keep the old folder until the new version starts and your saves load.
 
 From 0.2.0 on, the launcher on Windows checks for new versions and installs them itself (Tools > Updates).
-Only the step to 0.5.0 is done by hand, see above. On Linux and macOS, download the new archive and move your
+Only the step from 0.4.0 or older is done by hand, see above. On Linux and macOS, download the new archive and move your
 files the same way.

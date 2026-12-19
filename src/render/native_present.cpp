@@ -4,11 +4,13 @@
 #include "warp_show_link.h"
 
 #include "ps2_fps_bar.h"
+#include "ps2_save_icon.h"
 #include "ps2_host_backend.h"
 #include "runtime/gs/gs_threaded_backend.h"
 #include "runtime/gs/gs_types.h"
 #include "runtime/gs/present_stats.h" // logOn(): PS2X_PRESENT_LOG
 #include "runtime/ps2_display_options.h"
+#include "runtime/ps2_save_state.h"
 
 #include <algorithm>
 #include <atomic>
@@ -127,6 +129,53 @@ namespace toa::render
             return g_fps.merged;
         }
 
+        // The save icon (ps2_save_icon.h) over the list, while a state file is written. It moves, so it is
+        // built for each present (twelve dots, a few hundred bytes) and not kept.
+        constexpr uint64_t kSaveIconTextureId = (uint64_t(1) << 63) | 0x534156u;
+        std::shared_ptr<const OverlayList> withSaveIcon(const std::shared_ptr<const OverlayList> &host, uint32_t areaWidth,
+                                                        uint32_t areaHeight)
+        {
+            static const std::shared_ptr<const std::vector<uint8_t>> white = std::make_shared<const std::vector<uint8_t>>(16u, uint8_t(255));
+            static const auto start = std::chrono::steady_clock::now();
+            auto list = host ? std::make_shared<OverlayList>(*host) : std::make_shared<OverlayList>();
+            if (!host || list->displayWidth <= 0.0f || list->displayHeight <= 0.0f)
+            {
+                list->displayX = list->displayY = 0.0f;
+                list->displayWidth = static_cast<float>(areaWidth);
+                list->displayHeight = static_cast<float>(areaHeight);
+            }
+            bool known = false;
+            for (const OverlayTexture &t : list->textures)
+                known = known || t.id == kSaveIconTextureId;
+            if (!known)
+                list->textures.push_back({kSaveIconTextureId, 1u, 2u, 2u, white});
+            const float sx = list->displayWidth / static_cast<float>(areaWidth);
+            const float sy = list->displayHeight / static_cast<float>(areaHeight);
+            const float ox = list->displayX, oy = list->displayY;
+            OverlayCommand command{};
+            command.clip[0] = ox;
+            command.clip[1] = oy;
+            command.clip[2] = ox + list->displayWidth;
+            command.clip[3] = oy + list->displayHeight;
+            command.texture = kSaveIconTextureId;
+            command.indexOffset = static_cast<uint32_t>(list->indices.size());
+            command.vertexOffset = static_cast<uint32_t>(list->vertices.size());
+            list->commands.push_back(command);
+            const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+            ps2_save_icon::layout(static_cast<int>(areaWidth), static_cast<int>(areaHeight), seconds,
+                                  [&](int x0, int y0, int x1, int y1, uint32_t rgb, float alpha)
+                                  {
+                                      const uint32_t a = static_cast<uint32_t>(std::lround(std::clamp(alpha, 0.0f, 1.0f) * 255.0f));
+                                      const uint32_t color = (a << 24u) | ((rgb & 0xFFu) << 16u) | (rgb & 0xFF00u) | ((rgb >> 16u) & 0xFFu);
+                                      addRect(*list, ox + static_cast<float>(x0) * sx, oy + static_cast<float>(y0) * sy,
+                                              ox + static_cast<float>(x1) * sx, oy + static_cast<float>(y1) * sy, color);
+                                  },
+                                  ps2_save_icon::nativeClear(areaWidth, areaHeight));
+            if (list->commands.back().vertexOffset + 65536u < list->vertices.size() + 1u || !overlayValid(*list))
+                return host;
+            return list;
+        }
+
         // overlay-1212: the settings panel's list and the area the presents report while it is on.
         std::atomic<bool> g_panelOn{false};
         std::atomic<uint64_t> g_panelArea{0}; // width << 32 | height of the last present while on
@@ -208,9 +257,11 @@ namespace toa::render
                 host = withPanel(host, areaWidth, areaHeight);
             }
             const char *text = ps2_host_display::fpsOverlayText();
-            if (!text || !*text || !areaWidth || !areaHeight)
-                return host;
-            return withFpsLine(host, text, areaWidth, areaHeight);
+            if (text && *text && areaWidth && areaHeight)
+                host = withFpsLine(host, text, areaWidth, areaHeight);
+            if (areaWidth && areaHeight && ps2x::savestate::saveIconVisible())
+                host = withSaveIcon(host, areaWidth, areaHeight);
+            return host;
         }
         int envInt(const char *name, int fallback)
         {
@@ -345,7 +396,8 @@ namespace toa::render
             return false; // no acquire, no present (the field still counts)
         // The fit of the main loop's DrawTexturePro (ps2_runtime.cpp): the display aspect (the window's own with
         // [Display] FitWindow), centred, the rest black. Stretch (PS2X_ASPECT): the whole area, its size now.
-        const float aspect = g_stretch.load(std::memory_order_relaxed) ? 0.0f : ps2_host_display::aspect();
+        // A movie keeps its own shape under every aspect choice but stretch.
+        const float aspect = g_stretch.load(std::memory_order_relaxed) ? 0.0f : m_movieAspect > 0.0f ? m_movieAspect : ps2_host_display::aspect();
         float dstW = static_cast<float>(area.width), dstH = static_cast<float>(area.height);
         if (aspect > 0.0f)
         {
@@ -454,19 +506,26 @@ namespace toa::render
     {
         if (!m_attached || !frame || frame.pixels.size() < static_cast<size_t>(frame.width) * frame.height * 4u)
             return; // nothing shown: the window keeps its last image
+        // A movie: only the rows that hold its picture.
+        const ps2_movie_view::Rows movie = movieRows(vsyncTick);
+        const bool cut = movie.count && movie.count < ps2_movie_view::kFrameRows && frame.height == ps2_movie_view::kFrameRows &&
+                         movie.top + movie.count <= frame.height;
+        const uint32_t rows = cut ? movie.count : frame.height;
+        const uint8_t *const pixels = frame.pixels.data() + (cut ? static_cast<size_t>(movie.top) * frame.width * 4u : 0u);
+        m_movieAspect = movie.count ? ps2_movie_view::aspect(cut ? rows : ps2_movie_view::kFrameRows) : 0.0f;
         PresentFrame out;
         if (!fit(out.areaWidth, out.areaHeight, out.dst))
             return;
-        out.rgba = frame.pixels.data();
+        out.rgba = pixels;
         out.width = frame.width;
-        out.height = frame.height;
+        out.height = rows;
         out.vsync = m_vsync;
         // overlay-1212: the CPU path shows this picture; a re-present while the EE is held takes it (the CPU path is the
         // fall-back: the copy costs only there)
         m_haveMerge = false;
-        m_lastPixels.assign(frame.pixels.begin(), frame.pixels.begin() + static_cast<std::ptrdiff_t>(size_t(frame.width) * frame.height * 4u));
+        m_lastPixels.assign(pixels, pixels + size_t(frame.width) * rows * 4u);
         m_lastPixW = frame.width;
-        m_lastPixH = frame.height;
+        m_lastPixH = rows;
         const std::shared_ptr<const OverlayList> overlay = overlayForPresent(out.areaWidth, out.areaHeight); // held over the present
         out.overlay = overlay.get();
         // Read before the present: a field the EE ends while it runs belongs to the next one.
@@ -497,8 +556,17 @@ namespace toa::render
 
     void NativePresenter::presentMerged(PresentMerge &merge, uint64_t field, uint64_t vsyncTick, bool between)
     {
+        // A movie's picture in its own shape; a show of the warp's ring (2) has the shape its pictures were kept with.
+        if (merge.warp != 2)
+            m_movieAspect = m_movieNow.count == 0u ? 0.0f
+                                                   : ps2_movie_view::aspect(merge.height == m_movieNow.count * merge.scale ? m_movieNow.count
+                                                                                                                          : ps2_movie_view::kFrameRows);
         if (!m_attached || !merge.width || !merge.height || !fit(merge.areaWidth, merge.areaHeight, merge.dst))
+        {
+            if (merge.warp == 2)
+                warpShowSkips().fetch_add(1, std::memory_order_relaxed); // boss-delay-1217: a show that is not shown (minimised window)
             return;
+        }
         merge.vsync = m_vsync;
         // overlay-1212: what a re-present needs while the EE is held (a plain copy; the circuits' targets stand still then)
         if (merge.warp == 2)

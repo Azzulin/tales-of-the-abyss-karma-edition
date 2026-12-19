@@ -11,4 +11,6 @@ namespace toa::save_thumb
     // takes the frame on screen at its commit and the json says "menu". On by default; PS2X_SAVE_THUMB=0 turns it off
     // (nothing is hooked). Only used with PS2X_SAVE_FORMAT=toasave. Call after loadELF, with the other function bindings.
     void install(PS2Runtime &runtime);
+    // The same frame for a save without a menu (the autosave, EE thread). Nothing when the hook is not installed.
+    void captureForSave();
 }

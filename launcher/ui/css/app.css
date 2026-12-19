@@ -143,6 +143,28 @@ button { font: inherit; }
   color: var(--md-sys-color-on-secondary-container);
 }
 
+/* A low window: from here down the six items, the update marker and "In game" no longer fit. The items go down to the
+   48 px a finger needs and the gaps shrink with the height; all of it fits a 540 px page, what the smallest window
+   (860 x 580) leaves under the Windows title bar. Lower still, the rail scrolls. */
+@media (max-height: 660px) {
+  .app { grid-template-rows: minmax(0, 1fr); }
+  .rail {
+    gap: clamp(4px, calc(4px + (100vh - 540px) / 15), 12px);
+    padding: 8px 0;
+    overflow: hidden auto;
+    scrollbar-width: none;
+  }
+  .rail > * { flex-shrink: 0; }
+  .rail__item { gap: 0; min-height: 48px; }
+  .rail__status { flex-direction: row; }
+  .rail-update { gap: 0; padding: 8px 4px 0; }
+  .rail-update:not([hidden]) + .rail__status { margin-top: 0; }
+  .rail-update--error > .icon { display: none; }
+  /* 32 px to see, 48 px to touch */
+  .rail-update__action.button { position: relative; margin: 8px 0; overflow: visible; }
+  .rail-update__action.button::after { content: ""; position: absolute; inset: -8px 0; }
+}
+
 /* ---- Pane and pages --------------------------------------------------------------------------------------- */
 
 /* Scrollbars in the surface's tones. */
@@ -497,6 +519,12 @@ button { font: inherit; }
 .prebake .progress { grid-column: 1 / -1; margin-bottom: 4px; }
 .prebake .row__control .button { min-width: 88px; }
 .row--slider .slider { grid-column: 1 / -1; --slider-gap: var(--md-sys-color-surface-container); }
+/* Volume rows (audio-vol-1214): the value keeps its width while the slider moves ("Off" .. "100%"). */
+.volume-value { min-width: 64px; font-variant-numeric: tabular-nums; }
+.volume-value strong { font: var(--md-sys-typescale-title-medium); }
+/* Muted: the sliders and their values are off too (M3 disabled: 38 % of on-surface). */
+.row--volume.is-disabled .slider,
+.row--volume.is-disabled .volume-value { opacity: 0.38; }
 .scale-ticks {
   grid-column: 1 / -1;
   display: flex;
@@ -1114,3 +1142,9 @@ button { font: inherit; }
 /* Stop asked: the disc stops turning while the launcher waits for the game to end. */
 .hero.is-closing .disc.is-spinning .disc__label { animation-play-state: paused; }
 .hero__actions { display: flex; flex-wrap: wrap; gap: 4px 8px; margin-left: -12px; }
+
+/* Import PCSX2 saves: the result, one line per save; a long list scrolls inside the dialog. */
+.import-list { max-height: min(360px, 45vh); overflow-y: auto; margin-bottom: 16px; }
+.import-list .item { min-height: 56px; padding: 8px 0; }
+.import-list .item:first-child { border-top: 0; }
+.import-list .item__title { color: var(--md-sys-color-on-surface); }

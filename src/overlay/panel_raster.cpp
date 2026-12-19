@@ -1,8 +1,10 @@
 // CPU-drawn "Port settings" panel, see panel_raster.h. Layout follows the overlay mockup (1280x720 CSS frame, here in
-// 1080p units = CSS px x 1.5) with one font, Roboto Regular. Shapes are analytic signed-distance coverage; text is
+// 1080p units = CSS px x 1.5) with Roboto Regular; the boot notice is a parchment card in Noto Serif. Shapes are analytic signed-distance coverage; text is
 // stb_truetype (static copy, no clash with ImGui's). All blending is done in sRGB space like a browser composites CSS,
 // text coverage gets a fixed gamma lift so the light-on-dark Regular weight does not look thin.
 #include "panel_raster.h"
+
+#include "ps2_save_icon.h"
 
 #include <algorithm>
 #include <cmath>
@@ -10,6 +12,7 @@
 #include <new>
 #include <unordered_map>
 
+#include "noto_serif_ttf.h"
 #include "roboto_ttf.h"
 
 #define STBTT_STATIC
@@ -84,20 +87,33 @@ struct Font {
     uint8_t lut[256]{};    // text coverage lift
 };
 
-const Font &font() {
-    static const Font f = [] {
-        Font r;
-        for (int i = 0; i < 256; ++i)
-            r.lut[i] = uint8_t(std::lround(255.0 * std::pow(i / 255.0, 0.8)));
-        if (!stbtt_InitFont(&r.info, kRobotoTtf, 0))
-            return r;
-        int x0, y0, x1, y1;
-        if (stbtt_GetCodepointBox(&r.info, 'H', &x0, &y0, &x1, &y1))
-            r.capUnits = float(y1);
-        r.unitsPerEm = ttUSHORT(r.info.data + r.info.head + 18);
-        r.ok = r.unitsPerEm > 0 && stbtt_FindGlyphIndex(&r.info, 'A') != 0;
+Font makeFont(const unsigned char *data, double lift) {
+    Font r;
+    for (int i = 0; i < 256; ++i)
+        r.lut[i] = uint8_t(std::lround(255.0 * std::pow(i / 255.0, lift)));
+    if (!stbtt_InitFont(&r.info, data, 0))
         return r;
-    }();
+    int x0, y0, x1, y1;
+    if (stbtt_GetCodepointBox(&r.info, 'H', &x0, &y0, &x1, &y1))
+        r.capUnits = float(y1);
+    r.unitsPerEm = ttUSHORT(r.info.data + r.info.head + 18);
+    r.ok = r.unitsPerEm > 0 && stbtt_FindGlyphIndex(&r.info, 'A') != 0;
+    return r;
+}
+
+const Font &font() {
+    static const Font f = makeFont(kRobotoTtf, 0.8);
+    return f;
+}
+
+// The notice's dark ink on parchment needs no coverage lift.
+const Font &serif() {
+    static const Font f = makeFont(kNotoSerifTtf, 1.0);
+    return f;
+}
+
+const Font &serifBold() {
+    static const Font f = makeFont(kNotoSerifBoldTtf, 1.0);
     return f;
 }
 
@@ -300,12 +316,16 @@ void triangle(Canvas &cv, const float (&p)[6], Rgb c) {
 
 // ---- text ----
 struct TextStyle {
-    float size;          // CSS font-size in px (em size)
-    float tracking = 0;  // extra advance per glyph, px
+    float size;               // CSS font-size in px (em size)
+    float tracking = 0;       // extra advance per glyph, px
+    const Font *face = nullptr; // nullptr: Roboto
+    int faceId = 0;             // glyph cache key part, 0 for Roboto
 };
 
+const Font &faceOf(const TextStyle &st) { return st.face ? *st.face : font(); }
+
 float textWidth(const std::vector<uint32_t> &cps, TextStyle st) {
-    const Font &f = font();
+    const Font &f = faceOf(st);
     float scale = st.size / float(f.unitsPerEm), pen = 0;
     int prev = 0;
     for (size_t i = 0; i < cps.size(); ++i) {
@@ -323,15 +343,15 @@ float textWidth(const std::vector<uint32_t> &cps, TextStyle st) {
 }
 
 float capHeight(float size) { return font().capUnits * size / float(font().unitsPerEm); }
+float capHeight(const Font &f, float size) { return f.capUnits * size / float(f.unitsPerEm); }
 
-const Glyph &glyph(Canvas &cv, int g, float size, int sub) {
+const Glyph &glyph(Canvas &cv, const Font &f, int faceId, int g, float size, int sub) {
     uint32_t sizeBits;
     std::memcpy(&sizeBits, &size, 4);
-    uint64_t key = (uint64_t(sizeBits) << 32) | (uint64_t(uint32_t(g)) << 4) | uint64_t(sub);
+    uint64_t key = (uint64_t(sizeBits) << 32) | (uint64_t(uint32_t(faceId)) << 28) | (uint64_t(uint32_t(g)) << 4) | uint64_t(sub);
     auto it = cv.glyphs.find(key);
     if (it != cv.glyphs.end())
         return it->second;
-    const Font &f = font();
     float scale = size / float(f.unitsPerEm), shift = float(sub) * 0.25f;
     Glyph gl;
     int x0, y0, x1, y1;
@@ -346,7 +366,7 @@ const Glyph &glyph(Canvas &cv, int g, float size, int sub) {
 
 // Draws at pen x, baseline y (rounded to whole pixels); returns the end x.
 float drawText(Canvas &cv, float x, float baseline, const std::vector<uint32_t> &cps, TextStyle st, Rgb c) {
-    const Font &f = font();
+    const Font &f = faceOf(st);
     float scale = st.size / float(f.unitsPerEm), pen = x;
     int by = int(std::lround(baseline)), prev = 0;
     for (size_t i = 0; i < cps.size(); ++i) {
@@ -359,7 +379,7 @@ float drawText(Canvas &cv, float x, float baseline, const std::vector<uint32_t> 
         int sub = int((pen - fl) * 4.0f + 0.5f), ix = int(fl);
         if (sub == 4)
             sub = 0, ++ix;
-        const Glyph &gl = glyph(cv, g, st.size, sub);
+        const Glyph &gl = glyph(cv, f, st.faceId, g, st.size, sub);
         for (int yy = 0; yy < gl.h; ++yy) {
             int py = by + gl.y0 + yy;
             if (py < 0 || py >= cv.h)
@@ -631,7 +651,186 @@ void renderInto(Canvas &cv, const PanelModel &m, float s) {
     (void)H;
 }
 
+// ---- notice: a parchment card in the menus' gold-brown, Noto Serif, the save icon's ring centred above the text ----
+constexpr Rgb kParch = hex(0xdecfa0), kParchEdge = hex(0xd4c392), kFrame = hex(0x7e5a24), kGold = hex(0xac8c42);
+constexpr Rgb kInk = hex(0x3a2816), kTitleInk = hex(0x623e12);
+constexpr float kNoticeW = 640, kNoticePad = 39, kNoticeRadius = 12, kNoticeTitleSize = 45, kNoticeBodySize = 25.5f;
+constexpr float kNoticeLine = 37.5f, kNoticeDivider = 72, kNoticeRingBlock = 75, kNoticeBodyGap = 27;
+constexpr float kNoticeButtonW = 129, kNoticeButtonH = 51, kNoticeButtonGap = 33, kNoticeHintSize = 19.5f;
+
+TextStyle serifStyle(float size, bool bold) { return {size, 0, bold ? &serifBold() : &serif(), bold ? 2 : 1}; }
+
+// Words of text in lines no wider than maxW (a word wider than a line gets a line of its own).
+std::vector<std::vector<uint32_t>> wrapText(const std::string &text, TextStyle st, float maxW) {
+    std::vector<std::vector<uint32_t>> lines;
+    std::vector<uint32_t> line, word;
+    const std::vector<uint32_t> cps = decode(text);
+    auto flushWord = [&]() {
+        if (word.empty())
+            return;
+        std::vector<uint32_t> trial = line;
+        if (!trial.empty())
+            trial.push_back(' ');
+        trial.insert(trial.end(), word.begin(), word.end());
+        if (!line.empty() && textWidth(trial, st) > maxW) {
+            lines.push_back(line);
+            line = word;
+        } else {
+            line = std::move(trial);
+        }
+        word.clear();
+    };
+    for (uint32_t c : cps) {
+        if (c == ' ')
+            flushWord();
+        else
+            word.push_back(c);
+    }
+    flushWord();
+    if (!line.empty())
+        lines.push_back(line);
+    return lines;
+}
+
+// fillRRect for the notice's small shapes: each side at least 1 px (fillRRect's corner clamp needs a half size >= 0.5).
+void fillSmall(Canvas &cv, Box b, float r, Rgb c, float opacity = 1) {
+    if (b.x1 - b.x0 < 1.0f) {
+        const float m = (b.x0 + b.x1) * 0.5f;
+        b.x0 = m - 0.5f, b.x1 = m + 0.5f;
+    }
+    if (b.y1 - b.y0 < 1.0f) {
+        const float m = (b.y0 + b.y1) * 0.5f;
+        b.y0 = m - 0.5f, b.y1 = m + 0.5f;
+    }
+    if (!(b.x1 - b.x0 >= 1.0f) || !(b.y1 - b.y0 >= 1.0f)) // float rounding of the centre: grow by a hair
+        b.x0 -= 0.001f, b.x1 += 0.001f, b.y0 -= 0.001f, b.y1 += 0.001f;
+    fillRRect(cv, b, r, c, opacity);
+}
+
+// The save icon's own ring (ps2_save_icon.h) at the size it has on a window as high as the notice is scaled for, in
+// the frame's brown (its white dots and shadows would not show on parchment).
+void drawRing(Canvas &cv, float cx, float cy, float s, double seconds) {
+    ps2_save_icon::ring(cx, cy, int(std::lround(1080.0f * s)), seconds, [&](int x0, int y0, int x1, int y1, uint32_t rgb, float alpha) {
+        if (rgb != ps2_save_icon::kShadowRgb)
+            fillSmall(cv, {float(x0), float(y0), float(x1), float(y1)}, 0.5f * float(x1 - x0), kFrame, alpha);
+    });
+}
+
+void diamond(Canvas &cv, float cx, float cy, float r, Rgb c) {
+    const float top[6] = {cx - r, cy, cx, cy - r, cx + r, cy}, bottom[6] = {cx - r, cy, cx + r, cy, cx, cy + r};
+    triangle(cv, top, c);
+    triangle(cv, bottom, c);
+}
+
+float noticeBodyTop(const NoticeModel &m) { return kNoticePad + kNoticeDivider + kNoticeBodyGap + (m.ring ? kNoticeRingBlock : 0.0f); }
+
+float noticeHeight(const NoticeModel &m, std::vector<std::vector<uint32_t>> &lines, float s) {
+    lines = wrapText(m.body, serifStyle(kNoticeBodySize * s, false), (kNoticeW - 2 * kNoticePad - 12) * s);
+    return noticeBodyTop(m) + float(lines.size()) * kNoticeLine + kNoticeButtonGap + kNoticeButtonH + kNoticePad;
+}
+
+// Parchment: the card's rounded rect, a darker band along the edge and a faint fixed grain; straight alpha =
+// coverage (the canvas starts transparent).
+void parchment(Canvas &cv, float s, float radius = kNoticeRadius, float bandWidth = 15) {
+    const float W = float(cv.w), H = float(cv.h), hw = W * 0.5f, hh = H * 0.5f, r = std::min({radius * s, hw, hh});
+    const float band = bandWidth * s, cell = std::max(2.0f, 3 * s);
+    for (int y = 0; y < cv.h; ++y)
+        for (int x = 0; x < cv.w; ++x) {
+            const float d = sdRoundBox(x + 0.5f, y + 0.5f, hw, hh, hw, hh, r);
+            const float cov = clamp01(0.5f - d);
+            uint8_t *p = &cv.px[(size_t(y) * size_t(cv.w) + size_t(x)) * 4];
+            Rgb c = mix(kParchEdge, kParch, clamp01(-d / band));
+            uint32_t h = uint32_t(int(float(x) / cell)) * 0x9E3779B1u ^ uint32_t(int(float(y) / cell)) * 0x85EBCA77u;
+            h ^= h >> 15, h *= 0x2C1B3C6Du, h ^= h >> 12;
+            if ((h & 0xFF) > 200)
+                c = mix(c, hex(0x5a3c14), float((h & 0xFF) - 200) / 55.0f * 0.06f);
+            p[0] = c.r, p[1] = c.g, p[2] = c.b, p[3] = uint8_t(toA(cov));
+        }
+}
+
+void renderNoticeInto(Canvas &cv, const NoticeModel &m, const std::vector<std::vector<uint32_t>> &lines, float s, double seconds) {
+    const float W = float(cv.w), H = float(cv.h), cx = W * 0.5f;
+    parchment(cv, s);
+    // double frame: brown outer line, thin gold inner line; ornaments on the inner corners
+    const float o = 6 * s, in = 13.5f * s;
+    strokeRRect(cv, {o, o, W - o, H - o}, 9 * s, 3 * s, kFrame);
+    strokeRRect(cv, {in, in, W - in, H - in}, 6 * s, std::max(1.0f, 1.5f * s), kGold);
+    const float cin = in + 0.75f * s;
+    for (int k = 0; k < 4; ++k) {
+        const float x = (k & 1) ? W - cin : cin, y = (k & 2) ? H - cin : cin, sx = (k & 1) ? -1.0f : 1.0f, sy = (k & 2) ? -1.0f : 1.0f;
+        diamond(cv, x, y, 9 * s, kFrame);
+        diamond(cv, x, y, 4.5f * s, kGold);
+        for (int n = 0; n < 3; ++n) {
+            const float step = (18 + 9 * float(n)) * s;
+            const float d = 1.5f * s;
+            fillSmall(cv, {x + sx * step - d, y - d, x + sx * step + d, y + d}, d, kFrame);
+            fillSmall(cv, {x - d, y + sy * step - d, x + d, y + sy * step + d}, d, kFrame);
+        }
+    }
+    const float left = kNoticePad * s, right = W - kNoticePad * s;
+    // title, centred; the divider below it with a diamond in the middle
+    TextStyle tst = serifStyle(kNoticeTitleSize * s, true);
+    const std::vector<uint32_t> title = fitText(m.title, tst, right - left, 0.6f);
+    drawText(cv, cx - textWidth(title, tst) * 0.5f, (kNoticePad + 6 + kNoticeTitleSize * 0.82f) * s, title, tst, kTitleInk);
+    const float dy = (kNoticePad + kNoticeDivider) * s, lw = std::max(1.0f, 1.5f * s);
+    fillSmall(cv, {left + 30 * s, dy - lw * 0.5f, cx - 15 * s, dy + lw * 0.5f}, 0.5f, kGold);
+    fillSmall(cv, {cx + 15 * s, dy - lw * 0.5f, right - 30 * s, dy + lw * 0.5f}, 0.5f, kGold);
+    diamond(cv, cx, dy, 7.5f * s, kFrame);
+    // the ring centred above the text, then the text, every line centred
+    if (m.ring)
+        drawRing(cv, cx, dy + (kNoticeBodyGap + kNoticeRingBlock * 0.5f - 6) * s, s, seconds);
+    TextStyle bst = serifStyle(kNoticeBodySize * s, false);
+    float base = noticeBodyTop(m) * s + kNoticeBodySize * 0.8f * s;
+    for (const std::vector<uint32_t> &line : lines) {
+        drawText(cv, cx - textWidth(line, bst) * 0.5f, base, line, bst, kInk);
+        base += kNoticeLine * s;
+    }
+    // OK: a brown plate with a gold inner line, bottom right; the hint at its left
+    TextStyle pst = serifStyle(kNoticeBodySize * s, true);
+    const std::vector<uint32_t> label = decode(m.button);
+    const float bw = std::max(kNoticeButtonW * s, textWidth(label, pst) + 48 * s);
+    const float by1 = H - kNoticePad * s, by0 = by1 - kNoticeButtonH * s;
+    const Box button{right - bw, by0, right, by1};
+    fillSmall(cv, button, 6 * s, kFrame);
+    strokeRRect(cv, {button.x0 + 4.5f * s, by0 + 4.5f * s, button.x1 - 4.5f * s, by1 - 4.5f * s}, 4.5f * s, std::max(1.0f, 1.5f * s), kGold);
+    drawText(cv, (button.x0 + button.x1 - textWidth(label, pst)) * 0.5f, (by0 + by1) * 0.5f + capHeight(serifBold(), pst.size) * 0.5f, label, pst, kParch);
+    if (!m.hint.empty()) {
+        TextStyle hst = serifStyle(kNoticeHintSize * s, false);
+        std::vector<uint32_t> hint = fitText(m.hint, hst, std::max(0.0f, button.x0 - left - 16 * s));
+        drawText(cv, button.x0 - 16 * s - textWidth(hint, hst), (by0 + by1) * 0.5f + capHeight(serif(), hst.size) * 0.5f, hint, hst, kInk);
+    }
+}
+
 } // namespace
+
+PanelImage renderNotice(const NoticeModel &model, uint32_t areaWidth, uint32_t areaHeight, double seconds) {
+    PanelImage out;
+    try {
+        if (areaWidth < 320 || areaHeight < 240 || areaWidth > 16384 || areaHeight > 16384 || !serif().ok || !serifBold().ok)
+            return out;
+        const float aw = float(areaWidth), ah = float(areaHeight);
+        float s = std::min(ah / 1080.0f, aw / (kNoticeW + 2 * kPanelX));
+        std::vector<std::vector<uint32_t>> lines;
+        float contentH = noticeHeight(model, lines, s);
+        s = std::min(s, ah / (contentH + 2 * kMarginY));
+        contentH = noticeHeight(model, lines, s);
+        const int pw = int(std::lround(kNoticeW * s)), ph = int(std::lround(contentH * s));
+        if (pw <= 0 || ph <= 0 || uint32_t(pw) > areaWidth || uint32_t(ph) > areaHeight)
+            return out;
+        Canvas cv;
+        cv.w = pw, cv.h = ph;
+        cv.px.assign(size_t(pw) * size_t(ph) * 4, 0);
+        renderNoticeInto(cv, model, lines, s, seconds);
+        out.x = uint32_t(std::max(0L, std::lround((aw - float(pw)) * 0.5f)));
+        out.y = uint32_t(std::max(0L, std::lround((ah - float(ph)) * 0.5f)));
+        out.width = uint32_t(pw);
+        out.height = uint32_t(ph);
+        out.rgba = std::make_shared<const std::vector<uint8_t>>(std::move(cv.px));
+    } catch (...) {
+        return PanelImage{};
+    }
+    return out;
+}
 
 PanelImage renderPanel(const PanelModel &model, uint32_t areaWidth, uint32_t areaHeight) {
     PanelImage out;
@@ -652,6 +851,132 @@ PanelImage renderPanel(const PanelModel &model, uint32_t areaWidth, uint32_t are
         renderInto(cv, model, s);
         out.x = uint32_t(std::lround(kPanelX * s));
         out.y = uint32_t(std::max(0L, std::lround((ah - float(ph)) * 0.5f)));
+        out.width = uint32_t(pw);
+        out.height = uint32_t(ph);
+        out.rgba = std::make_shared<const std::vector<uint8_t>>(std::move(cv.px));
+    } catch (...) {
+        return PanelImage{};
+    }
+    return out;
+}
+
+namespace {
+// The button in the skip ring, in ink: the Triangle outline as on the pad, the Xbox Y as a letter, or a key cap with
+// the bound key's label (arrows for the arrow keys).
+void drawSkipGlyph(Canvas &cv, SkipGlyph glyph, float cx, float cy, float rad, float s) {
+    const float t = 2.2f * s;
+    if (glyph.kind == SkipGlyph::XboxY) {
+        TextStyle st = serifStyle(rad * 1.05f, true);
+        const std::vector<uint32_t> y = decode("Y");
+        drawText(cv, cx - textWidth(y, st) * 0.5f, cy + capHeight(serifBold(), st.size) * 0.5f, y, st, kInk);
+        return;
+    }
+    char buf[4] = {};
+    int n = 0;
+    for (; glyph.kind == SkipGlyph::Key && n < 3 && ((glyph.keyLabel >> (8 * n)) & 0xFFu) != 0u; ++n)
+        buf[n] = char((glyph.keyLabel >> (8 * n)) & 0xFFu);
+    if (n == 0) {
+        const float g = rad * 0.46f, gy = cy + g * 0.12f;
+        const float ax = cx, ay = gy - g, bx = cx + g * 0.866f, by = gy + g * 0.5f, qx = cx - g * 0.866f, qy = by;
+        capsule(cv, ax, ay, bx, by, t * 0.5f, kInk);
+        capsule(cv, bx, by, qx, qy, t * 0.5f, kInk);
+        capsule(cv, qx, qy, ax, ay, t * 0.5f, kInk);
+        return;
+    }
+    // the cap: a rounded square with a thicker bottom edge (the key's front)
+    const float h = rad * 0.62f, lw = std::max(1.0f, 0.75f * t);
+    strokeRRect(cv, {cx - h, cy - h, cx + h, cy + h}, std::max(0.5f, h * 0.28f), lw, kInk);
+    fillSmall(cv, {cx - h * 0.8f, cy + h - lw * 2.2f, cx + h * 0.8f, cy + h - lw * 1.2f}, 0.5f, kInk);
+    const float lift = lw * 0.6f; // the face sits above the front edge
+    if (n == 1 && buf[0] >= 1 && buf[0] <= 4) {
+        // arrow: up, right, down, left
+        const float dx[4] = {0, 1, 0, -1}, dy[4] = {-1, 0, 1, 0}, L = h * 0.55f, hw = t * 0.5f;
+        const float ux = dx[buf[0] - 1], uy = dy[buf[0] - 1], ax = cx, ay = cy - lift;
+        const float tx = ax + ux * L, ty = ay + uy * L, head = L * 0.55f;
+        capsule(cv, ax - ux * L, ay - uy * L, tx, ty, hw, kInk);
+        capsule(cv, tx, ty, tx - (ux + uy) * head * 0.7071f, ty - (uy - ux) * head * 0.7071f, hw, kInk);
+        capsule(cv, tx, ty, tx - (ux - uy) * head * 0.7071f, ty - (uy + ux) * head * 0.7071f, hw, kInk);
+        return;
+    }
+    // the label scaled to fit the cap (never cut: "PGU" and "PGD" must stay apart)
+    TextStyle st = serifStyle(rad * (n == 1 ? 0.8f : 0.5f), true);
+    const std::vector<uint32_t> label = decode(std::string(buf, size_t(n)));
+    const float maxW = h * 1.7f, tw = textWidth(label, st);
+    if (tw > maxW && maxW > 0.0f)
+        st = serifStyle(st.size * maxW / tw * 0.98f, true);
+    drawText(cv, cx - textWidth(label, st) * 0.5f, cy - lift + capHeight(serifBold(), st.size) * 0.5f, label, st, kInk);
+}
+
+// The cutscene skip's plate: the notice card's look at the pill's size (parchment, double frame, corner ornaments), the
+// hold ring in the frame's brown over a faint gold track, the Triangle glyph in ink, the label in Noto Serif.
+void drawSkipPill(Canvas &cv, float progress, bool skipping, float s, SkipGlyph glyph) {
+    const float W = float(cv.w), H = float(cv.h), hh = H * 0.5f;
+    parchment(cv, s, 8, 9);
+    const float o = 3 * s, in = 6.5f * s;
+    strokeRRect(cv, {o, o, W - o, H - o}, 5 * s, std::max(1.0f, 1.6f * s), kFrame);
+    strokeRRect(cv, {in, in, W - in, H - in}, 3 * s, std::max(1.0f, 0.8f * s), kGold);
+    for (int k = 0; k < 4; ++k) {
+        const float x = (k & 1) ? W - in : in, y = (k & 2) ? H - in : in, sx = (k & 1) ? -1.0f : 1.0f;
+        diamond(cv, x, y, 4.5f * s, kFrame);
+        diamond(cv, x, y, 2.2f * s, kGold);
+        for (int n = 0; n < 2; ++n) {
+            const float ex = x + sx * (9 + 4.5f * float(n)) * s, d = 0.8f * s;
+            fillSmall(cv, {ex - d, y - d, ex + d, y + d}, d, kFrame);
+        }
+    }
+    const float pad = 10.0f * s, rad = hh - pad, cx = pad + rad, cy = hh, sw = 4.0f * s;
+    strokeCircle(cv, cx, cy, rad, sw, mix(kParch, kGold, 110.0f / 255.0f)); // the track
+    // the filled arc, clockwise from 12 o'clock; its leading edge is anti-aliased over one pixel of arc length
+    const float sweep = clamp01(progress) * 6.2831853f, mid = rad - sw * 0.5f;
+    if (sweep > 0.0f) {
+        const int ix0 = std::max(0, int(std::floor(cx - rad - 1))), ix1 = std::min(cv.w, int(std::ceil(cx + rad + 1)));
+        const int iy0 = std::max(0, int(std::floor(cy - rad - 1))), iy1 = std::min(cv.h, int(std::ceil(cy + rad + 1)));
+        for (int y = iy0; y < iy1; ++y)
+            for (int x = ix0; x < ix1; ++x) {
+                const float dx = x + 0.5f - cx, dy = y + 0.5f - cy, dist = std::hypot(dx, dy);
+                const float ring = clamp01(0.5f - (std::fabs(dist - mid) - sw * 0.5f));
+                if (ring <= 0)
+                    continue;
+                float theta = std::atan2(dx, -dy); // 0 at the top, growing clockwise
+                if (theta < 0)
+                    theta += 6.2831853f;
+                const float along = sweep >= 6.2831853f ? 1.0f : clamp01((sweep - theta) * std::max(dist, 1.0f) + 0.5f);
+                const int a = toA(ring * along);
+                if (a)
+                    cv.blend(x, y, kFrame, a);
+            }
+    }
+    drawSkipGlyph(cv, glyph, cx, cy, rad, s);
+    // the label, centred in the space right of the ring
+    TextStyle st = serifStyle(20.0f * s, false);
+    const float tx0 = cx + rad + 8.0f * s, tx1 = W - 10.0f * s;
+    const std::vector<uint32_t> label = fitText(skipping ? "Skipping\xE2\x80\xA6" : "Hold to skip", st, std::max(0.0f, tx1 - tx0));
+    drawText(cv, (tx0 + tx1 - textWidth(label, st)) * 0.5f, cy + capHeight(serif(), st.size) * 0.5f, label, st, skipping ? kTitleInk : kInk);
+}
+
+float skipPillWidth(float s) {
+    TextStyle st{20.0f * s};
+    const float a = textWidth(decode("Hold to skip"), st), b = textWidth(decode("Skipping\xE2\x80\xA6"), st);
+    return 56.0f * s + 12.0f * s + std::max(a, b) + 20.0f * s;
+}
+} // namespace
+
+PanelImage renderSkipRing(float progress, bool skipping, uint32_t areaWidth, uint32_t areaHeight, SkipGlyph glyph) {
+    PanelImage out;
+    try {
+        if (areaWidth < 320 || areaHeight < 240 || areaWidth > 16384 || areaHeight > 16384 || !font().ok || !serif().ok)
+            return out;
+        const float s = float(areaHeight) / 1080.0f;
+        const int pw = int(std::lround(skipPillWidth(s))), ph = int(std::lround(56.0f * s));
+        const int margin = int(std::lround(40.0f * s));
+        if (pw <= 0 || ph <= 0 || pw + margin > int(areaWidth) || ph + margin > int(areaHeight))
+            return out;
+        Canvas cv;
+        cv.w = pw, cv.h = ph;
+        cv.px.assign(size_t(pw) * size_t(ph) * 4, 0);
+        drawSkipPill(cv, progress, skipping, s, glyph);
+        out.x = areaWidth - uint32_t(pw + margin);
+        out.y = areaHeight - uint32_t(ph + margin);
         out.width = uint32_t(pw);
         out.height = uint32_t(ph);
         out.rgba = std::make_shared<const std::vector<uint8_t>>(std::move(cv.px));

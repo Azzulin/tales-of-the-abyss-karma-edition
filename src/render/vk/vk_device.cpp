@@ -4464,7 +4464,7 @@ namespace toa::render
                 const ShowThreadStats &t = m_show.stats;
                 std::fprintf(stderr,
                              "[gs] native show thread: %llu shows posted, %llu presented (%.2f ms per present, %.2f of it CPU, longest %.1f ms), paced %.1f ms "
-                             "(late %.1f ms); %llu acquired ahead (%llu not ready), %llu out of date, %llu suboptimal, %llu failures; GS thread: %llu ready waits "
+                             "(late %.1f ms); %llu acquired ahead (%llu not ready), %llu out of date, %llu suboptimal, %llu failures; GS thread: %llu queue cap waits (%.1f ms), %llu timeouts, %llu skipped, %llu most waiting, %llu in-betweens skipped at the cap, %llu ready waits "
                              "(%.1f ms), %llu in-betweens skipped, queue mutex %llu waits (%.1f ms), vkQueueSubmit %.3f ms mean over %llu (longest %.2f ms); %llu stops, %llu fallbacks\n",
                              static_cast<unsigned long long>(t.posted.load()), static_cast<unsigned long long>(t.presents.load()),
                              t.presents.load() ? t.wallMicros.load() / 1000.0 / static_cast<double>(t.presents.load()) : 0.0,
@@ -4472,6 +4472,9 @@ namespace toa::render
                              t.paceMicros.load() / 1000.0, t.lateMicros.load() / 1000.0, static_cast<unsigned long long>(t.acquires.load()),
                              static_cast<unsigned long long>(t.acquireLater.load()), static_cast<unsigned long long>(t.outOfDate.load()),
                              static_cast<unsigned long long>(t.suboptimal.load()), static_cast<unsigned long long>(t.failures.load()),
+                             static_cast<unsigned long long>(t.roomWaits.load()), t.roomWaitMicros.load() / 1000.0,
+                             static_cast<unsigned long long>(t.roomTimeouts.load()), static_cast<unsigned long long>(t.roomSkips.load()),
+                             static_cast<unsigned long long>(t.realMax.load()), static_cast<unsigned long long>(t.betweenSkips.load()),
                              static_cast<unsigned long long>(t.readyWaits.load()), t.readyWaitMicros.load() / 1000.0,
                              static_cast<unsigned long long>(m_showCounters.dropped), static_cast<unsigned long long>(m_showCounters.queueLockWaits),
                              m_showCounters.queueLockMicros / 1000.0,
@@ -4966,8 +4969,28 @@ namespace toa::render
             m_swapDirty = true;
         }
 
+        // boss-delay-1217: PS2X_PRESENT_QUEUE_CAP (default 2, 0 = off, 1-6): shows posted to the presenter and not yet presented; the GS thread
+        // waits for room before it takes the next image for a real picture. Bounds the standing delay behind the display to about that many refreshes.
+        // boss-delay-1217 (GS thread): the show presenter's present count at the last waiting show that timed out (~0: none since the
+        // presenter started); a new presenter (swap chain recreate) starts without it.
+        static uint64_t g_showTimedOutAt = ~0ull;
+
+        static uint32_t presentQueueCap()
+        {
+            static const uint32_t cap = []
+            {
+                const char *v = std::getenv("PS2X_PRESENT_QUEUE_CAP");
+                if (!v || !*v)
+                    return 2u;
+                const int n = std::atoi(v);
+                return static_cast<uint32_t>(std::clamp(n, 0, 6));
+            }();
+            return cap;
+        }
+
         bool VulkanDevice::startShowThread()
         {
+            g_showTimedOutAt = ~0ull;
             if (!m_swapchain || m_swapImages.empty() || !m_presentEnabled)
                 return false;
             m_showDepth = std::clamp<uint32_t>(static_cast<uint32_t>(m_swapImages.size()) > m_minImages ? static_cast<uint32_t>(m_swapImages.size()) - m_minImages : 1u, 1u, 6u);
@@ -5085,6 +5108,8 @@ namespace toa::render
                              "minimum gap %.1f ms between shows%s\n",
                              m_showSecondQueue ? "a second queue" : "the shared queue (mutex)", static_cast<unsigned>(m_swapImages.size()),
                              m_minImages, m_showDepth, m_showMinGapMs, m_show.refillFirst() ? ", acquires ahead before the present (PS2X_FRAME_RATE_WARP_SHOWREFILL)" : "");
+                std::fprintf(stderr, "[gs] native present queue cap (PS2X_PRESENT_QUEUE_CAP): %u shows waiting before a real picture waits, an in-between skipped at %u%s\n", presentQueueCap(), presentQueueCap() + 1u,
+                             presentQueueCap() == 0u ? " (off)" : "");
             }
             return true;
         }
@@ -5126,8 +5151,22 @@ namespace toa::render
             if (m_show.takeSuboptimal() || m_showSubopt.exchange(false))
                 suboptimal();
             ShowImage img;
+            // boss-delay-1217 (GS thread): 100 ms for a waiting show, none right after a timeout while the presenter has not ended a present
+            // call since (the fallback of a frame whose show timed out does not wait for the same stuck display a second time).
+            // cap 0: 100 ms every time, as before the cap (codex rb1218 #4).
+            const uint32_t cap = presentQueueCap();
+            // the count before this show's wait: a present call that ends during the wait never makes the stamp below stricter (codex v9)
+            const uint64_t ends0 = m_show.stats.callEnds.load(std::memory_order_relaxed);
+            const double waitBudget = cap > 0u && ends0 == g_showTimedOutAt ? 0.0 : 100.0;
             if (m_showNoWait)
             {
+                if (!m_show.betweenRoom(cap))
+                {
+                    ++m_showCounters.dropped; // boss-delay-1217: cap + 1 shows wait already
+                    m_show.noteSkip(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count(),
+                                    warpShowTarget().load(std::memory_order_relaxed), 'B');
+                    return 0;
+                }
                 if (!m_show.tryTakeReady(img))
                 {
                     ++m_showCounters.dropped;
@@ -5136,10 +5175,16 @@ namespace toa::render
                     return 0;
                 }
             }
-            else if (!m_show.takeReady(img, 100.0))
-            {
+            else if (const auto from = std::chrono::steady_clock::now(); !m_show.waitRoom(cap, waitBudget) ||
+                     !m_show.takeReady(img, std::max(0.0, waitBudget - std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count())))
+            { // boss-delay-1217: the room wait and the image wait share one budget (the GS thread never waits longer than before)
                 if (!m_show.dirty() && !m_show.failed())
+                {
+                    // until the presenter ends a present call after this timeout, the next waiting show does not wait again
+                    if (cap > 0u)
+                        g_showTimedOutAt = ends0;
                     return 0; // a wait that timed out: this show is skipped
+                }
                 if (m_show.failed())
                 {
                     ++m_showCounters.fallbacks;
@@ -5244,7 +5289,14 @@ namespace toa::render
             if (merge.warp == 1)
                 return warpKeep(merge);
             if (merge.warp == 2)
-                return warpShow(merge);
+            {
+                // boss-delay-1217: every show that did not reach the window (left out, timed out, failed) is counted in one place, so the
+                // frame-rate wrapper never hides a real picture behind it.
+                const PresentResult shown = warpShow(merge);
+                if (shown != PresentResult::Shown)
+                    warpShowSkips().fetch_add(1, std::memory_order_relaxed);
+                return shown;
+            }
             if (!m_surface || !m_presentPool)
             {
                 m_error = "Vulkan: presentMerged without attachPresent";

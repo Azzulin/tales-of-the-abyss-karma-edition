@@ -30,6 +30,9 @@ namespace ps2x::iop
         [[nodiscard]] static uint64_t eeJoinSpinNs() noexcept;
         // The EE's whole wait on the IOP join (spin and sleeps), ns since start; timing only.
         [[nodiscard]] static uint64_t eeJoinWaitNs() noexcept;
+        // EE thread: while on, every IOP batch runs on the EE thread instead of the worker (the same batches at the same
+        // EE times, as PS2X_IOP_INLINE_BATCH=2). A cutscene skip turns it on: the EE is idle then and would only wait.
+        static void setInlineBatches(bool on) noexcept;
 
         void reset();
 

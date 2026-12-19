@@ -561,7 +561,9 @@ namespace detail
         if (g_probe)
             from[0] = READ32(TOA_A(0x5D79B0u)), from[1] = READ32(TOA_A(0x5D79ACu)), from[2] = READ32(TOA_A(0x5D7990u));
         const float c = 0.5f * static_cast<float>(w);
-        const bool wide = hi - lo >= 0.95f * static_cast<float>(w);
+        // A call wholly outside the 4:3 frame is something the game keeps out of sight (labels parked off the screen):
+        // squeezed, it would land in the wide side bands. It is drawn where the game put it, and the frame cuts it off.
+        const bool wide = hi - lo >= 0.95f * static_cast<float>(w) || hi <= 0.0f || lo >= static_cast<float>(w);
         if (!wide)
             for (uint32_t i = 0; i < n; ++i)
                 WRITE32(verts + i * 0x40u, asBits(c + (asFloat(saved[i]) - c) / g_k));
@@ -621,7 +623,7 @@ namespace detail
                 const float x = asFloat(saved[i]);
                 lo = x < lo ? x : lo, hi = x > hi ? x : hi;
             }
-            squeeze = hi - lo < 0.95f * static_cast<float>(w);
+            squeeze = hi - lo < 0.95f * static_cast<float>(w) && hi > 0.0f && lo < static_cast<float>(w); // as above
             (squeeze ? g_im2dSqueezed : g_im2dKept).fetch_add(1u, std::memory_order_relaxed);
         }
         else

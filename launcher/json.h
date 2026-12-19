@@ -2,6 +2,8 @@
 // dump() writes the replies and events. Objects keep their keys in insertion order.
 #pragma once
 
+#include "number.h"
+
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -257,14 +259,13 @@ namespace json
                                                  m_text[m_pos] == 'e' || m_text[m_pos] == 'E' || m_text[m_pos] == '+' ||
                                                  m_text[m_pos] == '-'))
                     ++m_pos;
-                const std::string token(m_text.substr(start, m_pos - start));
+                const std::string_view token = m_text.substr(start, m_pos - start);
                 if (token.empty() || token.size() > 32u)
                     return std::nullopt;
-                char *end = nullptr;
-                const double value = std::strtod(token.c_str(), &end);
-                if (!end || *end != '\0')
+                const std::optional<double> value = toa::parseNumber(token);
+                if (!value)
                     return std::nullopt;
-                return Value(value);
+                return Value(*value);
             }
 
             std::optional<Value> parse(int depth)
@@ -391,7 +392,10 @@ namespace json
                 else if (number != number || number - number != 0.0) // NaN or infinity: not JSON
                     std::snprintf(text, sizeof(text), "null");
                 else
-                    std::snprintf(text, sizeof(text), "%.17g", number);
+                {
+                    out += toa::numberText(number);
+                    break;
+                }
                 out += text;
                 break;
             }

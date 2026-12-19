@@ -43,6 +43,14 @@
 #include <span>
 #include <sstream>
 #include <utility>
+#include <atomic>
+
+namespace ps2x::iop
+{
+    // Tests: the next EE server call that may be left running stays in flight this long (ms), then ends as it ran.
+    std::atomic<uint32_t> g_testRpcHoldMs{0u};
+    void testHoldNextRpc(uint32_t ms) { g_testRpcHoldMs.store(ms, std::memory_order_release); }
+}
 
 namespace ps2x::iop::detail
 {
@@ -743,7 +751,11 @@ namespace ps2x::iop::detail
             cpu.gpr[29] = callStackPointer(kCallStackCapacity - 1u - pendingSlot);
             cpu.gpr[31] = kCallReturnSentinel;
             const int id = kernel.createCallThread(cpu, priority);
-            pendingServerCalls.push_back(PendingServerCall{id, pendingSlot, std::move(later)});
+            const uint32_t hold = g_testRpcHoldMs.exchange(0u, std::memory_order_acq_rel);
+            pendingServerCalls.push_back(PendingServerCall{id, pendingSlot, std::move(later),
+                                                           std::chrono::steady_clock::now() + std::chrono::milliseconds(hold)});
+            if (hold != 0u)
+                std::fprintf(stderr, "[IOP] test: server call at 0x%x (priority %u) held %u ms\n", address, priority, hold);
             return true;
         }
 
@@ -754,6 +766,7 @@ namespace ps2x::iop::detail
             int threadId = 0;
             uint32_t slot = 0u;
             std::function<void(uint32_t)> done;
+            std::chrono::steady_clock::time_point heldUntil{}; // tests (testHoldNextRpc)
         };
         static constexpr uint32_t kPendingServerSlots = 4u;
         std::vector<PendingServerCall> pendingServerCalls;
@@ -762,7 +775,7 @@ namespace ps2x::iop::detail
         {
             for (size_t i = 0; i < pendingServerCalls.size();)
             {
-                if (!kernel.threadFinished(pendingServerCalls[i].threadId))
+                if (!kernel.threadFinished(pendingServerCalls[i].threadId) || std::chrono::steady_clock::now() < pendingServerCalls[i].heldUntil)
                 {
                     ++i;
                     continue;

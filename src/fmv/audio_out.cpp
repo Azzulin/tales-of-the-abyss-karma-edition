@@ -4,6 +4,7 @@
 
 #include "raylib.h"
 #include "runtime/ps2_audio_sink.h"
+#include "ps2x/iop/audio_volume.h"
 
 #include <cstring>
 #include <mutex>
@@ -26,7 +27,18 @@ namespace toa::fmv::audio
         {
             std::lock_guard<std::mutex> lock(g_ownerMutex);
             if (g_owner)
+            {
                 g_owner->readAudio(static_cast<int16_t *>(buffer), frames);
+                // audio-vol-1214: Movie volume (skipped at unity, the default)
+                namespace vol = ps2x::audio_volume;
+                const int32_t g = vol::gain(vol::Movie);
+                if (g != vol::kUnity)
+                {
+                    int16_t *s = static_cast<int16_t *>(buffer);
+                    for (size_t i = 0; i < size_t(frames) * 2u; ++i)
+                        s[i] = vol::scale16(s[i], g);
+                }
+            }
             else
                 std::memset(buffer, 0, size_t(frames) * 4u);
         }

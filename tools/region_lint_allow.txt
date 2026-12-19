@@ -85,6 +85,26 @@ src/widescreen.h 00100000 length cap of a debug dump blob (1 MB), not an address
 src/widescreen.h 00400000 length cap of the flushed GIF stream (4 MB), not an address
 src/widescreen.h 01000404 GIF tag word compare
 src/wm_music.cpp 01FFFFFF KSEG mask of a guest pointer, not an address
+src/cutscene_skip.cpp 01FFFFFF KSEG mask of a guest pointer, not an address
 src/overlay/panel_raster.cpp * sRGB colour constants of the Port panel (hex(0xRRGGBB)), not addresses
 src/undub_talk.cpp * USA undub talk copy (SLUS_213.86 word, USA function); not compiled into toa_jp (HEADER_FILE_ONLY, undub_talk_jp.cpp)
 src/undub_talk.cpp sub_00244550 USA talk command, no JP alias needed: file not compiled into toa_jp
+src/autosave.cpp 01FFFFFF RAM mask
+src/autosave_card.cpp 00100000 lower bound of a RAM pointer, not an address; USA file, not compiled into toa_jp
+src/render/native_present.cpp 00534156 overlay texture id of the save icon ("SAV"), not an address
+runtime/ps2xRuntime/include/ps2_save_icon.h 00FFFFFF RGB colour, not an address
+src/title_menu.cpp * pad button masks; USA file, not compiled into toa_jp (HEADER_FILE_ONLY, autosave_title_jp.cpp)
+src/ng_plus.cpp sub_00340E90 USA file, no JP alias needed: not compiled into toa_jp (HEADER_FILE_ONLY, autosave_title_jp.cpp)
+src/title_menu.cpp sub_002B1CA0 USA file, no JP alias needed: not compiled into toa_jp (HEADER_FILE_ONLY, autosave_title_jp.cpp)
+src/title_menu.cpp sub_002B2A10 USA file, no JP alias needed: not compiled into toa_jp (HEADER_FILE_ONLY, autosave_title_jp.cpp)
+src/title_menu.cpp sub_002B12B0 USA file, no JP alias needed: not compiled into toa_jp (HEADER_FILE_ONLY, autosave_title_jp.cpp)
+src/title_menu.cpp sub_002B1240 USA file, no JP alias needed: not compiled into toa_jp (HEADER_FILE_ONLY, autosave_title_jp.cpp)
+src/title_menu.cpp sub_002B13D0 USA file, no JP alias needed: not compiled into toa_jp (HEADER_FILE_ONLY, autosave_title_jp.cpp)
+src/title_menu.cpp sub_002B1380 USA file, no JP alias needed: not compiled into toa_jp (HEADER_FILE_ONLY, autosave_title_jp.cpp)
+src/title_menu.cpp sub_003A90F0 USA file, no JP alias needed: not compiled into toa_jp (HEADER_FILE_ONLY, autosave_title_jp.cpp)
+src/mult_cheats.cpp * USA battle multipliers (issue 4); not compiled into toa_jp (HEADER_FILE_ONLY, mult_cheats_jp.cpp)
+src/mult_cheats.cpp sub_002301B0 USA Grade add, no JP alias needed: file not compiled into toa_jp
+src/mult_cheats.cpp sub_00289C40 USA arte use count, no JP alias needed: file not compiled into toa_jp
+src/mult_cheats.cpp sub_002BB140 USA enemy contact test, no JP alias needed: file not compiled into toa_jp
+src/extra_artes.cpp * USA extra artes wrappers (issue 12); not compiled into toa_jp (HEADER_FILE_ONLY, extra_artes_jp.cpp)
+src/l2_switch.cpp * USA L2 + D-pad switch; not compiled into toa_jp (HEADER_FILE_ONLY, l2_switch_jp.cpp)

@@ -42,4 +42,28 @@ struct PanelImage {
 // failure; never throws.
 PanelImage renderPanel(const PanelModel &model, uint32_t areaWidth, uint32_t areaHeight);
 
+// The one-time notice at boot - a centred parchment card in the menus' gold-brown with a title, a body text wrapped
+// to the card and centred, the save icon's ring of dots centred above it (seconds turns it, one turn a second) and one
+// button. x,y = where it goes (centred in the area). Empty image when the area is too small or on failure.
+struct NoticeModel {
+    std::string title = "Caution";
+    std::string body;
+    std::string button = "OK";
+    std::string hint; // empty: no key hint beside the button
+    bool ring = true; // the save icon's ring above the text
+};
+PanelImage renderNotice(const NoticeModel &model, uint32_t areaWidth, uint32_t areaHeight, double seconds);
+
+// The cutscene skip's plate (cutscene-skip-1214) at the area's bottom right, 1080p units scaled by areaHeight/1080, in
+// the notice card's look: a progress ring (0..1) around the button's glyph and "Hold to skip", or "Skipping..." once
+// the skip runs. Same rules
+// as renderPanel (straight alpha, empty image when the area is too small, never throws).
+// The glyph in the skip plate's ring: the button icon set in use (PlayStation Triangle, Xbox Y, or the key cap of the
+// key bound to Triangle; keyLabel packs up to 3 characters little endian, 1-4 = arrows, 0 = no key: Triangle).
+struct SkipGlyph {
+    enum Kind : uint8_t { Triangle, XboxY, Key } kind = Triangle;
+    uint32_t keyLabel = 0;
+};
+PanelImage renderSkipRing(float progress, bool skipping, uint32_t areaWidth, uint32_t areaHeight, SkipGlyph glyph = {});
+
 } // namespace toa::overlay

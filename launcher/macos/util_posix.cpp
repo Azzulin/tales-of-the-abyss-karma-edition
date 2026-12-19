@@ -306,9 +306,15 @@ namespace toa
             done = ::rename(from.c_str(), to.c_str());
         else
         {
-            done = ::link(from.c_str(), to.c_str()); // fails with EEXIST like RENAME_EXCL
-            if (done == 0)
-                ::unlink(from.c_str());
+            done = ::renameat2(AT_FDCWD, from.c_str(), AT_FDCWD, to.c_str(), RENAME_NOREPLACE);
+            if (done != 0 && (errno == EINVAL || errno == ENOSYS)) // a file system without it
+            {
+                std::error_code ec;
+                if (fs::is_directory(from, ec))
+                    done = ::rename(from.c_str(), to.c_str()); // fails when `to` is a file or a folder with something in it
+                else if ((done = ::link(from.c_str(), to.c_str())) == 0) // fails with EEXIST
+                    ::unlink(from.c_str());
+            }
         }
 #endif
         if (done != 0)

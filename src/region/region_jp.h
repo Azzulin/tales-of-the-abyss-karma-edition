@@ -65,7 +65,10 @@ namespace toa_region_jp
         {0x00111E10u, 0x00111E10u}, // sceCdRead, SDK at the same address (find_sdk on SLPS_255.86)
         {0x00117AB0u, 0x00125E90u}, // fuzzy84 src/skip_intro.cpp
         {0x00118530u, 0x00126870u}, // reloc src/se_bank_guard.cpp
+        {0x0011A270u, 0x00128590u}, // manual src/cutscene_skip.cpp (Game_Frame, map/main.csv)
         {0x0011A288u, 0x001285A8u}, // reloc src/field60.cpp
+        {0x0011A2ACu, 0x001285CCu}, // reloc src/cutscene_skip.cpp
+        {0x0011A2B8u, 0x001285D8u}, // reloc src/cutscene_skip.cpp
         {0x0011FE80u, 0x0012E1A0u}, // reloc tools/gen_local.py
         {0x00189B78u, 0x00197E98u}, // same tools/gen_local.py
         {0x00189C40u, 0x00197F60u}, // reloc tools/gen_local.py
@@ -190,10 +193,15 @@ namespace toa_region_jp
         {0x00202058u, 0x00210378u}, // reloc src/cri_audio/cri_audio.cpp
         {0x00203128u, 0x00211448u}, // order src/cri_audio/rna_native.cpp
         {0x00204CC0u, 0x00212FE0u}, // reloc src/cri_audio/cri_audio.cpp
+        {0x0020A6A0u, 0x002189C0u}, // reloc src/field60.cpp
+        {0x00215A30u, 0x00223D80u}, // reloc src/cutscene_skip.cpp
+        {0x00216A80u, 0x00224DD0u}, // reloc src/autosave_card.cpp
         {0x00217380u, 0x002256D0u}, // reloc src/fast_load.cpp
         {0x0021C320u, 0x0022A670u}, // reloc src/field60.cpp
         {0x0022D2E0u, 0x0023B5F0u}, // reloc tools/gen_local.py
         {0x00233048u, 0x00241358u}, // same tools/gen_local.py
+        {0x00260AC0u, 0x0026EB60u}, // manual src/cutscene_skip.cpp (native 0x40F, map/main.csv)
+        {0x00269D94u, 0x00277E30u}, // reloc src/autosave_card.cpp
         {0x00281D28u, 0x0028FF18u}, // same src/ee_native.cpp
         {0x00281D30u, 0x0028FF20u}, // same src/ee_native.cpp
         {0x00281D40u, 0x0028FF30u}, // same src/ee_native.cpp
@@ -243,9 +251,14 @@ namespace toa_region_jp
         {0x002ADBC0u, 0x00348800u}, // reloc src/fmv/sofdec.cpp
         {0x002B49A8u, 0x0034F768u}, // reloc src/widescreen.h
         {0x002B5F40u, 0x00350D00u}, // reloc src/widescreen.h
+        {0x002BD660u, 0x00358420u}, // reloc src/field60.cpp
+        {0x002C26F0u, 0x0035D4B0u}, // reloc src/field60.cpp
+        {0x002C2970u, 0x0035D730u}, // reloc src/field60.cpp
         {0x002C8240u, 0x00363000u}, // reloc src/fast_load.cpp
         {0x002D07A0u, 0x0036B560u}, // reloc src/se_bank_ready.cpp
         {0x002E0860u, 0x0037B610u}, // reloc src/fast_load.cpp
+        {0x00316C30u, 0x003B3C70u}, // reloc src/field60.cpp
+        {0x00316DE0u, 0x003B3E20u}, // reloc src/field60.cpp
         {0x0032AFE0u, 0x00117F90u}, // reloc src/ee_native.cpp
         {0x0032AFF0u, 0x00117FA0u}, // reloc src/ee_native.cpp
         {0x0032B00Cu, 0x00117FBCu}, // reloc src/ee_native.cpp
@@ -280,6 +293,7 @@ namespace toa_region_jp
         {0x0032E058u, 0x0011B008u}, // reloc src/widescreen.h
         {0x0032E140u, 0x0011B0F0u}, // reloc src/field60.cpp
         {0x0032FBB0u, 0x0011CB60u}, // reloc src/widescreen.h
+        {0x00330490u, 0x0011D440u}, // manual src/cutscene_skip.cpp (pad builder, map/main.csv)
         {0x00335100u, 0x00122150u}, // reloc src/se_bank_guard.cpp
         {0x00335560u, 0x001225B0u}, // same src/ee_native.cpp
         {0x00335578u, 0x001225C8u}, // same src/ee_native.cpp
@@ -297,7 +311,9 @@ namespace toa_region_jp
         {0x00335860u, 0x001228B0u}, // same src/ee_native.cpp
         {0x00336D00u, 0x00123D50u}, // reloc src/cri_audio/rna_native.cpp
         {0x00337940u, 0x00124990u}, // reloc: play main BGM, j 0x1244F0 with a2 = 0x7F (as USA j 0x3374A0)
+        {0x003383F0u, 0x00125440u}, // reloc src/cutscene_skip.cpp (plays a sound effect)
         {0x0033F630u, 0x002C17A0u}, // reloc src/widescreen.h
+        {0x0033F750u, 0x002C18C0u}, // reloc src/cutscene_skip.cpp
         {0x00341180u, 0x002C3580u}, // reloc src/save_thumb.cpp
         {0x00352790u, 0x002D4D10u}, // calls src/fast_load.cpp
         {0x003884A0u, 0x0030A390u}, // fuzzy88 src/fast_load.cpp
@@ -322,6 +338,7 @@ namespace toa_region_jp
         {0x005D0BD0u, 0x005D2B50u}, // pair2 src/field60.cpp
         {0x005D54B4u, 0x005D7594u}, // pair1 src/overlays.cpp
         {0x005D65BCu, 0x005D86FCu}, // pair15 src/fast_load.cpp
+        {0x005D66ECu, 0x005D8A20u}, // pair src/cutscene_skip.cpp (movie skip byte, addr_pairs gp)
         {0x005D68CCu, 0x005D77A4u}, // pair4 wm_music.cpp main BGM ADX id
         {0x005D7808u, 0x005D99D0u}, // pair1003 src/fast_load.cpp
         {0x005D7834u, 0x005D99FCu}, // interp(5D782C..5D7848) src/skip_intro.cpp
@@ -331,12 +348,15 @@ namespace toa_region_jp
         {0x005D79ACu, 0x005D9B74u}, // pair36 src/widescreen.h
         {0x005D79B0u, 0x005D9B78u}, // pair49 src/widescreen.h
         {0x005D7AE0u, 0x005D9CA8u}, // pair17 src/fast_load.cpp
+        {0x005D7AE4u, 0x005D9CACu}, // pair src/cutscene_skip.cpp (field map object, addr_pairs gp)
         {0x005D7BC0u, 0x005D9D88u}, // pair5 src/field60.cpp
         {0x005D7D08u, 0x005DA488u}, // pair7 runtime/ps2xRuntime/src/lib/ps2_save_state.cpp
         {0x005D7D4Cu, 0x005DA4CCu}, // pair9 src/overlays.cpp
+        {0x005D7E78u, 0x005DA5F8u}, // gp src/cutscene_skip.cpp (free sound requests)
         {0x005D802Cu, 0x005D9934u}, // pair833 src/widescreen.h
         {0x005D8070u, 0x005D9978u}, // pair33 src/field60.cpp
         {0x005D8074u, 0x005D997Cu}, // pair33 src/field60.cpp
+        {0x005D8078u, 0x005D9980u}, // pair src/cutscene_skip.cpp (pad table pointer, addr_pairs gp)
         {0x005D9008u, 0x005DB140u}, // pair4927 src/field60.cpp
         {0x005E8C28u, 0x005EB538u}, // pair682 src/widescreen.h
         {0x005F4FC0u, 0x005F78C0u}, // pair38 wm_music.cpp script variable table pointer
@@ -345,7 +365,9 @@ namespace toa_region_jp
         {0x005FE000u, 0x00634EC0u}, // pair4 runtime/ps2xIOP/src/emulator/services/iop_rpc.cpp
         {0x00608320u, 0x0063F1E0u}, // pair13 src/fast_load.cpp
         {0x0061550Cu, 0x0064C3CCu}, // interp(615320..615544) src/fast_load.cpp
+        {0x00617860u, 0x005E7C60u}, // hilo src/cutscene_skip.cpp (sound effect slots)
         {0x00638A00u, 0x00619E80u}, // pair15 src/save_thumb.cpp
+        {0x00638A04u, 0x00619E84u}, // pair src/cutscene_skip.cpp (camp menu flag, addr_pairs hilo btl/field)
         {0x0064B880u, 0x0064E000u}, // manual src/overlays.cpp
         {0x0064B884u, 0x0064E004u}, // manual src/se_bank_guard.cpp
         {0x006523D8u, 0x00654BD8u}, // BTL RwV3dTransformPoint return (jal 0x19DC50 at 0x654BD0, as USA jal 0x18F930)
@@ -456,6 +478,7 @@ namespace toa_region_jp
 // The recompiled functions the host code names, by their USA names.
 #define sub_00117AB0_0x117ab0 sub_00125E90_0x125e90
 #define sub_00118530_0x118530 sub_00126870_0x126870
+#define sub_0011A270_0x11a270 sub_00128590_0x128590
 #define sub_0018F930_0x18f930 sub_0019DC50_0x19dc50
 #define sub_0018FD90_0x18fd90 sub_0019E0B0_0x19e0b0
 #define sub_00193658_0x193658 sub_001A1978_0x1a1978
@@ -481,6 +504,7 @@ namespace toa_region_jp
 #define sub_00217380_0x217380 sub_002256D0_0x2256d0
 #define sub_0021C320_0x21c320 sub_0022A670_0x22a670
 // no JP function for sub_00244550: left out (region_lint stops the build if code uses it)
+#define sub_00260AC0_0x260ac0 sub_0026EB60_0x26eb60
 #define sub_00281D28 sub_0028FF18
 #define sub_00281D28_0x281d28 sub_0028FF18_0x28ff18
 #define sub_00281EE0_0x281ee0 sub_002900D0_0x2900d0
@@ -500,11 +524,14 @@ namespace toa_region_jp
 #define sub_0032BBF0_0x32bbf0 sub_00118BA0_0x118ba0
 #define sub_0032DEF0_0x32def0 sub_0011AEA0_0x11aea0
 #define sub_0032E140_0x32e140 sub_0011B0F0_0x11b0f0
+#define sub_00330490_0x330490 sub_0011D440_0x11d440
 #define sub_00335100_0x335100 sub_00122150_0x122150
 #define sub_00335560_0x335560 sub_001225B0_0x1225b0
 #define sub_00335560 sub_001225B0
 #define sub_00337940_0x337940 sub_00124990_0x124990
+#define sub_003383F0_0x3383f0 sub_00125440_0x125440
 #define sub_0033F630_0x33f630 sub_002C17A0_0x2c17a0
+#define sub_0033F750_0x33f750 sub_002C18C0_0x2c18c0
 #define sub_00341180_0x341180 sub_002C3580_0x2c3580
 #define sub_00341180 sub_002C3580
 #define sub_00352790_0x352790 sub_002D4D10_0x2d4d10

@@ -3,6 +3,7 @@
 #include "runtime/gs/gs_gpu_backend.h"
 #include "runtime/gs/gs_pcsx2_backend.h"
 #include "runtime/gs/gs_shared_present.h"
+#include "runtime/ps2_fast_forward.h"
 #include "ThreadPriority.h"
 #include "ThreadNaming.h"
 
@@ -93,6 +94,7 @@ namespace
     std::atomic<bool> s_gpuByDefault{false};
     std::atomic<GSThreadedBackend::Factory> s_factory{nullptr};
 
+    // PS2X_GS_DISCARD_DRAWS=1 (tests) or a running cutscene skip (ps2x::ff::setDiscardDraws): draw commands dropped.
     bool discardDraws()
     {
         static const bool discard = []
@@ -100,7 +102,7 @@ namespace
             const char *value = std::getenv("PS2X_GS_DISCARD_DRAWS");
             return value && *value && *value != '0';
         }();
-        return discard;
+        return discard || ps2x::ff::discardDraws();
     }
 
     struct LoadClutArgs

@@ -468,6 +468,13 @@ PCSX2GS_EXPORT void pcsx2gs_set_panel(const uint8_t *rgba, uint32_t width, uint3
     pcsx2gs::SetPanel(rgba, width, height, x, y, dim_rgba);
 }
 
+// The save icon: a ring of dots bottom right while the port writes a state file (ps2_save_icon.h).
+// Any thread; exported on its own so that the API table stays the same.
+PCSX2GS_EXPORT void pcsx2gs_set_save_icon(int on)
+{
+    pcsx2gs::SetSaveIcon(on != 0);
+}
+
 // The image shown last presented again, with the current panel and OSD (PCSX2's PresentCurrentFrame): the port's
 // settings panel while the game is held makes no vsync. GS thread only, like the table's calls. 1 = presented.
 PCSX2GS_EXPORT int pcsx2gs_present_again()

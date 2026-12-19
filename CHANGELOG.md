@@ -1,5 +1,71 @@
 # Changelog
 
+## 0.6.0 - 2026-12-19
+
+### Added
+- Skip cutscenes: hold Triangle for 2 seconds in a cutscene or movie. A ring fills while you hold it, then the
+  game moves on to the end of the scene. Letting go early cancels it. Choices and battles still wait for you.
+- Cheats page: multipliers for experience, Gald and arte usage in battle, from 1x to 16x. All are off (1x) until you
+  change them. USA disc only.
+- Cheats page: "No encounters" switch, off by default. Ordinary enemies in towns and dungeons no longer start a battle
+  when they touch you; story and boss battles still do. They can still stand in your way, and the world map is not
+  covered yet. USA disc only.
+- Autosave: the game saves by itself after you enter a new area (at most once every 2 minutes) and right before a
+  cutscene or a boss fight, in its own save, No. 50. There is one autosave for all playthroughs. If you already have a
+  save of your own in No. 50, it is left alone and autosave stays off. It is also off with `SaveFormat=card`. While
+  No. 50 holds the autosave, the game's Save and Load lists show it as "50 Auto", the Load list draws an "AUTO" stamp
+  across its party panel, and the launcher's Saves page marks it "Autosave". While it writes, the save icon turns in the
+  bottom-right corner. At the first start with autosave on, a notice says the game autosaves and asks you not to close
+  it while the save icon shows; once you close it, it does not come back (native and PCSX2 GS renderers). USA disc only.
+- New title menu: Continue loads the autosave, Load Game (the game's own Continue) opens the list of saves, and New
+  Game+ starts a fresh game with 10,000 Grade to spend in the Grade Shop first. It does not carry anything over from a
+  finished save. USA disc only.
+- Second artes page: press L3 in the artes menu for a second set of artes and shortcuts for each character, and hold L1
+  in battle to use it. Off by default, in Settings > Game. USA disc only.
+- Quick character switch: in battle, hold L2 and press left or right on the D-pad to play as another party member. You
+  need the Moon Selector, as in the battle menu. Off by default, in Settings > Game. USA disc only.
+- Sound: separate volume sliders for music, sound effects, voices and movies, in Settings > Sound. All are at 100 by
+  default, so nothing sounds different until you change them.
+- Import your PCSX2 saves: Saves > Import PCSX2 saves takes a memory card file (.ps2), a .psu save or a save folder and
+  copies the saves of this game in. Nothing you have is replaced: if a save number is taken, the import gets a free one.
+
+### Changed
+- macOS: uses the same faster rendering settings as Windows and Linux.
+- Towns need less of the graphics card, most of all at Scale 3 and above (Native renderer).
+
+### Fixed
+- Launcher: in a small window the update notice and "In game" at the bottom of the menu were cut off.
+- Linux: the launcher did not start on systems set to a language with a decimal comma, such as Brazilian Portuguese or
+  German.
+- Linux: "Back up now" on the launcher's Saves page always failed.
+- The launcher's Saves page now numbers your saves like the game does, starting at 1.
+- Characters in towns, dungeons and their cutscenes could move at double speed after a few seconds, for example when
+  Tear enters the manor at the start of the game.
+- At 60 frames, characters changed from one movement to the next twice as fast as they should.
+- At 60 frames, smoke, water and other small effects could fly or fall too fast or too slowly, and pictures that fade
+  in during a scene appeared four times too fast.
+- If the game closes or the PC loses power while you are saving, your save is no longer lost or damaged: the new save
+  replaces the old one only once it is complete.
+- The glow around bright areas, such as on the title screen, is as wide as it should be again at Scale 2 and above; before,
+  it was too narrow and showed only on one side. On macOS edges are also smoother at these scales.
+- The anime and story movies fill the screen: the black bars stored inside them are cut off, and with Widescreen on the
+  picture is no longer stretched flat. The ending keeps its bars, because the staff roll uses the whole picture. With
+  the `pcsx2` renderer the shape is right but the bars stay.
+- Steam Deck and other AMD graphics: with the Vulkan renderer the movies showed only a strip at the left edge of the
+  screen.
+- Linux: the launcher could stay on an empty page and then say "The launcher did not answer" when its page was slow to
+  finish loading.
+- Widescreen: labels the game keeps hidden off the screen in battle, such as "Default" on the left and the enemy's name at
+  the top right, no longer show at the edges of the picture.
+- Frame rate "No limit" (Native renderer) showed only about 60 pictures a second; it now shows as many as Auto on your
+  monitor.
+- A frame rate set higher than the monitor can show, such as 120 on a 60 Hz screen, no longer drops the picture to about
+  30 frames a second on slower graphics.
+- Sheridan: the hangar scene after the Albiore returns could stand still for good when the party walks to the lift (the
+  music kept playing). It now plays to the end, and a save state made while it stood still now plays on too.
+- Frame rates above 60 (Native renderer): after a busy moment, such as a big battle, the game could stay about a tenth
+  of a second behind your input and lose the in-between pictures until you left the scene. It now catches up right away.
+
 ## 0.5.0 - 2026-12-15
 
 ### Added

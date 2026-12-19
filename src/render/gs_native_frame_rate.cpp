@@ -1076,6 +1076,7 @@ namespace toa::render
                     hz = h;
             }
             m_c.periodMs = hz > 0.0 ? 1000.0 / hz : 0.0;
+            m_budget.FollowDisplayWhenUnlocked(true); // hz-over-1218 B2: unlocked follows a known display rate
             m_c.spaceMs = m_budget.Spacing(m_c.periodMs, hostDisplayRefreshHz(), msNow());
             static const char *tlogPath = std::getenv("PS2X_FRAME_RATE_TLOG");
             if (tlogPath && *tlogPath && !m_c.tlog)
@@ -1268,9 +1269,11 @@ namespace toa::render
                 else
                     WarpHold(target);
                 c.t = t;
-                ++frameShows;
+                const uint32_t skips0 = toa::render::warpShowSkips().load(std::memory_order_relaxed);
                 const double s0 = msNow();
                 m_sink.WarpShow(request, t);
+                if (toa::render::warpShowSkips().load(std::memory_order_relaxed) == skips0)
+                    ++frameShows; // boss-delay-1217: only a show the device took (else the real picture is not hidden behind it)
                 const double presented = msNow();
                 ++m_log.presents;
                 const double done = c.Now();
@@ -1589,7 +1592,7 @@ namespace toa::render
             {
                 // Fast-forward: at most ~60 presents a second.
                 const double now = msNow();
-                if (now - m_ffLastPresent < 16.0)
+                if (now - m_ffLastPresent < ps2x::ff::presentGapMs())
                 {
                     m_realFfSkipped = !between;
                     m_passStart = -1.0;
@@ -2279,6 +2282,7 @@ namespace toa::render
                         hz = h;
                 }
                 m_c.periodMs = hz > 0.0 ? 1000.0 / hz : 0.0;
+                m_budget.EndWidening(msNow()); // hz-over-1218: the old rate's guard widening ends with it
                 m_c.spaceMs = m_budget.Spacing(m_c.periodMs, hostDisplayRefreshHz(), msNow());
                 std::fprintf(stderr, "[gs] native frame rate %u: set in the settings panel, present period %.3f ms\n", live, m_c.periodMs);
             }
@@ -2309,7 +2313,7 @@ namespace toa::render
                 if (cooked60() && m_cooked)
                     ps2xGsRequestCooked(false); // this path takes the raw stream
                 InterpFlush();
-                if (self && !(ps2x::ff::active() && msNow() - m_ffLastPresent < 16.0))
+                if (self && !(ps2x::ff::active() && msNow() - m_ffLastPresent < ps2x::ff::presentGapMs()))
                 {
                     m_ffLastPresent = msNow();
                     realPresent(regs);
@@ -2353,7 +2357,7 @@ namespace toa::render
             const double presentStart = msNow();
             if (ps2x::ff::active())
             {
-                if (presentStart - m_ffLastPresent < 16.0)
+                if (presentStart - m_ffLastPresent < ps2x::ff::presentGapMs())
                     return;
                 m_ffLastPresent = presentStart;
             }

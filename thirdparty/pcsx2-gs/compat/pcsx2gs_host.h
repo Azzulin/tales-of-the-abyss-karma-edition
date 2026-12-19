@@ -25,4 +25,6 @@ namespace pcsx2gs
     // screen dimmed with dimRgba (R in the low byte); rgba = NULL hides it. Thread-safe; the data is copied.
     void SetPanel(const uint8_t *rgba, uint32_t width, uint32_t height, int32_t x, int32_t y, uint32_t dimRgba);
     void MenuInput(const Pcsx2GsMenuInput *input);
+    // The save icon (pcsx2gs_set_save_icon, ps2_save_icon.h): drawn by RenderOSD while on. Thread-safe.
+    void SetSaveIcon(bool on);
 }

@@ -38,3 +38,6 @@ add_custom_command(TARGET toa_launcher_mac POST_BUILD
 # cheats-jp: both built-in lists (cheats_list.h builtinTextJp), the page shows the chosen release's.
 target_compile_definitions(toa_launcher_mac PRIVATE TOA_CHEATS_BOTH_LISTS)
 target_sources(toa_launcher_mac PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../src/cheats_crc_jp.cpp) # the JP page marks files made for another disc
+# Import PCSX2 saves: the save formats are the game's own header, built for each release.
+target_sources(toa_launcher_mac PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../save_import.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../save_import_jp.cpp)
+target_include_directories(toa_launcher_mac PRIVATE "${CMAKE_SOURCE_DIR}/runtime/ps2xIOP/include")

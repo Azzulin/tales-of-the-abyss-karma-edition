@@ -15,6 +15,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -23,12 +24,18 @@
 #include <iostream>
 #include <mutex>
 #include <optional>
+#include <thread>
 #include <variant>
 
 void saveVuState(VU1Interpreter &vu, ps2x::state::Writer &out);
 void loadVuState(VU1Interpreter &vu, ps2x::state::Reader &in);
 void saveSyscallHostState(ps2x::state::Writer &out);
 void loadSyscallHostState(ps2x::state::Reader &in, uint8_t *rdram);
+
+namespace ps2x::iop::detail
+{
+    void dropCardSave(); // iop_memcard.h
+}
 
 namespace ps2x::savestate
 {
@@ -48,6 +55,7 @@ namespace ps2x::savestate
         {
             bool load = false;
             std::filesystem::path path;
+            SaveOptions options;
         };
 
         struct Registry
@@ -64,6 +72,9 @@ namespace ps2x::savestate
         };
 
         std::atomic<LoadCheckFn> s_loadCheck{nullptr};
+        std::atomic<FieldHookFn> s_fieldHook{nullptr};
+        std::atomic<const char *(*)()> s_saveBlocker{nullptr};
+        std::atomic<SaveCheckFn> s_saveCheck{nullptr};
 
         Registry &registry()
         {
@@ -108,11 +119,18 @@ namespace ps2x::savestate
 
         void post(Request request)
         {
-            Registry &r = registry();
-            std::lock_guard<std::mutex> lock(r.mutex);
-            r.request = std::move(request);
-            r.deferred = 0u;
-            s_requestPending.store(true, std::memory_order_release);
+            std::optional<Request> replaced;
+            {
+                Registry &r = registry();
+                std::lock_guard<std::mutex> lock(r.mutex);
+                replaced = std::move(r.request);
+                r.request = std::move(request);
+                r.deferred = 0u;
+                s_requestPending.store(true, std::memory_order_release);
+            }
+            // A request still waiting is replaced by the newer one (as before); its owner hears that it was not written.
+            if (replaced && replaced->options.done)
+                replaced->options.done(false, "replaced by a newer save or load request");
         }
 
         void notify(const std::string &text, float seconds = 2.5f)
@@ -123,6 +141,153 @@ namespace ps2x::savestate
             r.message = text;
             r.messageTime = std::chrono::steady_clock::now();
             r.messageSeconds = seconds;
+        }
+
+        // The writer thread. One job at a time: the EE posts a built state only while no write runs
+        // (serviceStateRequests defers a save or load until then), so it never waits for the disk. The buffer of the
+        // last written state is kept (cleared, capacity kept) and handed back for the next one: no regrowth and no
+        // fresh pages on the EE thread after the first save.
+        class StateWriter
+        {
+        public:
+            ~StateWriter() { stop(); }
+
+            [[nodiscard]] bool busy() const noexcept { return m_busy.load(std::memory_order_acquire); }
+
+            bool iconVisible() const
+            {
+                if (busy())
+                    return true;
+                std::lock_guard<std::mutex> lock(m_mutex);
+                return m_lastStart != std::chrono::steady_clock::time_point{} &&
+                       std::chrono::steady_clock::now() - m_lastStart < std::chrono::duration<double>(kSaveIconMinSeconds);
+            }
+
+            // The buffer to build the next state into (empty; capacity of the last state).
+            std::vector<uint8_t> takeBuffer()
+            {
+                std::lock_guard<std::mutex> lock(m_mutex);
+                std::vector<uint8_t> buffer;
+                buffer.swap(m_spare);
+                buffer.clear();
+                return buffer;
+            }
+
+            void submit(std::filesystem::path path, std::vector<uint8_t> data, SaveOptions options, uint64_t field)
+            {
+                std::lock_guard<std::mutex> lock(m_mutex);
+                if (!m_thread.joinable())
+                    m_thread = std::thread([this] { run(); });
+                m_job = Job{std::move(path), std::move(data), std::move(options), field};
+                m_busy.store(true, std::memory_order_release);
+                m_lastStart = std::chrono::steady_clock::now();
+                m_cv.notify_all();
+            }
+
+            void flush()
+            {
+                std::unique_lock<std::mutex> lock(m_mutex);
+                m_cv.wait(lock, [this] { return !m_job && !m_busy.load(std::memory_order_acquire); });
+            }
+
+        private:
+            struct Job
+            {
+                std::filesystem::path path;
+                std::vector<uint8_t> data;
+                SaveOptions options;
+                uint64_t field = 0u;
+            };
+
+            void stop()
+            {
+                {
+                    std::lock_guard<std::mutex> lock(m_mutex);
+                    m_stop = true;
+                    m_cv.notify_all();
+                }
+                if (m_thread.joinable())
+                    m_thread.join(); // a job still queued is written first (run() empties the queue before it ends)
+            }
+
+            void run()
+            {
+                for (;;)
+                {
+                    Job job;
+                    {
+                        std::unique_lock<std::mutex> lock(m_mutex);
+                        m_cv.wait(lock, [this] { return m_job.has_value() || m_stop; });
+                        if (!m_job)
+                            return;
+                        job = std::move(*m_job);
+                        m_job.reset();
+                    }
+                    std::string error;
+                    const bool ok = write(job, error);
+                    if (ok && !job.options.quiet)
+                        notify("State saved (field " + std::to_string(job.field) + ")");
+                    else if (!ok)
+                        notify(std::string("Save failed: ") + error);
+                    if (job.options.done)
+                    {
+                        try
+                        {
+                            job.options.done(ok, error);
+                        }
+                        catch (const std::exception &e)
+                        {
+                            std::cerr << "[savestate] save callback failed: " << e.what() << std::endl;
+                        }
+                    }
+                    std::lock_guard<std::mutex> lock(m_mutex);
+                    m_spare = std::move(job.data);
+                    m_busy.store(false, std::memory_order_release);
+                    m_cv.notify_all();
+                }
+            }
+
+            static bool write(const Job &job, std::string &error)
+            {
+                try
+                {
+                    std::error_code ec;
+                    if (job.path.has_parent_path())
+                        std::filesystem::create_directories(job.path.parent_path(), ec);
+                    const std::filesystem::path temp = job.path.string() + ".tmp";
+                    {
+                        std::ofstream file(temp, std::ios::binary | std::ios::trunc);
+                        file.write(reinterpret_cast<const char *>(job.data.data()), static_cast<std::streamsize>(job.data.size()));
+                        file.close();
+                        if (!file)
+                            throw ps2x::state::Error("could not write " + temp.string());
+                    }
+                    std::filesystem::rename(temp, job.path, ec);
+                    if (ec)
+                        throw ps2x::state::Error("could not replace " + job.path.string() + ": " + ec.message());
+                    return true;
+                }
+                catch (const std::exception &e)
+                {
+                    error = e.what();
+                    return false;
+                }
+            }
+
+            mutable std::mutex m_mutex;
+            std::condition_variable m_cv;
+            std::optional<Job> m_job;
+            std::vector<uint8_t> m_spare;
+            std::atomic<bool> m_busy{false};
+            std::chrono::steady_clock::time_point m_lastStart{};
+            bool m_stop = false;
+            std::thread m_thread;
+        };
+
+        StateWriter &stateWriter()
+        {
+            static StateWriter instance;
+            return instance;
         }
 
         template <size_t I = 0, typename V>
@@ -140,6 +305,11 @@ namespace ps2x::savestate
                 throw ps2x::state::Error("state variant index out of range");
             }
         }
+    }
+
+    void registerSaveCheck(SaveCheckFn check)
+    {
+        s_saveCheck.store(check, std::memory_order_release);
     }
 
     void registerLoadCheck(LoadCheckFn check)
@@ -185,6 +355,16 @@ namespace ps2x::savestate
         r.elfDigest = digestText(sha1Hex) ? std::move(sha1Hex) : std::string();
     }
 
+    void registerFieldHook(FieldHookFn hook)
+    {
+        s_fieldHook.store(hook, std::memory_order_release);
+    }
+
+    void setSaveBlocker(const char *(*reason)())
+    {
+        s_saveBlocker.store(reason, std::memory_order_release);
+    }
+
     void registerExtension(std::string name, SaveFn save, LoadFn load)
     {
         Registry &r = registry();
@@ -224,12 +404,56 @@ namespace ps2x::savestate
 
     void requestSave(std::filesystem::path path)
     {
-        post(Request{false, std::move(path)});
+        post(Request{false, std::move(path), {}});
+    }
+
+    void requestSave(std::filesystem::path path, SaveOptions options)
+    {
+        post(Request{false, std::move(path), std::move(options)});
+    }
+
+    namespace
+    {
+        std::atomic<bool (*)()> s_iconSource{nullptr};
+        std::atomic<int64_t> s_iconSourceSince{0}; // steady ns when the source last turned true (0: false)
+    }
+
+    void setIconSource(bool (*source)())
+    {
+        s_iconSource.store(source, std::memory_order_release);
+    }
+
+    bool saveIconVisible()
+    {
+        if (stateWriter().iconVisible())
+            return true;
+        bool (*source)() = s_iconSource.load(std::memory_order_acquire);
+        if (!source)
+            return false;
+        const int64_t now = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                std::chrono::steady_clock::now().time_since_epoch()).count();
+        int64_t since = s_iconSourceSince.load(std::memory_order_relaxed);
+        if (source())
+        {
+            if (since == 0)
+                s_iconSourceSince.compare_exchange_strong(since, now, std::memory_order_relaxed);
+            return true;
+        }
+        if (since != 0 && now - since < static_cast<int64_t>(kSaveIconMinSeconds * 1e9))
+            return true;
+        if (since != 0)
+            s_iconSourceSince.store(0, std::memory_order_relaxed);
+        return false;
+    }
+
+    void flushWrites()
+    {
+        stateWriter().flush();
     }
 
     void requestLoad(std::filesystem::path path)
     {
-        post(Request{true, std::move(path)});
+        post(Request{true, std::move(path), {}});
     }
 
     void requestQuickSave()
@@ -752,6 +976,16 @@ bool EeScheduler::serviceStateRequests()
         }
     }
     const uint64_t field = m_vsyncTick;
+    // This runs on every pass of the EE loop; the field hook once per field.
+    if (const FieldHookFn hook = s_fieldHook.load(std::memory_order_acquire))
+    {
+        static uint64_t hookField = ~0ull;
+        if (field != hookField)
+        {
+            hookField = field;
+            hook(field, m_runtime.m_memory.getRDRAM());
+        }
+    }
     // [se-diag] (finding 020): twice a second look at the sound stream slots (EE 0x608320, 7 x 0x24 bytes, status in the
     // low 5 bits: 4 = waiting for an SPU2 transfer) and at the transfer high-water mark 0x5D7D08. A mark above any bank,
     // or a slot at status 4 for 30 s, fires the diagnostic once.
@@ -824,6 +1058,10 @@ bool EeScheduler::serviceStateRequests()
     if (!request && !holdWanted)
         return false;
     const bool loading = request && request->load;
+    // A state file is still being written: a save waits for it (one job at a time), and so does a load
+    // (it could read the file before the new one is in place). The EE runs on meanwhile; the request stays.
+    if (request && stateWriter().busy())
+        return false;
 
     PS2Memory &mem = m_runtime.m_memory;
     // The IOP worker thread may have effects for the EE still deferred (SIF commands, EE memory writes). Deliver them
@@ -845,6 +1083,10 @@ bool EeScheduler::serviceStateRequests()
         else if (item.resumeCompletion || item.wait.completion)
             blocker = "thread " + std::to_string(id) + " waits on a host completion";
     }
+    if (blocker.empty() && request && !loading)
+        if (const SaveCheckFn check = s_saveCheck.load(std::memory_order_acquire))
+            if (const char *busy = check())
+                blocker = busy;
     if (blocker.empty())
     {
         ps2x::asyncvif::sync(mem, ps2x::asyncvif::WaitSite::SaveState);
@@ -859,6 +1101,9 @@ bool EeScheduler::serviceStateRequests()
         // A memory card operation still running on the IOP (its completion is not in the file).
         else if (!loading && m_runtime.m_iopSubsystem && m_runtime.m_iopSubsystem->hasPendingRpc())
             blocker = "IOP RPC pending";
+        else if (const auto reason = loading ? nullptr : s_saveBlocker.load(std::memory_order_acquire))
+            if (const char *text = reason())
+                blocker = text;
     }
     if (!blocker.empty())
     {
@@ -911,6 +1156,7 @@ bool EeScheduler::serviceStateRequests()
         try
         {
             ps2x::state::Writer out;
+            out.data() = stateWriter().takeBuffer();
             uint64_t magic = kMagic;
             uint32_t version = kVersion;
             uint64_t tick = field;
@@ -935,7 +1181,7 @@ bool EeScheduler::serviceStateRequests()
                 }
             }
             out.section(ps2x::state::fourcc("END "));
-            std::vector<uint8_t> file = out.data();
+            std::vector<uint8_t> file = std::move(out.data());
             {
                 Registry &r = registry();
                 std::lock_guard<std::mutex> lock(r.mutex);
@@ -946,24 +1192,15 @@ bool EeScheduler::serviceStateRequests()
                     file.insert(file.end(), kFooterEnd, kFooterEnd + sizeof kFooterEnd);
                 }
             }
-            std::error_code ec;
-            if (path.has_parent_path())
-                std::filesystem::create_directories(path.parent_path(), ec);
-            const std::filesystem::path temp = path.string() + ".tmp";
-            {
-                std::ofstream stream(temp, std::ios::binary | std::ios::trunc);
-                stream.write(reinterpret_cast<const char *>(file.data()), static_cast<std::streamsize>(file.size()));
-                if (!stream)
-                    throw ps2x::state::Error("could not write " + temp.string());
-            }
-            std::filesystem::rename(temp, path, ec);
-            if (ec)
-                throw ps2x::state::Error("could not replace " + path.string() + ": " + ec.message());
-            notify("State saved (field " + std::to_string(field) + ")");
+            // The bytes are complete here (anything appended to a state belongs above this line, on the EE thread);
+            // the writer thread only puts them into the file.
+            stateWriter().submit(path, std::move(file), request->options, field);
         }
         catch (const std::exception &error)
         {
             notify(std::string("Save failed: ") + error.what());
+            if (request->options.done)
+                request->options.done(false, error.what());
         }
         finish();
         return false;
@@ -1070,5 +1307,6 @@ bool EeScheduler::serviceStateRequests()
     publishSnapshotNow();
     notify("State loaded (field " + std::to_string(m_vsyncTick) + ")");
     ps2x::hold::noteStateLoaded();
+    ps2x::iop::detail::dropCardSave();
     return true;
 }

@@ -24,6 +24,13 @@ namespace toa::render
         static std::atomic<double> value{-1.0};
         return value;
     }
+    // boss-delay-1217: warp shows (PresentMerge::warp = 2) that did not reach the window (left out, timed out, failed); GS thread only. The
+    // wrapper counts a show of a frame only when this did not move, so a frame whose in-betweens were all left out still gets its real picture.
+    inline std::atomic<uint32_t> &warpShowSkips()
+    {
+        static std::atomic<uint32_t> value{0};
+        return value;
+    }
     // fps-cap-1214 D1 (PS2X_PRESENT_GRID, default 1): the frame rate's present spacing for the next show, or < 0 (no grid: the device's
     // minimum gap only, as before; toa.ini unlocked has no spacing). Set by the wrapper with the target, taken by the device with it.
     inline std::atomic<double> &warpShowGap()

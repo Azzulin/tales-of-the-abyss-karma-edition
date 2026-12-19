@@ -3760,7 +3760,15 @@ namespace toa::render
             return true;
         };
         Texture *texture = nullptr;
-        if (known)
+        // setDecodeAhead: the texels of this version went in with an earlier texture's.
+        const bool ahead = known && gpu && found->second.aheadVersion != 0u && found->second.aheadVersion == version;
+        if (ahead)
+        {
+            texture = found->second.texture.get();
+            found->second.aheadWaste = 0u;
+            ++m_stats.aheadUsed;
+        }
+        else if (known)
         {
             // In order: the draws before read the old texels (or a spare takes the new ones while kept draws read them).
             texture = refillTexture(found->second, !texels.empty() || gpu || whole);
@@ -3798,7 +3806,7 @@ namespace toa::render
                 m_scaledPeak = std::max(m_scaledPeak, held);
             }
         }
-        if (gpu)
+        if (gpu && !ahead)
         {
             closeUnless(EndDecode, nullptr); // not a texture the kept draws read (refillTexture)
             if (!uploadMirror(pages))
@@ -3846,6 +3854,9 @@ namespace toa::render
             ++m_stats.decodeWhy[decodeWhy];
             if (decodeWhy == 1u)
                 ++m_stats.decodeMemoryBy[memoryBy & 3u];
+            if (m_decodeAhead && !m_scopeDefer && known && partCount == 0u && bandCount == 1u && decodeWhy == 1u &&
+                memoryBy == GSMemory::ByGpu && isIndexedPsm(t.psm) && !decodeAhead(key, op))
+                return nullptr;
         }
         if (partCount)
         {
@@ -3877,6 +3888,7 @@ namespace toa::render
         slot.used = m_field;
         slot.pages = pages;
         slot.version = version;
+        slot.aheadVersion = 0u;
         slot.partCount = partCount;
         for (uint32_t i = 0; i < kTexelSources; ++i)
             slot.parts[i] = i < partCount ? CachedTexture::Part{parts[i].target->id, parts[i].target->version, parts[i].area} : CachedTexture::Part{};
@@ -3907,6 +3919,53 @@ namespace toa::render
         if (g_drawTrace.on)
             traceTextureInfo(st, parts, partCount, wms, wmt, slot.scale, false, gpu, decode && !gpu, bandCount, slot.storage, whole);
         return texture;
+    }
+
+    bool GSRenderer::decodeAhead(const std::vector<uint64_t> &key, GsMemoryOp op)
+    {
+        // The scope is closed and the pending primitive recorded (the decode before this one): no draw still to be
+        // recorded reads these textures' old texels.
+        constexpr uint64_t kFresh = 8u;      // fields since a draw last read it
+        constexpr uint8_t kWasteMax = 3u;    // decoded for nothing that often in a row: left to its draw from then on
+        std::bitset<512> dirty;
+        for (const auto &target : m_targets)
+            dirty |= target->dirty;
+        dirty |= m_memory.maskedPages();
+        uint32_t count = 0;
+        for (auto &[other, slot] : m_textures)
+        {
+            // The key is the place (tbp0), then everything the decode depends on: the size, the format, the palette.
+            if (other.size() != key.size() || other[0] == key[0] || !std::equal(key.begin() + 1, key.end(), other.begin() + 1))
+                continue;
+            if (!slot.storage || slot.scale != 1u || slot.partCount != 0u || !slot.decoded || m_field - slot.used > kFresh || slot.aheadWaste >= kWasteMax)
+                continue;
+            const uint64_t version = m_memory.version(slot.pages);
+            if (version == slot.version || version == slot.aheadVersion || (slot.pages & dirty).any())
+                continue; // up to date, or a store or merge into its pages is still to come
+            bool ready = true;
+            for (uint32_t page = 0; page < 512u && ready; ++page)
+                ready = !slot.pages[page] || m_mirrorVersion[page] == m_memory.pageVersion(page); // nothing to upload first
+            if (!ready)
+                continue;
+            if (slot.aheadVersion != 0u)
+                ++slot.aheadWaste;
+            op.image = slot.texture.get();
+            op.constants.block = static_cast<uint32_t>(other[0]);
+            if (!m_device.gsMemoryOp(op))
+            {
+                m_error = m_device.error();
+                return false;
+            }
+            slot.aheadVersion = version;
+            ++m_stats.decodesAhead;
+            ++count;
+        }
+        if (count > m_aheadMost)
+        {
+            m_aheadMost = count;
+            std::fprintf(stderr, "[gs] native decode ahead: field %llu, %u textures decoded with one\n", static_cast<unsigned long long>(m_field), count);
+        }
+        return true;
     }
 
     void GSRenderer::textureFlush()

@@ -1,5 +1,6 @@
 #include "cheats.h"
 #include "cheats_list.h"
+#include "mult_cheats.h"
 
 #include "ps2_runtime.h"
 #include "runtime/ps2_pnach.h"
@@ -75,6 +76,8 @@ void install(PS2Runtime &runtime, const Section *section, const fs::path &dataDi
     }
     if (!section)
         return;
+    installMultipliers(runtime, *section); // not patches: on their own, also with both lists empty
+    installNoEncounters(runtime, *section);
     const auto value = [section](const char *key)
     {
         const auto it = section->find(key);

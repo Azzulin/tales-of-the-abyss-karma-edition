@@ -113,6 +113,37 @@ inline Verdict judge(uint32_t &hist, const Window &w, Visit &visit)
     return v;
 }
 
+// entry60 (GitHub issue 20): how the field starts after a map change, a state load, a battle or a menu. Before, every entry
+// ran 60 + 60 ticks at 30 (4 s). Resume: the same visit, at 60 when the field was left: 60 from the first field frame (after
+// kCalmFast calm ticks when that frame is a load hitch). Known: a map with a measured good cost at 60 (field60_learn.h
+// `need`): 60 after kCalmFast calm ticks. First: the settle ends after kCalmFirst calm ticks (at most the old 60), then a
+// window of kFirstWindow ticks; a short window over the limit goes on to the full 60 before it decides.
+// `barred`: the last fast entry on this map fell back within kFastFallS: this entry is a first visit.
+enum class Entry { First, Known, Resume };
+constexpr int kCalmFast = 4, kCalmFirst = 8, kFirstWindow = 20, kFullWindow = 60;
+constexpr double kCalmMs = 36.0;      // a 30-tick frame without a hitch (33.4 ms)
+constexpr double kFastFallS = 5.0;
+constexpr int kCleanWindows = 5;      // good 60 windows in a row that make a map known
+// The sound queue before an entry steps up: a load drains it (PC 12-17: the manor stepped up 0.11 s after a load, queue 6 ms,
+// an underrun). It is back at kQueueReadyMs (a 30-tick frame's sound and a pull of the sound card; a healthy field holds
+// 45-60) or 2/3 of a smaller target. Waits at most kQueueWaitS from the moment the entry would have stepped up.
+constexpr double kQueueReadyMs = 40.0, kQueueWaitS = 1.0;
+inline double queueReady(double targetMs) { return targetMs * 2.0 / 3.0 < kQueueReadyMs ? targetMs * 2.0 / 3.0 : kQueueReadyMs; }
+inline bool queueWaits(double queuedMs, double targetMs, double waitedS)
+{
+    return targetMs > 0.0 && queuedMs < queueReady(targetMs) && waitedS < kQueueWaitS; // target 0: no sound yet
+}
+inline Entry pickEntry(bool barred, bool sameVisitAt60, double need, double limit)
+{
+    if (barred)
+        return Entry::First;
+    if (sameVisitAt60)
+        return Entry::Resume;
+    return need > 0.0 && need <= limit ? Entry::Known : Entry::First;
+}
+// One 30-tick frame: its host period and the EE's work in it. Counts calm ticks in a row.
+inline int calmTicks(int run, double ms, double work, double limit) { return ms <= kCalmMs && work <= limit ? run + 1 : 0; }
+
 // The l28 form (no warm-up counters kept by the caller).
 inline Verdict judge(uint32_t &hist, const Window &w)
 {
@@ -133,5 +164,119 @@ inline const char *whyName(Why y)
     case Why::WarmUnderrun: return "warm-up underrun";
     default: return "none";
     }
+}
+// relock-1217: a map that fell back with a lock-worthy fall (two confirmed ones in a visit, or a GS-bound one) is parked at 30
+// and tried again in the same session: kTryFirstS after the fall, then twice as long after every failed try, up to kTryMaxS.
+// The time runs on outside the map. A try also needs kTryCalm calm 30-tick windows in a row (calm30) and, where the GPU time
+// is known, room for twice the picture (room); in a battle, a scene or a load no window counts. Without GPU times the wait is
+// kTryMaxS from the kBlindTries-th failed try on: calm windows at 30 prove little there. Until kTryStrict clean windows a try
+// ends at its kLateMax + 1st late frame, its first underrun or a late window (tryEnds, trialFails), so a map that cannot hold 60
+// shows less than one bad second per try. Only
+// kKeepFails falls in one session keep the map for the next session: there its first entry is already a try (strict also
+// in the warm-up), one per session; after it the normal waits. kClearS at 60 without a fall-back forgets it all.
+constexpr double kTryFirstS = 60.0, kTryMaxS = 480.0, kClearS = 120.0;
+constexpr int kTryCalm = 3, kTryStrict = 10, kKeepFails = 3, kBlindTries = 3;
+constexpr int kCalmLateMax = 2;       // 30-tick frames over kCalm30Ms in a calm window
+constexpr double kCalm30Ms = 36.0;
+constexpr double kRoomMax = 0.9;      // the GPU's predicted busy share at 60
+
+struct Park
+{
+    int fails = 0;        // lock-worthy falls since the last clean stretch, this session
+    double readyAt = 0.0; // seconds on the caller's clock: no try before it
+    double clean = 0.0;   // seconds at 60 since the last fall-back
+    bool kept = false;    // in the learn file
+    int triesFailed = 0;  // tries that fell inside their strict windows, this session
+    bool entryTried = false, held = false; // a kept map's entry try was made; a try got through its strict windows
+};
+inline double tryWait(int fails)
+{
+    double s = kTryFirstS;
+    for (int i = 1; i < fails && s < kTryMaxS; ++i)
+        s *= 2.0;
+    return s < kTryMaxS ? s : kTryMaxS;
+}
+// The map's next run at 60 is a try: it fell back here in this session, or an earlier session kept it.
+inline bool trying(const Park &p) { return p.fails > 0 || p.kept; }
+// At an entry: the map waits at 30 for its time (else a kept map's entry try, or a kept map that held its try).
+inline bool parkWaits(const Park &p) { return p.fails > 0 || (p.entryTried && !p.held); }
+// A lock-worthy fall, or any judged fall-back of a try. Returns whether the map is now kept for the next session.
+inline bool parkFall(Park &p, double now, bool gpuKnown)
+{
+    if (trying(p) && !p.held)
+        ++p.triesFailed; // a fall after a try that held is not a failed try
+    ++p.fails;
+    p.held = false;
+    p.clean = 0.0;
+    p.readyAt = now + (!gpuKnown && p.triesFailed >= kBlindTries ? kTryMaxS : tryWait(p.fails));
+    if (p.fails >= kKeepFails)
+        p.kept = true;
+    return p.kept;
+}
+// The entry try of a kept map steps up: one per session; left before it held, the map waits like after a fall.
+inline void parkEntryTry(Park &p, double now)
+{
+    if (p.fails == 0 && p.kept && !p.entryTried)
+    {
+        p.entryTried = true;
+        p.readyAt = now + kTryFirstS;
+    }
+}
+// A window at 60 without a fall-back. Returns true once the clean stretch is over: the caller forgets the map's park.
+inline bool parkClean(Park &p, double seconds) { return (p.clean += seconds) >= kClearS; }
+// A try's first windows: a late window, a sound problem or double frames end it (judge() would still let one pass).
+inline bool trialFails(const Window &w) { return !w.stall && (w.late > kLateMax || w.mean > kMeanMax || w.audio || w.hitches >= kHitchMax); }
+// Inside a try's window, frame by frame: it ends now.
+inline bool tryEnds(int late, int hitches, bool underrun) { return late > kLateMax || hitches >= kHitchMax || underrun; }
+inline bool calm30(int late30, bool soundBad) { return late30 <= kCalmLateMax && !soundBad; }
+// Busy shares of the GPU at 30: the pictures (one per tick) and the presents (one per refresh, the same at 60). No numbers: room.
+inline double share60(double flightShare, double presentShare) { return flightShare < 0.0 ? -1.0 : 2.0 * flightShare + presentShare; }
+inline bool room(double flightShare, double presentShare, double limit = kRoomMax) { return share60(flightShare, presentShare) <= limit; }
+
+// The forced try: a map held at 30 only by a prediction (the EE's need at 60, or the GPU's share for a parked map) cannot
+// correct what it learned, as that only moves at 60. So kTryFirstS after the first refusal, then twice as long after every
+// failed one up to kTryMaxS, it gets one strict try whatever the prediction says, after kTryCalm windows at 30 without one late
+// frame or underrun (forceCalm). The time runs on outside the map. A failed one counts toward no lock and teaches nothing; one
+// that holds corrects what the map learned (field60_learn.h learnHeld), and no prediction holds the map until its next fall.
+struct Hold
+{
+    double since = -1.0, readyAt = -1.0; // the first refusal and the forced try's time; < 0 = not held
+    int fails = 0;
+    bool proven = false;
+};
+inline void holdStarts(Hold &h, double now)
+{
+    if (h.readyAt < 0.0)
+        h.since = now, h.readyAt = now + tryWait(h.fails + 1);
+}
+inline void holdEnds(Hold &h) { h.since = h.readyAt = -1.0; } // the map steps up
+inline bool forceReady(const Hold &h, double now, int calmWindows) { return h.readyAt >= 0.0 && now >= h.readyAt && calmWindows >= kTryCalm; }
+inline void forceFell(Hold &h, double now)
+{
+    ++h.fails;
+    h.proven = false;
+    holdEnds(h);
+    holdStarts(h, now);
+}
+inline void forceHeld(Hold &h)
+{
+    h.fails = 0;
+    h.proven = true;
+}
+inline bool forceCalm(int late30, bool underrun) { return calm30(late30, underrun); } // as calm as a normal try needs (PC: 0-3 frames over 36 ms)
+// GitHub #23: scripted scenes that never end at 60 game ticks stay at 30 while they run (map + story step of the
+// event). Sheridan hangar MEI_I06 (map 395) at story 2021070: at 60 the party's walk to the lift after the old man's
+// line never finishes (the scene stood still for minutes while the game ran); at 30 it ends and the story moves on.
+struct Hold30
+{
+    uint32_t map, story;
+};
+constexpr Hold30 kHold30[] = {{395u, 2021070u}};
+inline bool hold30(uint32_t map, uint32_t story)
+{
+    for (const Hold30 &h : kHold30)
+        if (h.map == map && h.story == story)
+            return true;
+    return false;
 }
 } // namespace toa::field60::rules

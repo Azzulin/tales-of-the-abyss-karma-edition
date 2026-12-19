@@ -1,6 +1,7 @@
 #include "runtime/ps2_async_vif.h"
 #include "runtime/ps2_memory.h"
 #include "runtime/ee_scheduler.h"
+#include "runtime/ps2_fast_forward.h"
 #include "runtime/gs/ps2_gif_arbiter.h"
 #include "runtime/gs/gs_frontend.h"
 #include "ThreadPriority.h"
@@ -1155,6 +1156,15 @@ namespace ps2x::asyncvif
     bool settleInband(uint64_t dispfb1, uint64_t dispfb2)
     {
         if ((flipInbandMode() & 2u) == 0u || t_onWorker)
+            return true;
+        // A cutscene skip shows nothing new: the VSync goes out with the registers as they are, the EE does not wait. Its
+        // lead stays bounded by queueDisplayWrite (one flip). TOA_CUTSCENE_SKIP_SETTLE=0 (tests): it waits.
+        static const bool noSettle = []
+        {
+            const char *v = std::getenv("TOA_CUTSCENE_SKIP_SETTLE");
+            return !(v && *v == '0');
+        }();
+        if (noSettle && ps2x::ff::skipping())
             return true;
         // Called once per field on the EE thread (GS::vblank), so the window below has a single user.
         struct Window

@@ -1,8 +1,10 @@
 #include "port_overlay.h"
 
 #include "panel_raster.h"
+#include "ps2_save_icon.h"
 
 #include "../../launcher/config.h"
+#include "../cutscene_skip.h"
 #include "../render/live_knobs.h"
 #include "../render/native_present.h"
 #include "../render/render_device.h"
@@ -10,9 +12,11 @@
 #include "runtime/gs/gs_live_backend.h"
 #include "runtime/gs/gs_pcsx2_backend.h"
 #include "runtime/gs/gs_threaded_backend.h"
+#include "runtime/ps2_button_icons.h"
 #include "runtime/ps2_hold.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -37,6 +41,8 @@ namespace toa::overlay
         constexpr auto kNoPresentGiveUp = std::chrono::milliseconds(1500);
         constexpr uint64_t kWhiteId = (uint64_t(1) << 63) | 0x50414E01u; // far above the host's ids, not the FPS line's
         constexpr uint64_t kPanelId = (uint64_t(1) << 63) | 0x50414E02u;
+        constexpr uint64_t kSkipId = (uint64_t(1) << 63) | 0x50414E03u;   // the cutscene skip's pill
+        constexpr uint32_t kCoverColor = 0xFF000000u; // the screen while a cutscene skip runs: black (alpha top byte)
         constexpr uint32_t kDimColor = 0x73000000u; // black at 45 % (alpha in the top byte)
 
         enum Row : int
@@ -84,8 +90,26 @@ namespace toa::overlay
             std::shared_ptr<const std::vector<uint8_t>> white;
             Clock::time_point openedAt{}, representAt{};
             bool sawArea = false;
+            // The boot notice (a mode of the panel: same hold, same drawing path)
+            bool notice = false;          // the open panel is the notice
+            bool noticePending = false;   // still to show at this boot
+            int noticeTries = 0;
+            Clock::time_point noticeAt{}; // not before (first: a few seconds after start, so the game presents)
+            Clock::time_point ringAt{};
+            Clock::time_point ringClock{};
+            bool panelOff = false; // PS2X_PORT_PANEL=0: only the cutscene skip's pill
+            // the cutscene skip's pill (cutscene-skip-1214), shown while the panel is closed
+            struct Skip
+            {
+                bool on = false; // native: panelSet(true) by the pill
+                cutscene_skip::Show show = cutscene_skip::Show::None;
+                uint32_t step = ~0u; // progress in 1/100 as drawn
+                uint32_t w = 0, h = 0;
+                SkipGlyph glyph{}; // the button drawn in the ring
+            } skip;
         };
         State g;
+        std::atomic<bool> g_noticeDropped{false}; // dropAutosaveNotice(): set on the game thread, read by the tick
 
         const char *valueOr(const config::Sections &ini, const char *section, const char *key, const char *fallback)
         {
@@ -203,6 +227,8 @@ namespace toa::overlay
             std::copy(std::begin(g.value), std::end(g.value), std::begin(g.loaded));
         }
 
+        void show(const PanelImage &image, uint32_t areaW, uint32_t areaH);
+
         PanelModel model()
         {
             PanelModel m;
@@ -265,9 +291,31 @@ namespace toa::overlay
             return m;
         }
 
+
+        constexpr const char *kNoticeBody =
+            "This game uses an autosave function. Please do not close the game while the save icon is displayed.";
+        constexpr const char *kTakenBody =
+            "Save No. 50 is one of your own saves, and autosave never overwrites it. To use autosave, load that save, save it to "
+            "another slot, then delete save-049.toasave in the savedata folder.";
+
         void submit(uint32_t areaW, uint32_t areaH)
         {
-            const PanelImage image = renderPanel(model(), areaW, areaH);
+            if (g.notice)
+            {
+                NoticeModel m;
+                if (g.start.autosaveSlotTaken)
+                    m.title = "Autosave is off";
+                m.body = g.start.autosaveSlotTaken ? kTakenBody : kNoticeBody;
+                m.ring = !g.start.autosaveSlotTaken;
+                const double seconds = std::chrono::duration<double>(Clock::now() - g.ringClock).count();
+                show(renderNotice(m, areaW, areaH, seconds), areaW, areaH);
+                return;
+            }
+            show(renderPanel(model(), areaW, areaH), areaW, areaH);
+        }
+
+        void show(const PanelImage &image, uint32_t areaW, uint32_t areaH)
+        {
             if (g.pcsx2)
             {
                 if (image.width && image.rgba)
@@ -356,8 +404,58 @@ namespace toa::overlay
             }
         }
 
+        void openNotice()
+        {
+            g.open = true;
+            g.notice = true;
+            g.dirty = true;
+            g.skip = {}; // the notice takes the overlay; the skip pill is drawn again after it closes
+            ps2_save_icon::setNativeClear(0, 0, 0, 0);
+            g.drawnW = g.drawnH = 0;
+            g.sawArea = false;
+            g.openedAt = Clock::now();
+            g.ringClock = g.openedAt;
+            g.ringAt = {};
+            g.representAt = {};
+            if (!g.pcsx2)
+                render::panelSet(true);
+            hb::request(true);
+            ++g.noticeTries;
+            std::fprintf(stderr, "[autosave] notice shown\n");
+        }
+
+        // confirmed: toa.ini [Game] AutosaveNotice=shown (not again at the next starts); else it comes back later
+        void closeNotice(bool confirmed)
+        {
+            if (confirmed)
+            {
+                std::string error;
+                if (config::save(g.start.ini, {{"Game", "AutosaveNotice", g.start.autosaveSlotTaken ? "taken" : "shown"}}, error))
+                    std::fprintf(stderr, "[autosave] notice confirmed (toa.ini AutosaveNotice=%s)\n", g.start.autosaveSlotTaken ? "taken" : "shown");
+                else
+                    std::fprintf(stderr, "[autosave] notice confirmed; toa.ini not saved: %s\n", error.c_str());
+                g.noticePending = false;
+            }
+            else if (g.noticeTries >= 5)
+            {
+                g.noticePending = false;
+                std::fprintf(stderr, "[autosave] notice could not be shown (no present): left for the next start\n");
+            }
+            else
+                g.noticeAt = Clock::now() + std::chrono::seconds(5);
+            if (g.pcsx2)
+                GSPcsx2Backend::PanelShow(nullptr, 0u, 0u, 0, 0, 0u);
+            else
+                render::panelSet(false);
+            hb::request(false);
+            g.open = false;
+            g.notice = false;
+        }
+
         void openPanel(const char *by)
         {
+            g.skip = {}; // the panel takes the overlay; the pill is drawn again after it closes
+            ps2_save_icon::setNativeClear(0, 0, 0, 0);
             g.open = true;
             g.selected = 0;
             g.status.clear();
@@ -436,12 +534,207 @@ namespace toa::overlay
             return false;
         }
 
+        // The skip ring's button, from the icon set in use (the device used last in Auto); a keyboard with no single
+        // key on Triangle keeps the PlayStation glyph, as the game's own icons do.
+        SkipGlyph skipGlyph()
+        {
+            namespace bi = ps2x::btnicons;
+            SkipGlyph glyph{};
+            const bi::Set set = bi::wantedSet();
+            if (set == bi::Xbox)
+                glyph.kind = SkipGlyph::XboxY;
+            else if (set == bi::Keyboard && bi::g_labelsReady.load(std::memory_order_acquire))
+            {
+                glyph.keyLabel = bi::g_keyLabels[bi::Triangle].load(std::memory_order_relaxed);
+                if (glyph.keyLabel != 0u)
+                    glyph.kind = SkipGlyph::Key;
+            }
+            return glyph;
+        }
+
+        // The rest of a tick while the panel (or the notice) is open: footer, area, drawing.
+        PanelResult finishTick(PanelResult result, Clock::time_point now)
+        {
+            // what the footer says
+            const std::string status = hb::held() ? std::string("saved to toa.ini on close") : std::string("Pausing\xE2\x80\xA6");
+            if (status != g.status)
+            {
+                g.status = status;
+                g.dirty = true;
+            }
+            uint32_t w = 0, h = 0;
+            if (g.pcsx2 ? GSPcsx2Backend::PanelArea(w, h) : render::panelArea(w, h))
+                g.sawArea = true;
+            else if (!g.sawArea && now - g.openedAt > kNoPresentGiveUp && hb::held())
+            {
+                // held, and still no present reports an area: nothing can show the panel (a failed native renderer)
+                std::fprintf(stderr, "[panel] no native present while held: closed\n");
+                if (g.notice)
+                    closeNotice(false);
+                else
+                    closePanel();
+                return result;
+            }
+            if (w && h && (g.dirty || w != g.drawnW || h != g.drawnH))
+            {
+                submit(w, h);
+                g.drawnW = w;
+                g.drawnH = h;
+                g.dirty = false;
+                g.representAt = {};
+            }
+            if (hb::held() && now >= g.representAt)
+            {
+                represent();
+                g.representAt = now + kRepresentEvery;
+            }
+            result.open = true;
+            return result;
+        }
+
+        void skipHide()
+        {
+            if (g.pcsx2)
+                GSPcsx2Backend::PanelShow(nullptr, 0u, 0u, 0, 0, 0u);
+            else if (g.skip.on)
+            {
+                render::panelSubmit(nullptr);
+                render::panelSet(false);
+            }
+            ps2_save_icon::setNativeClear(0, 0, 0, 0);
+            g.skip = {};
+        }
+
+        // The cutscene skip's pill and cover (main thread, panel closed). Drawn again only when its state, its step
+        // (1/100) or the area changes.
+        void skipFrame()
+        {
+            using cutscene_skip::Show;
+            const cutscene_skip::Ui ui = cutscene_skip::ui();
+            if (ui.show == Show::None)
+            {
+                if (g.skip.show != Show::None || g.skip.on)
+                    skipHide();
+                return;
+            }
+            if (!g.native && !(g.pcsx2 && GSPcsx2Backend::PanelSupported()))
+                return;
+            if (!g.pcsx2 && !g.skip.on)
+            {
+                render::panelSet(true); // the presents report the area from now on
+                g.skip.on = true;
+            }
+            uint32_t w = 0, h = 0;
+            if (!(g.pcsx2 ? GSPcsx2Backend::PanelArea(w, h) : render::panelArea(w, h)) || !w || !h)
+                return; // native: the next present reports it
+            const uint32_t step = static_cast<uint32_t>(ui.progress * 100.0f + 0.5f);
+            const SkipGlyph glyph = skipGlyph();
+            if (ui.show == g.skip.show && step == g.skip.step && w == g.skip.w && h == g.skip.h && glyph.kind == g.skip.glyph.kind &&
+                glyph.keyLabel == g.skip.glyph.keyLabel)
+                return;
+            g.skip.glyph = glyph;
+            g.skip.show = ui.show;
+            g.skip.step = step;
+            g.skip.w = w;
+            g.skip.h = h;
+            const bool cover = ui.show == Show::Skipping;
+            const PanelImage image = renderSkipRing(static_cast<float>(step) / 100.0f, cover, w, h, glyph);
+            if (g.pcsx2)
+            {
+                static const uint8_t kClear[4] = {0, 0, 0, 0}; // no pill (area too small): the cover alone
+                if (image.width && image.rgba)
+                    GSPcsx2Backend::PanelShow(image.rgba->data(), image.width, image.height, static_cast<int32_t>(image.x),
+                                              static_cast<int32_t>(image.y), cover ? kCoverColor : 0u);
+                else if (cover)
+                    GSPcsx2Backend::PanelShow(kClear, 1u, 1u, 0, 0, kCoverColor);
+                else
+                    GSPcsx2Backend::PanelShow(nullptr, 0u, 0u, 0, 0, 0u);
+                return;
+            }
+            // the save icon moves above the plate while both are up (ps2_save_icon.h; PCSX2 GS does this on its side)
+            if (image.width && image.rgba)
+                ps2_save_icon::setNativeClear(image.y, image.x + image.width, w, h);
+            else
+                ps2_save_icon::setNativeClear(0, 0, 0, 0);
+            auto list = std::make_shared<render::OverlayList>();
+            list->displayWidth = static_cast<float>(w);
+            list->displayHeight = static_cast<float>(h);
+            if (!g.white)
+                g.white = std::make_shared<const std::vector<uint8_t>>(16u, uint8_t(255));
+            list->textures.push_back({kWhiteId, 1u, 2u, 2u, g.white});
+            if (image.width && image.rgba)
+                list->textures.push_back({kSkipId, ++g.version, image.width, image.height, image.rgba});
+            const auto quad = [&](uint64_t texture, float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1,
+                                  uint32_t color)
+            {
+                render::OverlayCommand command{};
+                command.clip[2] = static_cast<float>(w);
+                command.clip[3] = static_cast<float>(h);
+                command.texture = texture;
+                command.indexOffset = static_cast<uint32_t>(list->indices.size());
+                command.vertexOffset = static_cast<uint32_t>(list->vertices.size());
+                command.indexCount = 6u;
+                list->vertices.push_back({x0, y0, u0, v0, color});
+                list->vertices.push_back({x1, y0, u1, v0, color});
+                list->vertices.push_back({x1, y1, u1, v1, color});
+                list->vertices.push_back({x0, y1, u0, v1, color});
+                for (const uint16_t i : {0, 1, 2, 0, 2, 3})
+                    list->indices.push_back(i);
+                list->commands.push_back(command);
+            };
+            if (cover)
+                quad(kWhiteId, 0.0f, 0.0f, static_cast<float>(w), static_cast<float>(h), 0.5f, 0.5f, 0.5f, 0.5f, kCoverColor);
+            if (image.width && image.rgba)
+            {
+                const float x = static_cast<float>(image.x), y = static_cast<float>(image.y);
+                quad(kSkipId, x, y, x + static_cast<float>(image.width), y + static_cast<float>(image.height), 0.0f, 0.0f, 1.0f,
+                     1.0f, 0xFFFFFFFFu);
+            }
+            if (list->commands.empty() || !render::overlayValid(*list))
+            {
+                render::panelSubmit(nullptr);
+                return;
+            }
+            render::panelSubmit(std::move(list));
+        }
+
         PanelResult tick(const PanelInput &in, bool fpsVisible)
         {
+            if (g.panelOff)
+            {
+                skipFrame();
+                return PanelResult{};
+            }
             PanelResult result;
             const Clock::time_point now = Clock::now();
             g.fps = fpsVisible;
-            if (!g.open)
+            if (g.noticePending && g_noticeDropped.load(std::memory_order_acquire))
+                g.noticePending = false;
+            if (!g.open && g.noticePending && now >= g.noticeAt)
+            {
+                if (g.native || (g.pcsx2 && GSPcsx2Backend::PanelSupported()))
+                    openNotice();
+                else if (now - g.noticeAt > std::chrono::seconds(30))
+                {
+                    g.noticePending = false;
+                    std::fprintf(stderr, "[autosave] notice needs the native renderer or PCSX2 GS with the panel: not shown\n");
+                }
+            }
+            if (g.open && g.notice)
+            {
+                // OK: any confirm (Cross / Enter); nothing else closes it
+                if ((in.pressed & hb::kAccept) != 0u)
+                {
+                    closeNotice(true);
+                    return result;
+                }
+                if (now >= g.ringAt)
+                {
+                    g.dirty = true; // the ring turns
+                    g.ringAt = now + std::chrono::milliseconds(80);
+                }
+            }
+            else if (!g.open)
             {
                 // SELECT + START, nothing else, held for kComboHold (normal play never holds both that long)
                 constexpr uint32_t both = hb::kSelect | hb::kStart;
@@ -454,7 +747,10 @@ namespace toa::overlay
                     g.comboSince = now;
                 const bool comboDue = combo && !g.comboLatched && now - g.comboSince >= kComboHold;
                 if (!(in.pressed & hb::kKey) && !comboDue)
+                {
+                    skipFrame();
                     return result;
+                }
                 if (!g.native && !(g.pcsx2 && GSPcsx2Backend::PanelSupported()))
                 {
                     static bool said = false;
@@ -514,50 +810,30 @@ namespace toa::overlay
                 g.dirty = g.dirty || changed;
             }
 
-            // what the footer says
-            const std::string status = hb::held() ? std::string("saved to toa.ini on close") : std::string("Pausing\xE2\x80\xA6");
-            if (status != g.status)
-            {
-                g.status = status;
-                g.dirty = true;
-            }
-            uint32_t w = 0, h = 0;
-            if (g.pcsx2 ? GSPcsx2Backend::PanelArea(w, h) : render::panelArea(w, h))
-                g.sawArea = true;
-            else if (!g.sawArea && now - g.openedAt > kNoPresentGiveUp && hb::held())
-            {
-                // held, and still no present reports an area: nothing can show the panel (a failed native renderer)
-                std::fprintf(stderr, "[panel] no native present while held: closed\n");
-                closePanel();
-                return result;
-            }
-            if (w && h && (g.dirty || w != g.drawnW || h != g.drawnH))
-            {
-                submit(w, h);
-                g.drawnW = w;
-                g.drawnH = h;
-                g.dirty = false;
-                g.representAt = {};
-            }
-            if (hb::held() && now >= g.representAt)
-            {
-                represent();
-                g.representAt = now + kRepresentEvery;
-            }
-            result.open = true;
-            return result;
+            return finishTick(result, now);
         }
+    }
+
+    void dropAutosaveNotice()
+    {
+        if (!g_noticeDropped.exchange(true, std::memory_order_acq_rel))
+            std::fprintf(stderr, "[autosave] autosaves are not available in this run: no notice\n");
     }
 
     void install(const Start &start)
     {
         const char *off = std::getenv("PS2X_PORT_PANEL");
-        if (off && *off == '0')
-            return;
         g.start = start;
         g.native = start.renderer == "native-vk" || start.renderer == "native-dx12";
         g.pcsx2 = start.renderer == "pcsx2";
+        g.noticePending = start.autosaveNotice;
+        g.noticeAt = Clock::now() + std::chrono::seconds(3);
         hb::setPanelTick(&tick);
+        if (off && *off == '0')
+        {
+            g.panelOff = true; // the tick still draws the cutscene skip's pill
+            return;
+        }
         std::fprintf(stderr, "[panel] ready (F1 / SELECT + START held 1 s): renderer %s, frame rate %u (auto %u), sharp %s, "
                              "texture upscaling %s\n",
                      start.renderer.c_str(), start.frameRate, start.autoFrameRate, start.sharp ? "on" : "off",

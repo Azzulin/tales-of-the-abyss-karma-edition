@@ -4,6 +4,7 @@
 #pragma once
 
 #include "render_device.h"
+#include "runtime/ps2_movie_view.h"
 
 #include <chrono>
 #include <cstdint>
@@ -53,6 +54,9 @@ namespace toa::render
         bool representLast();
         // PS2X_FRAME_HASH=1: the rows hash the picture, which the GPU merge does not bring back.
         bool hashing() const { return m_hash; }
+        // The rows of a movie that plays now (count 0: none). The back end merges only these (presentMerged's height
+        // then is theirs); the CPU path's picture is cut in present().
+        ps2_movie_view::Rows movieRows(uint64_t vsyncTick) { return m_movieNow = m_movie.read(vsyncTick); }
 
     private:
         // The window's area and the fit rectangle in it; false when minimized or empty.
@@ -62,6 +66,9 @@ namespace toa::render
                       std::chrono::steady_clock::time_point ended, bool between);
 
         Device &m_device;
+        ps2_movie_view::Reader m_movie;
+        ps2_movie_view::Rows m_movieNow; // movieRows() of the picture being presented
+        float m_movieAspect = 0.0f; // the shape of the movie picture last presented or kept for the warp; 0: the game's
         bool m_attached = false;
         uint32_t m_vsync = 0;
         bool m_failLogged = false;

@@ -158,6 +158,7 @@ namespace ps2_audio_sink
             std::mutex sourcesMutex; // held by the data callback while it pulls: removeSource() waits for it
             std::array<Source, 4> sources{};
             std::atomic<bool> mute{false};
+            std::atomic<bool> skipMute{false}; // a cutscene skip runs (own flag: PS2X_AUDIO_MUTE stays as set)
             std::atomic<bool> hold{false};
             bool holdSilent = false; // callback thread only: the last callback ended held (faded out)
             std::atomic<bool> limit{false};
@@ -202,7 +203,7 @@ namespace ps2_audio_sink
             s.holdSilent = hold;
             // Muted: the sources are still pulled (the game's audio clock, the stats and PS2X_AUDIO_DUMP_OUT run as usual,
             // FMV does not stall on an unread queue); only the device gets zeros.
-            const bool muted = s.mute.load(std::memory_order_relaxed);
+            const bool muted = s.mute.load(std::memory_order_relaxed) || s.skipMute.load(std::memory_order_relaxed);
             std::lock_guard<std::mutex> lock(s.sourcesMutex);
             for (ma_uint32 done = 0u; done < frames;)
             {
@@ -522,6 +523,8 @@ namespace ps2_audio_sink
     }
 
     void setMute(bool mute) { state().mute.store(mute, std::memory_order_relaxed); }
+
+    void setSkipMute(bool mute) { state().skipMute.store(mute, std::memory_order_relaxed); }
 
     void setHold(bool hold) { state().hold.store(hold, std::memory_order_release); }
 

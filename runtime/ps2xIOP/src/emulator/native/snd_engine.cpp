@@ -1,5 +1,6 @@
 #include "snd_engine.h"
 
+#include "ps2x/iop/audio_volume.h"
 #include "ps2x/iop/cri_mixer.h"
 
 #include <algorithm>
@@ -1130,13 +1131,29 @@ namespace ps2x::iop::detail
     {
         std::array<int32_t, 2> out{};
         std::array<int32_t, 2> voiceWet{};
+        // audio-vol-1214: Music / Effects volume per voice (by its start address), before the dry and wet sums so
+        // the reverb send follows; skipped while both are at unity (the default output stays the same).
+        namespace vol = ps2x::audio_volume;
+        const int32_t musicGain = vol::gain(vol::Music), effectsGain = vol::gain(vol::Effects);
+        const bool voiceGain = musicGain != vol::kUnity || effectsGain != vol::kUnity;
         for (uint32_t index = 0u; index < kVoices; ++index)
         {
             if (!m_voiceActive[core][index])
                 continue;
-            const int32_t sample = m_voiceOut[core][index][frame];
+            int32_t sample = m_voiceOut[core][index][frame];
             if (sample == 0)
                 continue;
+            if (voiceGain)
+            {
+                const uint32_t start = voices[core][index].startA;
+                const int32_t g = (start >= vol::kMusicBankStart && start < vol::kMusicBankEnd) ? musicGain : effectsGain;
+                if (g != vol::kUnity)
+                {
+                    sample = vol::scale(sample, g);
+                    if (sample == 0)
+                        continue;
+                }
+            }
             const int32_t left = scale16(sample, m.volLeft[index]);
             const int32_t right = scale16(sample, m.volRight[index]);
             const uint32_t bit = 1u << index;
@@ -1149,7 +1166,10 @@ namespace ps2x::iop::detail
             if (m.rightWetMask & bit)
                 voiceWet[1] += right;
         }
-        const std::array<int32_t, 2> input = admaSample(core);
+        std::array<int32_t, 2> input = admaSample(core);
+        if (core == 0u && vol::g_criDriver.load(std::memory_order_relaxed) && musicGain != vol::kUnity)
+            for (int32_t &x : input)
+                x = vol::scale(x, musicGain); // TOA_CRI_AUDIO=cri: CRI's whole mix (music + voices) follows Music
         std::array<int32_t, 2> dry{};
         std::array<int32_t, 2> wet{};
         for (uint32_t ch = 0u; ch < 2u; ++ch)

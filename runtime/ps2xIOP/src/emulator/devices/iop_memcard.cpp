@@ -6,13 +6,21 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <deque>
+#include <exception>
 #include <fstream>
+#include <functional>
 #include <map>
+#include <memory>
+#include <mutex>
 #include <string>
 #include <system_error>
+#include <thread>
+#include <vector>
 
 #if defined(_WIN32)
 #ifndef NOMINMAX
@@ -175,8 +183,102 @@ namespace ps2x::iop::detail
         }
 
         std::atomic<bool> g_anyDirty{false};
+        std::atomic<bool> g_held{false}; // a save of the game runs: nothing goes to the disk until it has ended
         const char *g_commitBy = "exit"; // the last commitMemoryCards caller, for the log (under the registry lock)
         uint32_t g_commitId = 0u;
+
+        // ---- the card worker (finishCardSaveInBackground) ----------------------------------------------------------
+        std::atomic<bool> g_busy{false}; // a save's files are being written by the worker (set under the registry lock)
+
+        struct Worker
+        {
+            std::mutex lock;
+            std::condition_variable wake, idle;
+            std::deque<std::function<void()>> tasks;
+            bool started = false;
+            bool running = false; // a task is being worked on
+        };
+
+        Worker &worker()
+        {
+            static Worker *instance = new Worker(); // never destroyed: the thread outlives static destruction
+            return *instance;
+        }
+
+        void workerLoop()
+        {
+            Worker &w = worker();
+            std::unique_lock<std::mutex> guard(w.lock);
+            for (;;)
+            {
+                w.wake.wait(guard, [&w] { return !w.tasks.empty(); });
+                std::function<void()> task = std::move(w.tasks.front());
+                w.tasks.pop_front();
+                w.running = true;
+                guard.unlock();
+                task();
+                task = nullptr;
+                guard.lock();
+                w.running = false;
+                if (w.tasks.empty())
+                    w.idle.notify_all();
+            }
+        }
+
+        // PS2X_MEMCARD_SLOW_MS (tests): the worker waits this long before and after it writes the files.
+        void slowForTests()
+        {
+            static const int ms = []
+            {
+                const char *value = std::getenv("PS2X_MEMCARD_SLOW_MS");
+                return value ? std::clamp(std::atoi(value), 0, 10000) : 0;
+            }();
+            if (ms > 0)
+                std::this_thread::sleep_for(std::chrono::milliseconds(ms));
+        }
+
+        std::atomic<uint32_t> g_heldWrites{0u}; // page writes of the save job that runs now
+
+        // PS2X_MEMCARD_FAIL_WRITE=<n>[:<pages>] (tests): page write n of the first save job with that many is refused, and so are
+        // the erases and writes after it, for <pages> page writes or until the job ends. 0 only logs how many a save has.
+        bool refusedForTests(uint8_t command)
+        {
+            struct Plan
+            {
+                bool set = false;
+                unsigned from = 0u, pages = 0u;
+            };
+            static const Plan plan = []
+            {
+                Plan p;
+                if (const char *value = std::getenv("PS2X_MEMCARD_FAIL_WRITE"))
+                    p.set = std::sscanf(value, "%u:%u", &p.from, &p.pages) >= 1;
+                return p;
+            }();
+            static bool begun = false, over = false;
+            if (!plan.set)
+                return false;
+            if (!g_held.load(std::memory_order_acquire))
+            {
+                over = over || begun;
+                return false;
+            }
+            const uint32_t at = command == kSetWriteSector ? g_heldWrites.fetch_add(1u) + 1u : g_heldWrites.load();
+            if (over || plan.from == 0u || at < plan.from || (plan.pages != 0u && begun && at >= plan.from + plan.pages))
+                return false;
+            if (!begun && command != kSetWriteSector)
+                return false;
+            if (!std::exchange(begun, true))
+                std::fprintf(stderr, "[memcard] test: the card refuses page write %u of this save\n", at);
+            return command == kSetWriteSector || command == kWriteData || command == kSetEraseSector || command == kEraseBlock ||
+                   command == kWriteDeleteEnd;
+        }
+
+        void saveEndsForTests()
+        {
+            if (const uint32_t writes = g_heldWrites.exchange(0u); writes != 0u && std::getenv("PS2X_MEMCARD_FAIL_WRITE"))
+                std::fprintf(stderr, "[memcard] test: this save had %u page writes\n", writes);
+        }
 
         bool bufferEnabled()
         {
@@ -212,6 +314,14 @@ namespace ps2x::iop::detail
         // class layout (and every file that includes iop_memcard.h) stays as it is.
         std::mutex g_storeLock;
         std::map<const VirtualMemoryCard *, std::unique_ptr<toasave::SaveStore>> g_stores;
+        // The card as the worker sees it: the image at the last hand-over (the toasave card only; empty until the first one).
+        std::vector<uint8_t> g_shadow; // the worker's while g_busy, else under the card's lock
+        // Both hold until a commit succeeds (the worker's while g_busy, else under the registry's lock).
+        bool g_jobFailed = false;       // the changes are from a save job that failed
+        std::unique_ptr<toasave::CardSave> g_waiting; // the disk refused this one
+        std::string g_keepOut;          // a background save of this file failed: what the card holds of it goes to no file
+        bool g_discard = false;         // the held job was given up: its end gives the card back what it held, no file is written
+        uint32_t g_broken = 0u;         // CommitInfo::broken since the end of the last hold
 
         bool storeModeFor(const std::filesystem::path &path, bool createIfMissing)
         {
@@ -242,10 +352,21 @@ namespace ps2x::iop::detail
 
     void commitMemoryCards(const char *by, uint32_t id)
     {
-        if (!g_anyDirty.exchange(false, std::memory_order_acq_rel))
+        if (g_busy.load(std::memory_order_acquire))
+        {
+            if (std::strcmp(by, "rpc") == 0)
+                return; // the game goes on: the next card command hands over
+            waitCardWorker();
+        }
+        if (g_held.load(std::memory_order_acquire) || !g_anyDirty.exchange(false, std::memory_order_acq_rel))
             return;
         Registry &all = registry();
         std::lock_guard<std::mutex> guard(all.lock);
+        if (g_busy.load(std::memory_order_acquire)) // begun since the test above
+        {
+            g_anyDirty.store(true, std::memory_order_release);
+            return;
+        }
         g_commitBy = by;
         g_commitId = id;
         bool failed = false;
@@ -255,8 +376,345 @@ namespace ps2x::iop::detail
             g_anyDirty.store(true, std::memory_order_release); // retried at the next hand-over
     }
 
+    bool holdCardSave()
+    {
+        commitMemoryCards("save", 0u); // also waits for the worker
+        Registry &all = registry();
+        std::lock_guard<std::mutex> guard(all.lock);
+        bool store = false;
+        for (const VirtualMemoryCard *card : all.cards)
+        {
+            if (card->hasStore() && card->dirty())
+                return false;
+            store |= card->hasStore();
+        }
+        for (VirtualMemoryCard *card : all.cards)
+            if (card->hasStore())
+                card->startUndo();
+        if (store)
+            g_held.store(true, std::memory_order_release);
+        return store;
+    }
+
+    bool cardSaveHeld()
+    {
+        return g_held.load(std::memory_order_acquire);
+    }
+
+    bool finishCardSave(bool jobEndedWell)
+    {
+        waitCardWorker();
+        saveEndsForTests();
+        // Under the registry's lock: a command's own commit on the IOP thread cannot take the files in between.
+        Registry &all = registry();
+        std::lock_guard<std::mutex> guard(all.lock);
+        g_broken = 0u;
+        if (std::exchange(g_discard, false) && g_held.load(std::memory_order_acquire))
+        {
+            for (VirtualMemoryCard *card : all.cards)
+                if (card->hasStore())
+                    card->undoChanges();
+            g_held.store(false, std::memory_order_release);
+            return false; // the job counts as failed: nothing of it is on the card or on the disk (and no later commit fails for it)
+        }
+        g_jobFailed = g_jobFailed || !jobEndedWell;
+        if (!g_held.exchange(false, std::memory_order_acq_rel))
+            return true;
+        g_commitBy = "save";
+        g_commitId = 1u;
+        bool ok = true;
+        for (VirtualMemoryCard *card : all.cards)
+        {
+            card->dropUndo();
+            ok &= card->commit();
+        }
+        if (!ok)
+            g_anyDirty.store(true, std::memory_order_release); // retried at the next hand-over
+        return ok && g_broken == 0u;
+    }
+
+    void cardSlotIsSaved(uint32_t slot)
+    {
+        waitCardWorker(); // the worker sets g_keepOut and the store's state without the registry's lock
+        Registry &all = registry();
+        std::lock_guard<std::mutex> guard(all.lock);
+        char file[32];
+        std::snprintf(file, sizeof(file), "save-%03u.toasave", slot);
+        if (g_keepOut != file)
+            return;
+        g_keepOut.clear();
+        for (VirtualMemoryCard *card : all.cards)
+            if (toasave::SaveStore *store = storeOf(card)) // a commit during the job may have left the new save out: one more
+            {
+                store->forgetRefused(file);
+                card->markDirty({{0u}, {}, {}});
+            }
+    }
+
+    void onCardWorker(std::function<void()> task)
+    {
+        Worker &w = worker();
+        std::lock_guard<std::mutex> guard(w.lock);
+        if (!w.started)
+        {
+            w.started = true;
+            // Registered now, so it runs before what is older goes: the files are complete before the process ends.
+            std::atexit([] { waitCardWorker(); });
+            std::thread(&workerLoop).detach();
+        }
+        w.tasks.push_back(std::move(task));
+        w.wake.notify_one();
+    }
+
+    void waitCardWorker()
+    {
+        Worker &w = worker();
+        std::unique_lock<std::mutex> guard(w.lock);
+        w.idle.wait(guard, [&w] { return w.tasks.empty() && !w.running; });
+    }
+
+    bool cardSaveBusy()
+    {
+        return g_busy.load(std::memory_order_acquire);
+    }
+
+    bool finishCardSaveInBackground(toasave::CardSave save)
+    {
+        const auto start = std::chrono::steady_clock::now();
+        saveEndsForTests();
+        Registry &all = registry();
+        std::lock_guard<std::mutex> guard(all.lock);
+        VirtualMemoryCard *card = nullptr;
+        for (VirtualMemoryCard *c : all.cards)
+            if (c->hasStore())
+                card = c;
+        if (!card || g_busy.load(std::memory_order_acquire) || !g_held.load(std::memory_order_acquire))
+            return false;
+        if (!card->dirty())
+        {
+            // The job byte also leaves "saving" for a moment when a save starts: nothing is due yet, the next poll holds again.
+            g_held.store(false, std::memory_order_release);
+            return true;
+        }
+        if (save.failed)
+            card->undoChanges();
+        else
+            card->dropUndo();
+        auto pages = std::make_shared<VirtualMemoryCard::PageCopy>(card->takeDirtyPages());
+        g_busy.store(true, std::memory_order_release);
+        g_held.store(false, std::memory_order_release);
+        onCardWorker([card, pages, save = std::make_shared<toasave::CardSave>(std::move(save))]
+                     {
+                         bool ok = false, kept = false;
+                         try
+                         {
+                             ok = card->writePages(*pages, *save, kept);
+                         }
+                         catch (const std::exception &error) // no memory: as a disk that refuses
+                         {
+                             std::fprintf(stderr, "[memcard] the save was not written: %s\n", error.what());
+                         }
+                         if (save->failed) // the game still changes the part it left: later commits keep it out too
+                             g_keepOut = save->keep;
+                         if (!ok) // as a save of the player's that the disk refuses: the next commit tries again
+                         {
+                             g_jobFailed = save->failed;
+                             g_waiting = std::make_unique<toasave::CardSave>(*save);
+                             card->markDirty(*pages);
+                         }
+                         if (save->after)
+                             save->after(ok && !kept && !save->failed, !ok && !save->failed);
+                         g_busy.store(false, std::memory_order_release);
+                     });
+        if (logCommits())
+            std::fprintf(stderr, "[memcard] save handed to the worker: %zu pages, %lld us\n", pages->numbers.size(),
+                         static_cast<long long>(std::chrono::duration_cast<std::chrono::microseconds>(
+                                                    std::chrono::steady_clock::now() - start)
+                                                    .count()));
+        return true;
+    }
+
+    // The changed pages, copied; they count as written from here on.
+    VirtualMemoryCard::PageCopy VirtualMemoryCard::takeDirtyPages()
+    {
+        std::lock_guard<std::mutex> guard(m_lock);
+        PageCopy copy;
+        copy.numbers.reserve(m_dirtyPages);
+        copy.bytes.reserve(size_t{m_dirtyPages} * kRawPageSize);
+        if (g_shadow.size() != m_image.size()) // once: later commits keep it up to date
+            copy.whole = m_image;
+        for (uint32_t word = 0; word < m_dirty.size(); ++word)
+            for (uint32_t bit = 0; m_dirty[word] != 0u && bit < 64u; ++bit)
+                if ((m_dirty[word] >> bit & 1u) != 0u)
+                {
+                    const uint32_t page = word * 64u + bit;
+                    copy.numbers.push_back(page);
+                    const auto from = m_image.begin() + static_cast<std::ptrdiff_t>(uint64_t{page} * kRawPageSize);
+                    copy.bytes.insert(copy.bytes.end(), from, from + kRawPageSize);
+                }
+        std::fill(m_dirty.begin(), m_dirty.end(), 0u);
+        m_dirtyPages = 0u;
+        return copy;
+    }
+
+    // The worker: no lock is held during the file work, and neither the live image nor the game's memory is read.
+    bool VirtualMemoryCard::writePages(PageCopy &copy, const toasave::CardSave &save, bool &kept)
+    {
+        const auto start = std::chrono::steady_clock::now();
+        if (!copy.whole.empty())
+            g_shadow = std::move(copy.whole);
+        for (size_t i = 0; i < copy.numbers.size(); ++i)
+            std::memcpy(g_shadow.data() + size_t{copy.numbers[i]} * kRawPageSize, copy.bytes.data() + i * kRawPageSize, kRawPageSize);
+        slowForTests();
+        g_commitProgress.fetch_add(1u, std::memory_order_relaxed);
+        toasave::SaveStore::CommitInfo info;
+        info.background = true;
+        info.failed = save.failed;
+        if (save.failed)
+            info.keep = save.keep;
+        info.beforeFile = save.beforeFile;
+        const bool stored = storeOf(this)->commit(g_shadow.data(), g_shadow.size(), info);
+        kept = info.kept != 0u;
+        g_commitProgress.fetch_add(1u, std::memory_order_relaxed);
+        slowForTests();
+        std::lock_guard<std::mutex> guard(m_lock);
+        m_stats.writeCalls += info.written + info.removed;
+        if (!stored)
+        {
+            if (m_stats.failures++ == 0u || logCommits())
+                std::fprintf(stderr, "[memcard] saving to %s failed: %s - the last card changes are only in memory "
+                                     "(retried); free disk space or fix the folder's write permission\n",
+                             toasave::folderFor(m_path.parent_path()).string().c_str(), info.error.c_str());
+            return false;
+        }
+        ++m_stats.commits;
+        m_stats.pages += copy.numbers.size();
+        if (logCommits())
+            std::fprintf(stderr, "[memcard] commit %llu: %zu pages, toasave: %u written, %u removed, %u skipped, %lld us, by the worker\n",
+                         static_cast<unsigned long long>(m_stats.commits), copy.numbers.size(), info.written, info.removed, info.skipped,
+                         static_cast<long long>(std::chrono::duration_cast<std::chrono::microseconds>(
+                                                    std::chrono::steady_clock::now() - start)
+                                                    .count()));
+        return true;
+    }
+
+    void VirtualMemoryCard::startUndo()
+    {
+        std::lock_guard<std::mutex> guard(m_lock);
+        m_undo = {};
+        m_undo.seen.assign(m_dirty.size(), 0u);
+        m_undo.bytes.reserve(size_t{kRawPageSize} * 4096u); // a save changes about 3000 pages: no growing in between
+    }
+
+    void VirtualMemoryCard::dropUndo()
+    {
+        std::lock_guard<std::mutex> guard(m_lock);
+        m_undo = {};
+    }
+
+    void VirtualMemoryCard::undoChanges()
+    {
+        std::lock_guard<std::mutex> guard(m_lock);
+        for (size_t i = 0; i < m_undo.pages.size() && !m_image.empty(); ++i)
+        {
+            const uint32_t page = m_undo.pages[i];
+            std::memcpy(m_image.data() + size_t{page} * kRawPageSize, m_undo.bytes.data() + i * kRawPageSize, kRawPageSize);
+            uint64_t &word = m_dirty[page / 64u];
+            const uint64_t bit = uint64_t{1} << (page % 64u);
+            m_dirtyPages -= (word & bit) != 0u; // holdCardSave: nothing was due when the job began
+            word &= ~bit;
+        }
+        if (!m_undo.pages.empty())
+            m_changedCard.store(true, std::memory_order_release);
+        m_undo = {};
+    }
+
+    void VirtualMemoryCard::markDirty(const PageCopy &copy)
+    {
+        std::lock_guard<std::mutex> guard(m_lock);
+        for (const uint32_t page : copy.numbers)
+        {
+            uint64_t &word = m_dirty[page / 64u];
+            const uint64_t bit = uint64_t{1} << (page % 64u);
+            m_dirtyPages += (word & bit) == 0u;
+            word |= bit;
+        }
+        g_anyDirty.store(true, std::memory_order_release);
+    }
+
+    uint32_t VirtualMemoryCard::freeClusters() const
+    {
+        std::lock_guard<std::mutex> guard(m_lock);
+        toasave::CardView card(m_image.data(), m_image.size());
+        return card.parse() ? card.freeClusters() : 0u;
+    }
+
+    uint32_t cardFreeClusters()
+    {
+        Registry &all = registry();
+        std::lock_guard<std::mutex> guard(all.lock);
+        for (const VirtualMemoryCard *card : all.cards)
+            if (card->hasStore())
+                return card->freeClusters();
+        return 0u;
+    }
+
+    bool cardSaveUnwritten()
+    {
+        if (g_busy.load(std::memory_order_acquire))
+            return true;
+        Registry &all = registry();
+        std::lock_guard<std::mutex> guard(all.lock);
+        for (const VirtualMemoryCard *card : all.cards)
+            if (card->hasStore() && card->dirty())
+                return true;
+        return false;
+    }
+
+    void dropCardSave()
+    {
+        waitCardWorker(); // the save it writes was complete: it stays
+        if (!g_held.load(std::memory_order_acquire))
+            return;
+        Registry &all = registry();
+        std::lock_guard<std::mutex> guard(all.lock);
+        for (VirtualMemoryCard *card : all.cards)
+            if (card->hasStore())
+                card->reopen();
+        g_held.store(false, std::memory_order_release);
+        g_discard = false;
+        std::fprintf(stderr, "[memcard] a save state was loaded during a save: the save files stay as they were\n");
+    }
+
+    void abandonCardSave()
+    {
+        waitCardWorker();
+        Registry &all = registry();
+        std::lock_guard<std::mutex> guard(all.lock);
+        // The hold stays until the job ends, so nothing the job still writes (also the system data) reaches the disk.
+        g_discard = g_held.load(std::memory_order_acquire);
+    }
+
+    void endGivenUpSave(const std::string &keep)
+    {
+        waitCardWorker();
+        Registry &all = registry();
+        std::lock_guard<std::mutex> guard(all.lock);
+        if (!std::exchange(g_discard, false) || !g_held.load(std::memory_order_acquire))
+            return;
+        // The game closes its card manager under the job and goes on with new card commands, which a longer hold would
+        // keep from the disk: the card gets back what it held, the hold ends.
+        for (VirtualMemoryCard *card : all.cards)
+            if (card->hasStore())
+                card->undoChanges();
+        g_keepOut = keep; // should the job still go on, what it writes later of this file goes to no file
+        g_held.store(false, std::memory_order_release);
+    }
+
     VirtualMemoryCard::~VirtualMemoryCard()
     {
+        if (hasStore())
+            waitCardWorker();
         if (m_registered)
         {
             Registry &all = registry();
@@ -283,6 +741,8 @@ namespace ps2x::iop::detail
             m_available = false;
             return;
         }
+        if (hasStore())
+            waitCardWorker();
         {
             std::lock_guard<std::mutex> guard(m_lock);
             (void)commitLocked();
@@ -356,6 +816,9 @@ namespace ps2x::iop::detail
         if (toasave::SaveStore *store = storeOf(this))
         {
             m_image = store->open();
+            g_shadow = m_image;
+            g_jobFailed = false;
+            g_waiting.reset();
             m_dirty.assign((kPageCount + 63u) / 64u, 0u);
             m_dirtyPages = 0u;
             return m_image.size() == kImageSize;
@@ -422,9 +885,22 @@ namespace ps2x::iop::detail
         return commitLocked();
     }
 
+    bool VirtualMemoryCard::hasStore() const
+    {
+        return storeOf(this) != nullptr;
+    }
+
+    void VirtualMemoryCard::reopen()
+    {
+        std::lock_guard<std::mutex> guard(m_lock);
+        m_undo = {};
+        close();
+        m_available = open();
+    }
+
     bool VirtualMemoryCard::commitLocked()
     {
-        if (m_dirtyPages == 0u)
+        if (m_dirtyPages == 0u || (g_held.load(std::memory_order_acquire) && storeOf(this)))
             return true;
         toasave::SaveStore *store = m_handle == kNoHandle ? storeOf(this) : nullptr;
         if (m_handle == kNoHandle && !store)
@@ -435,7 +911,16 @@ namespace ps2x::iop::detail
             // PS2X_SAVE_FORMAT=toasave: the save directories the dirty pages changed go to their files.
             g_commitProgress.fetch_add(1u, std::memory_order_relaxed);
             toasave::SaveStore::CommitInfo info;
+            if (!g_shadow.empty()) // the next hand-over brings only what changes after this commit
+                for (uint32_t page = 0; page < kPageCount; ++page)
+                    if ((m_dirty[page / 64u] >> (page % 64u) & 1u) != 0u)
+                        std::memcpy(g_shadow.data() + size_t{page} * kRawPageSize, m_image.data() + size_t{page} * kRawPageSize, kRawPageSize);
+            info.failed = g_jobFailed;
+            info.keep = g_keepOut;
+            if (g_waiting)
+                info.beforeFile = g_waiting->beforeFile;
             const bool stored = store->commit(m_image.data(), m_image.size(), info);
+            g_broken += info.broken;
             g_commitProgress.fetch_add(1u, std::memory_order_relaxed);
             m_stats.writeCalls += info.written + info.removed;
             if (!stored)
@@ -446,6 +931,9 @@ namespace ps2x::iop::detail
                                  toasave::folderFor(m_path.parent_path()).string().c_str(), info.error.c_str());
                 return false;
             }
+            g_jobFailed = false;
+            if (const std::unique_ptr<toasave::CardSave> waited = std::move(g_waiting); waited && waited->late)
+                waited->late();
             const size_t pages = m_dirtyPages;
             std::fill(m_dirty.begin(), m_dirty.end(), 0u);
             m_dirtyPages = 0u;
@@ -582,12 +1070,23 @@ namespace ps2x::iop::detail
         if (address >= kImageSize || m_image.empty() || size == 0u)
             return;
         const size_t available = static_cast<size_t>(std::min<uint64_t>(size, kImageSize - address));
+        const uint32_t first = static_cast<uint32_t>(address / kRawPageSize);
+        const uint32_t last = static_cast<uint32_t>((address + available - 1u) / kRawPageSize);
+        if (!m_undo.seen.empty() && g_held.load(std::memory_order_acquire))
+            for (uint32_t page = first; page <= last; ++page)
+            {
+                const uint64_t bit = uint64_t{1} << (page % 64u);
+                if ((m_undo.seen[page / 64u] & bit) != 0u)
+                    continue;
+                m_undo.seen[page / 64u] |= bit;
+                m_undo.pages.push_back(page);
+                const auto from = m_image.begin() + static_cast<std::ptrdiff_t>(uint64_t{page} * kRawPageSize);
+                m_undo.bytes.insert(m_undo.bytes.end(), from, from + kRawPageSize);
+            }
         if (source)
             std::memcpy(m_image.data() + address, source, available);
         else
             std::fill_n(m_image.data() + address, available, uint8_t{0xFFu});
-        const uint32_t first = static_cast<uint32_t>(address / kRawPageSize);
-        const uint32_t last = static_cast<uint32_t>((address + available - 1u) / kRawPageSize);
         for (uint32_t page = first; page <= last; ++page)
         {
             uint64_t &word = m_dirty[page / 64u];
@@ -617,6 +1116,9 @@ namespace ps2x::iop::detail
         if (command.size() < 2u || command[0] != kDeviceMemoryCard || !present())
             return 0u;
 
+        if (m_changedCard.exchange(false, std::memory_order_acq_rel))
+            m_terminator = 0xFFu; // what a card says that was put in just now
+
         size_t cursor = 2u;
         auto next = [&]() -> uint8_t
         { return cursor < command.size() ? command[cursor++] : uint8_t{0u}; };
@@ -629,6 +1131,12 @@ namespace ps2x::iop::detail
             out.push_back(kAck);
             out.push_back(m_terminator);
         };
+
+        if (refusedForTests(command[1])) // neither acknowledged nor done
+        {
+            std::fill(response.begin(), response.end(), uint8_t{0u});
+            return command.size();
+        }
 
         switch (command[1])
         {

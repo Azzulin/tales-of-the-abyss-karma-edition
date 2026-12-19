@@ -5,8 +5,10 @@
 #include "gs_native_frame_rate.h"
 #include "gs_renderer.h"
 #include "runtime/gs/gs_levelb.h"
+#include "runtime/ps2_fast_forward.h"
 #include "native_frame_timing.h"
 #include "native_present.h"
+#include "warp_show_link.h" // boss-delay-1217: warpShowSkips
 #include "png_write.h"
 #include "render_device.h"
 #include "render_thread.h"
@@ -41,6 +43,18 @@
 
 namespace
 {
+    // A cutscene skip drops the draws here too: above 60 fps the raw stream passes the threaded queue's own drop.
+    // TOA_CUTSCENE_SKIP_RAWDROP=0 (tests): only the queue drops.
+    bool dropForSkip()
+    {
+        static const bool on = []
+        {
+            const char *v = std::getenv("TOA_CUTSCENE_SKIP_RAWDROP");
+            return !(v && *v == '0');
+        }();
+        return on && ps2x::ff::discardDraws();
+    }
+
     // nft-warp (PS2X_WARP_STAMPS=1), in the periodic report of the native back end (so it needs no PS2X_NATIVE_FRAME_TIMING):
     //  - the GS thread's CPU ms per field since the last report (the frame-rate wrapper prints the same line itself above 60 fps);
     //  - without the wrapper (60 fps, PS2X_FRAME_RATE unset: the baseline arm) the same "[gs] native GPU stamps, ms per flight" line as
@@ -277,6 +291,12 @@ namespace toa::render
                 // device op, as before (A/B).
                 if (const char *defer = environment("PS2X_NATIVE_SCOPE_DEFER"))
                     m_renderer->setScopeDefer(*defer != '0');
+                // decode ahead (stable60-1215): on by default, PS2X_NATIVE_DECODE_AHEAD=0 turns it off. It does nothing with scope
+                // defer on. PC, Scale 3, 144, field60: GPU 1.6 to 1.8 ms less per real frame in towns, the same picture.
+                const char *ahead = environment("PS2X_NATIVE_DECODE_AHEAD");
+                const bool aheadOn = !ahead || *ahead != '0';
+                m_renderer->setDecodeAhead(aheadOn);
+                std::fprintf(stderr, "[gs] native decode ahead: %s\n", aheadOn ? "on" : "off");
                 // PS2X_NATIVE_DRAW_TRACE=<tick> (test, default off): one line per draw of the field that ends at the vsync with that tick (GSPrivRegs::vsyncTick, the EE's count: the same on every machine) with its effect on
                 // its target, numbers only (GSRenderer::setDrawTrace). Scope defer is turned off for it: every draw is recorded and read back at once.
                 if (const char *trace = environment("PS2X_NATIVE_DRAW_TRACE"))
@@ -472,6 +492,14 @@ namespace toa::render
                     m_inner.Submit(batch);
                 if (!m_renderer)
                     return;
+                // A cutscene skip: taken, not drawn.
+                if (dropForSkip())
+                {
+                    t_lbNative = true;
+                    toa_lbgpu::t_native = true;
+                    lbTouch();
+                    return;
+                }
                 if (m_lbMode && lbSubmit(batch)) // level B
                     return;
                 m_renderer->submit(batch);
@@ -713,7 +741,8 @@ namespace toa::render
                         return false;
                     }
                     lbTouch();
-                    lbRealDraw(seq, tpl, true);
+                    if (!dropForSkip())
+                        lbRealDraw(seq, tpl, true);
                     return tpl != nullptr;
                 }
                 if (m_lbOpen)
@@ -731,6 +760,8 @@ namespace toa::render
                     lbLose(1u);
                     m_lbKind = 0xFFu; // its pass marker draws nothing
                 }
+                else if (dropForSkip())
+                    lbTouch(); // a cutscene skip: taken, not drawn
                 else if (m_lbKind == 2u)
                 {
                     lbTouch();
@@ -1126,7 +1157,10 @@ namespace toa::render
             {
                 lbTouch(); // level B
                 if (!m_warpHave || !WarpSupported())
+                {
+                    toa::render::warpShowSkips().fetch_add(1, std::memory_order_relaxed); // boss-delay-1217: not shown (the wrapper counts it so)
                     return;
+                }
                 const Timed timed(m_ft, Timed::Between);
                 PresentMerge merge = m_warpMerge;
                 merge.warp = 2;
@@ -1209,7 +1243,14 @@ namespace toa::render
                     vstep = std::min(vstep, c.vdiv);
                 }
                 const uint32_t width = std::min<uint32_t>(2048u, static_cast<uint32_t>((x1 - x0 + hstep - 1) / hstep));
-                const uint32_t height = std::min<uint32_t>(2048u, static_cast<uint32_t>((y1 - y0 + vstep - 1) / vstep));
+                uint32_t height = std::min<uint32_t>(2048u, static_cast<uint32_t>((y1 - y0 + vstep - 1) / vstep));
+                // A movie with black bars in its frames: only the rows that hold the picture (ps2_movie_view.h).
+                if (const ps2_movie_view::Rows movie = m_presenter->movieRows(request.vsyncTick);
+                    movie.count && height == ps2_movie_view::kFrameRows && movie.top + movie.count <= height && !m_compare)
+                {
+                    y0 += static_cast<int32_t>(movie.top) * vstep;
+                    height = movie.count;
+                }
                 const uint32_t S = m_renderer->scale();
                 PresentMerge merge;
                 merge.x0 = x0;
@@ -2307,7 +2348,7 @@ namespace toa::render
                             "(new %u, source drew %u, area %u, memory %u; whole %u, feedback %u) %llu texels; GPU decodes %u, %llu texels; feedback kept %u; "
                             "hoisted %u, renamed %u, rename ends %u (part %u, spare read %u); bind ends: colour %u, Z added %u, Z other %u, rows %u, stale %u; Z joined %u; "
                             "idle binds %u; decodes new %u, memory %u, other %u (memory by write %u, captured write %u, GPU %u, load %u); "
-                            "writes %llu, unchanged %llu\n",
+                            "writes %llu, unchanged %llu; decoded ahead %u (used %u)\n",
                             static_cast<unsigned long long>(s.fields), s.st.scopes, s.st.emptyScopes, s.st.sameTargetScopes, e[0], e[1], e[2],
                             e[3], e[4], e[5], e[6], e[7], e[8], e[9], e[10], s.st.gpuTextures, s.st.copyWhy[0], s.st.copyWhy[1],
                             s.st.copyWhy[2], s.st.copyWhy[3], s.st.copyWhole, s.st.copyFeedback,
@@ -2317,7 +2358,7 @@ namespace toa::render
                             s.st.bindEnds[3], s.st.bindEnds[4], s.st.zJoined, s.st.idleBinds, s.st.decodeWhy[0], s.st.decodeWhy[1],
                             s.st.decodeWhy[2], s.st.decodeMemoryBy[0], s.st.decodeMemoryBy[1], s.st.decodeMemoryBy[2],
                             s.st.decodeMemoryBy[3], static_cast<unsigned long long>(s.st.memoryWrites),
-                            static_cast<unsigned long long>(s.st.unchangedWrites));
+                            static_cast<unsigned long long>(s.st.unchangedWrites), s.st.decodesAhead, s.st.aheadUsed);
                     if (s.st.n5Knobs)
                         appendf(out,
                                 "[gs] native n5: field %llu, knobs%s%s%s%s; fast upload %llu pixels; palette hashes %llu (%llu cached); "

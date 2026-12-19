@@ -5,15 +5,37 @@
 #include <cstdint>
 #include <cstdio>
 
-// Fast-forward (B3.3): while the key is held (Tab, toa.ini [Input] FastForwardKey) the EE no longer waits for real time
-// (no pacing sleep, no wait for the next vblank's host time), the GS presents at most about 60 images a second (the
+// Fast-forward (B3.3): while the key is held (Backspace, toa.ini [Input] FastForwardKey) the EE no longer waits for real
+// time (no pacing sleep, no wait for the next vblank's host time), the GS presents at most about 60 images a second (the
 // others are skipped; the emulation, the drawing included, still runs), the audio drops what the SPU2 makes. Released,
 // the next vblank's host time is re-anchored to now and the audio queue refills to its prime. Never on by itself.
+//
+// Cutscene skip (cutscene-skip-1214) runs the same way through setSkip(): the game goes on at full speed until the
+// event ends. While it runs the presents drop to about 10 a second (a covered screen), and the native GS may drop the
+// draws (setDiscardDraws) since nothing drawn is shown.
 namespace ps2x::ff
 {
-    inline std::atomic<bool> g_active{false};
+    inline std::atomic<bool> g_active{false};  // the fast-forward key is held
+    inline std::atomic<bool> g_skip{false};    // a cutscene skip runs (src/cutscene_skip.cpp)
+    inline std::atomic<bool> g_discard{false}; // the threaded GS drops draw commands (cutscene skip, native only)
 
-    inline bool active() noexcept { return g_active.load(std::memory_order_relaxed); }
+    inline bool active() noexcept
+    {
+        return g_active.load(std::memory_order_relaxed) || g_skip.load(std::memory_order_relaxed);
+    }
+    inline bool skipping() noexcept { return g_skip.load(std::memory_order_relaxed); }
+    inline bool discardDraws() noexcept { return g_discard.load(std::memory_order_relaxed); }
+
+    // The shortest gap between two presents while fast (ms): 16 for the key, 100 for a skip (nothing new is shown).
+    inline double presentGapMs() noexcept { return skipping() ? 100.0 : 16.0; }
+
+    // EE thread (cutscene skip): the skip runs / stops. Logged like the key.
+    inline void setSkip(bool on) noexcept
+    {
+        if (g_skip.exchange(on, std::memory_order_acq_rel) != on)
+            std::fprintf(stderr, "[ff] skip %s\n", on ? "on" : "off");
+    }
+    inline void setDiscardDraws(bool on) noexcept { g_discard.store(on, std::memory_order_release); }
 
     // The host thread, once per input sample. `fields` is the game's field counter (for the log line).
     inline void update(bool held, uint64_t fields) noexcept

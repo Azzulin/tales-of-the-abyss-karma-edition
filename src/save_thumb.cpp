@@ -5,6 +5,7 @@
 
 #include "ps2_runtime.h"
 #include "ps2_runtime_macros.h"
+#include "runtime/ps2_fast_forward.h"
 #include "runtime/ps2_save_state.h"
 #include "ps2x/iop/toasave.h"
 
@@ -148,38 +149,50 @@ namespace
     std::atomic<uint32_t> g_skipped{0u};                    // opens whose marker was not queued (the GS queue was busy or full)
     Worker *g_worker = nullptr; // never destroyed: the process ends with it blocked in wait()
 
+    void capture(const char *what)
+    {
+        const auto begin = std::chrono::steady_clock::now();
+        // The EE only queues a marker into the GS stream (no Flush, no Sync): the GS thread copies the screen as it stands
+        // before the menu's first draw, and the worker decodes it.
+        // A cutscene skip drops the draws: the screen is old then, so the frame gets an epoch that never matches (not used).
+        const uint64_t epoch = ps2x::ff::discardDraws() ? ~uint64_t{0} : ps2x::savestate::loadCount();
+        const bool queued = g_runtime->gs().requestDisplayCapture(
+            [epoch](GS::DisplayCapture &&capture)
+            {
+                g_gsQueueMs.store(capture.queueMs, std::memory_order_relaxed);
+                g_gsWorkMs.store(capture.workMs, std::memory_order_relaxed);
+                Snapshot snap;
+                snap.capture = std::move(capture);
+                snap.epoch = epoch;
+                if (g_worker)
+                    g_worker->post(std::move(snap));
+            });
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count();
+        if (!queued)
+            g_skipped.fetch_add(1u, std::memory_order_relaxed);
+        std::fprintf(stderr, "[save-thumb] %s: capture %s, %.3f ms on the EE thread (GS thread of the previous open: %.2f ms queued, %.2f ms work)\n", what,
+                     queued ? "queued in the GS stream" : "skipped (the GS state lock or queue is busy: the EE never waits; a save made now has no kept frame)", ms,
+                     g_gsQueueMs.load(std::memory_order_relaxed), g_gsWorkMs.load(std::memory_order_relaxed));
+        if (!queued)
+            std::fprintf(stderr, "[save-thumb] %u open(s) skipped so far\n", g_skipped.load(std::memory_order_relaxed));
+    }
+
     void handler(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     {
         // A resume inside the function (a state saved there) is not an open: only a call at the entry is looked at.
         if (ctx->pc == kEntry && GPR_U32(ctx, 4) == kMenuManager && READ32(ADD32(kMenuManager, kScene)) == 0u) [[unlikely]]
         {
-            const auto begin = std::chrono::steady_clock::now();
-            // The EE only queues a marker into the GS stream (no Flush, no Sync): the GS thread copies the screen as it stands
-            // before the menu's first draw, and the worker decodes it.
-            const uint64_t epoch = ps2x::savestate::loadCount();
-            const bool queued = g_runtime->gs().requestDisplayCapture(
-                [epoch](GS::DisplayCapture &&capture)
-                {
-                    g_gsQueueMs.store(capture.queueMs, std::memory_order_relaxed);
-                    g_gsWorkMs.store(capture.workMs, std::memory_order_relaxed);
-                    Snapshot snap;
-                    snap.capture = std::move(capture);
-                    snap.epoch = epoch;
-                    if (g_worker)
-                        g_worker->post(std::move(snap));
-                });
-            const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count();
-            if (!queued)
-                g_skipped.fetch_add(1u, std::memory_order_relaxed);
-            std::fprintf(stderr, "[save-thumb] menu opened: capture %s, %.3f ms on the EE thread (GS thread of the previous open: %.2f ms queued, %.2f ms work)\n",
-                         queued ? "queued in the GS stream" : "skipped (the GS state lock or queue is busy: the EE never waits; a save made now has no kept frame)", ms,
-                         g_gsQueueMs.load(std::memory_order_relaxed), g_gsWorkMs.load(std::memory_order_relaxed));
-            if (!queued)
-                std::fprintf(stderr, "[save-thumb] %u open(s) skipped so far\n", g_skipped.load(std::memory_order_relaxed));
+            capture("menu opened");
         }
         sub_00341180_0x341180(rdram, ctx, runtime);
     }
 } // namespace
+
+void captureForSave()
+{
+    if (g_runtime)
+        capture("autosave");
+}
 
 void install(PS2Runtime &runtime)
 {
