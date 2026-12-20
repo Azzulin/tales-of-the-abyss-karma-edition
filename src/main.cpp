@@ -346,16 +346,17 @@ namespace
         setDefault("PS2X_PCSX2_VSYNC", get("Display", "Vsync"));               // 0 off, 1 FIFO, 2 mailbox
         setDefault("PS2X_ASPECT", get("Display", "Aspect"));                   // 4:3, 16:9, stretch
         setDefault("PS2X_WIDESCREEN", get("Display", "Widescreen"));           // off, 16:9, 21:9, 32:9 (widescreen-1212)
-        // Towns, dungeons and the world map at 60 game ticks (field60): on by default, the load guard goes back to 30 where the
-        // computer is too slow. PS2X_FIELD_60=0 turns it off. A run with PS2X_MTVU=0 (the test tools' --det) does not take the
-        // default, so its results stay those of the game at its own rate.
+        // Towns, dungeons and the world map at 60 game ticks (field60): experimental, off by default since GitHub issue 25 (the
+        // launcher's [Game] Field60 = 1 turns it on as PS2X_FIELD_60=2; the load guard goes back to 30 where the computer is too
+        // slow). No key, 0 or anything else: off. The environment wins. A run with PS2X_MTVU=0 (the test tools' --det) does not
+        // take the ini value, so its results stay those of the game at its own rate.
         if (const char *mtvu = environment("PS2X_MTVU"); mtvu && std::string_view(mtvu) == "0")
         {
-            if (!environment("PS2X_FIELD_60"))
+            if (!environment("PS2X_FIELD_60") && get("Game", "Field60") == "1")
                 std::fprintf(stderr, "[config] field at 60 left off: PS2X_MTVU=0 (test run)\n");
         }
         else
-            setDefault("PS2X_FIELD_60", "2");
+            setDefault("PS2X_FIELD_60", get("Game", "Field60") == "1" ? "2" : "0");
         setDefault("PS2X_PCSX2_FXAA", get("Display", "FXAA"));
         setDefault("PS2X_PCSX2_ANISOTROPY", get("Display", "Anisotropy"));
         // Native (Vulkan) edge smoothing and anisotropic filter (own keys, default off; a missing key, 0 or anything but the

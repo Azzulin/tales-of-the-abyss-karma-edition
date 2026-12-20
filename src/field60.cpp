@@ -1658,6 +1658,32 @@ namespace
         sub_0032E140_0x32e140(rdram, ctx, runtime);
     }
 
+    // Field60 off (PS2X_FIELD_60=0, the launcher's default since GitHub issue 25) and a save state made at 60 by a run with
+    // it on: the world map sets n (g_Sys+0x68) on entry only, so its n=0 would stay and the map would run at 60 ticks with
+    // no halving (party and symbols 2x) until the next map change. The same test as the knob's own (n=0 with the clip
+    // unit at 60: a state saved at 60 by another run) puts back the 30-tick n, the two counters the remap changed and the
+    // clip speeds. Nothing else runs at off: no 60 ticks, no guard, no learn file. A run that never had field60 on never
+    // has the clip unit at 60, so this writes nothing there.
+    void offPutBack(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        const uint32_t sys = load32(rdram, kSysPtr);
+        const uint32_t mode = sys != 0u ? gameMode(rdram) : 0u; // fieldMode() is false at level 0: the field and the world map
+        if (ctx->pc == kTiming && (mode == 6u || mode == 9u) && rdram[(sys + 0x68u) & kRamMask] == 0u &&
+            rdram[(sys + kClipUnit) & kRamMask] == kUnit60)
+        {
+            rdram[(sys + 0x68u) & kRamMask] = 1u;
+            if (load32(rdram, kCount30) == 30u)
+                store32(rdram, kCount30, 15u);
+            if (load32(rdram, kCount8) == 8u)
+                store32(rdram, kCount8, 4u);
+            clipUnits(rdram, sys, kUnit30);
+            if (g_restores.fetch_add(1u, std::memory_order_relaxed) == 0u)
+                std::fprintf(stderr, "[field60] off: a state saved at 60, 30-tick n put back (map 0x%x, mode %u)\n",
+                             load32(rdram, kCurrentMap), mode);
+        }
+        sub_0032E140_0x32e140(rdram, ctx, runtime);
+    }
+
     bool listed(uint32_t vptr)
     {
         for (uint32_t v : g_halve)
@@ -1996,6 +2022,7 @@ void install(PS2Runtime &runtime)
     {
         if (!v.empty() && v != "0")
             std::fprintf(stderr, "[field60] PS2X_FIELD_60=%s: not 0, 1 or 2, off\n", value);
+        runtime.replaceFunction(kTiming, &offPutBack); // a state saved at 60 loaded at off (GitHub issue 25)
         return;
     }
     // Default halve list from the field60-1208 audit (per-call movers measured 2x at 60): oCNpc (vtable 0x5D0BD0,

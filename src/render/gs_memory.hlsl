@@ -246,7 +246,13 @@ bool targetPixel(uint2 id, out uint x, out uint y)
     if (rel >= 512u)
         return false;
     const uint page = ((pc.block >> 5) + rel) & 511u;
-    return (pc.pages[page >> 7][(page >> 5) & 3u] >> (page & 31u) & 1u) != 0u;
+    // GitHub issue 14 (as issue 18 in cs_merge): page differs between the lanes of a group, so the push constant array is never
+    // indexed with it (a driver that takes one index per group read the first lane's word for all). Uniform loads, then a pick.
+    const uint4 p0 = pc.pages[0], p1 = pc.pages[1], p2 = pc.pages[2], p3 = pc.pages[3];
+    const uint r = page >> 7u, w = (page >> 5u) & 3u;
+    const uint4 row = r == 0u ? p0 : r == 1u ? p1 : r == 2u ? p2 : p3;
+    const uint bits = w == 0u ? row.x : w == 1u ? row.y : w == 2u ? row.z : row.w;
+    return (bits >> (page & 31u) & 1u) != 0u;
 }
 
 #if defined(GS_DECODE)

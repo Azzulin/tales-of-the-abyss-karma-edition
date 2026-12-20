@@ -46,7 +46,7 @@ const TEX_UPSCALE_HINTS = {
 const ANISOTROPY = [['0', 'Off'], ['2', '2×'], ['4', '4×'], ['8', '8×'], ['16', '16×']];
 // Environment variables that win over a setting (launcher.cpp kOverrides).
 const OVERRIDES = {
-  'Game.ExtraArtes': 'PS2X_EXTRA_ARTES', 'Game.L2Switch': 'PS2X_L2_SWITCH',
+  'Game.ExtraArtes': 'PS2X_EXTRA_ARTES', 'Game.L2Switch': 'PS2X_L2_SWITCH', 'Game.Field60': 'PS2X_FIELD_60',
   'Display.Scale': 'PS2X_GS_SCALE', 'Display.FrameRate': 'PS2X_FRAME_RATE', 'Display.Vsync': 'PS2X_PCSX2_VSYNC', 'Display.Aspect': 'PS2X_ASPECT', 'Display.Widescreen': 'PS2X_WIDESCREEN',
   'Display.FXAA': 'PS2X_PCSX2_FXAA', 'Display.Anisotropy': 'PS2X_PCSX2_ANISOTROPY', 'Display.FpsCounter': 'PS2X_SHOW_FPS',
   'Display.NativeFXAA': 'PS2X_NATIVE_FXAA', 'Display.NativeAnisotropy': 'PS2X_NATIVE_ANISOTROPY', 'Display.NativeHdText': 'PS2X_NATIVE_HD_TEXT',
@@ -916,6 +916,9 @@ export function renderSettings(section) {
         : row('Display.Aspect', 'Aspect ratio', 'The game draws 4:3. 16:9 and Fill window stretch it.',
           group('Display.Aspect', ASPECTS, builtin), { disabled: builtin }),
       frameRateRow(builtin),
+      row('Game.Field60', '60 FPS in towns and dungeons',
+        'Experimental. Towns, dungeons and the world map run at 60 frames a second instead of 30. Smoother, but it can make the game crash in some situations.',
+        toggle('Game.Field60')),
       row('Display.FpsCounter', 'Frame rate counter', 'F3 shows or hides it in the game.', toggle('Display.FpsCounter')),
       isPcsx2() ? row('Display.Vsync', 'Vertical sync', VSYNC_HINTS[vsync], group('Display.Vsync', VSYNC), { variants: Object.values(VSYNC_HINTS) }) : null), // PCSX2 GS's own setting
     card('upscaling', 'Upscaling', 'Makes the game look sharper than it did on a PS2.',

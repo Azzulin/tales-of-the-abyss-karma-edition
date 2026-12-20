@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.6.1 - 2026-12-20
+
+### Changed
+- 60 FPS in towns and dungeons is now a switch in the launcher (Settings, Screen card) and is off by default. It is
+  experimental: it can make the game crash in some situations. Turn it on there if you want it back (#25).
+
+### Fixed
+- The game no longer crashes when you alt-tab or minimize it with the frame rate above 60 (#14).
+- Fixed a shader problem in the native renderer that could garble pictures on some AMD graphics cards.
+- Windows: importing a texture pack no longer closes the launcher with an error (#27).
+- Importing a texture pack folder or zip copied straight from PCSX2 (with replacements and dumps folders) now imports
+  only the replacements, not the dumps or loose files.
+- Texture pack import errors now show file and folder names with accents or Japanese letters as they are, not as "??".
+- With the wide view on, parts of the camp menu and the save / load screens no longer flash at the old 4:3 place for a
+  frame (#26).
+
 ## 0.6.0 - 2026-12-19
 
 ### Added

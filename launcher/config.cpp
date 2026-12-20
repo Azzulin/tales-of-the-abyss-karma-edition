@@ -178,6 +178,7 @@ namespace toa::config
             {"Game", "AutosaveNotice", ""},   // the notice at boot that was confirmed (the in-game card writes it): "shown" autosave is on, "taken" slot 50 holds another save
             {"Game", "ExtraArtes", "0"}, // 1: a second page of artes and shortcuts (toa.exe: PS2X_EXTRA_ARTES; on only when "1"; USA disc)
             {"Game", "L2Switch", "0"}, // 1: L2 + D-pad left / right changes the character in battle (toa.exe: PS2X_L2_SWITCH; on only when "1"; USA disc)
+            {"Game", "Field60", "0"}, // 1: towns, dungeons and the world map at 60 game ticks (toa.exe: PS2X_FIELD_60=2; anything else: off). Experimental, default off since GitHub issue 25
             {"Game", "SaveFormat", "toasave"}, // toasave (default since 2026-11-17): one file per save in savedata/SLUS-21386 (+ json); card: memcards/Mcd001.ps2. No row in the page: toa.ini still takes a hand-written card
             {"Display", "Scale", "auto"}, // auto = from the monitor (default since disp-auto); an explicit 1-8 in toa.ini stays
             {"Display", "FrameRate", "auto"}, // default auto since 0.5.0: 60 | 120 (in-between frames on any monitor) | auto (from the monitor: 60 / 120 / 144 / 240)
@@ -317,7 +318,7 @@ namespace toa::config
             return validPadSetting(key, value);
         if (section == "Game" && key == "Iso")
             return value.empty() || validIsoPath(value);
-        if (section == "Game" && (key == "FastLoad" || key == "SkipIntro" || key == "ExtraArtes" || key == "L2Switch"))
+        if (section == "Game" && (key == "FastLoad" || key == "SkipIntro" || key == "ExtraArtes" || key == "L2Switch" || key == "Field60"))
             return oneOf(value, {"0", "1"});
         if (section == "Game" && key == "SaveFormat")
             return oneOf(value, {"card", "toasave"});

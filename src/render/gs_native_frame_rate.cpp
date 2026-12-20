@@ -1399,7 +1399,20 @@ namespace toa::render
                     {
                         // The device moves a post to one spacing after the previous one: compare with the slot it really gets.
                         const double slot = std::max(m_warpPend[i].target, last > 0.0 ? last + gridGap : 0.0);
-                        if (toa::render::warpShowPredict()(gridGap) > slot + queueLimit * gridGap)
+                        // GitHub issue 14: show() below may stop the show thread (a swapchain out of date after alt-tab, minimize or a
+                        // resize), which empties warpShowPredict() after queueLimit was taken. Checked again here: an empty one is
+                        // never called (std::bad_function_call ended the game); the limit is then left out for the rest of this frame.
+                        const std::function<double(double)> &predict = toa::render::warpShowPredict();
+                        if (!predict)
+                        {
+                            if (static bool toldStop = false; !toldStop)
+                            {
+                                toldStop = true;
+                                std::fprintf(stderr, "[gs] native present queue limit: the show thread stopped during a frame's shows (swapchain "
+                                                     "change); the limit is left out until it runs again\n");
+                            }
+                        }
+                        else if (predict(gridGap) > slot + queueLimit * gridGap)
                         {
                             ++gridQueued;
                             toa::render::warpShowLateSkips().push_back(m_warpPend[i].target);
