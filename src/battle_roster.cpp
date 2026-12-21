@@ -84,6 +84,7 @@ constexpr uint32_t kActorClean = TOA_A(0x668830u);
 constexpr uint32_t kEffect = TOA_A(0x689120u); // (actor, where, follows, bank, effect, 1 = also while paused; f12 size): a common effect
 constexpr uint32_t kSound = TOA_A(0x6AD320u);  // (id): the battle's menu sounds
 constexpr uint32_t kSoundChosen = 1u, kSoundBack = 2u, kSoundNo = 3u, kSoundMove = 5u;
+constexpr uint32_t kDecide = TOA_A(0x665A70u), kAsksFor = 0x6Au;
 constexpr uint32_t kStill = TOA_A(0x67D1F0u);    // (B, owner, 8, frames, -1): all stands still but the owner, as in an overlimit
 constexpr uint32_t kCameraTo = TOA_A(0x655A40u); // (B+0xA8, 0, actor, 4; f12 1000, f13 0, f14 0.1): the overlimit's close look at a fighter
 constexpr uint32_t kDim = TOA_A(0x67B250u);      // (B, 0, frames, 0x80; f12 how much): the field darkens
@@ -159,7 +160,7 @@ constexpr uint32_t kStick = 0x30u, kCircle = 0x20u, kTriangle = 0x10u, kStart = 
 constexpr uint32_t kUp = 0x1000u, kRight = 0x2000u, kDown = 0x4000u, kLeft = 0x8000u, kDpad = 0xF000u;
 
 uint8_t *g_rdram = nullptr;
-PS2Runtime::RecompiledFunction g_frame = nullptr, g_teardown = nullptr, g_malloc = nullptr, g_unload = nullptr, g_find = nullptr, g_pauseList = nullptr, g_pauseSign = nullptr;
+PS2Runtime::RecompiledFunction g_frame = nullptr, g_teardown = nullptr, g_malloc = nullptr, g_unload = nullptr, g_find = nullptr, g_pauseList = nullptr, g_pauseSign = nullptr, g_decide = nullptr;
 std::unordered_map<uint32_t, PS2Runtime::RecompiledFunction> g_main;
 bool g_newBlock = false;  // the block was just made: its added part is still to be cleared
 uint32_t g_button = 0x0001u; // L2
@@ -830,7 +831,7 @@ struct Echo
     enum Phase : uint8_t { None, Wait, Gather, Emerge, WaitBack, Fade, Back } phase = None;
     uint32_t frames = 0u, last = 0u;
     uint32_t place = 0u, slot = 0u;
-    bool asked = false;
+    bool asked = false, strayed = false;
     bool busy() const { return phase != None; }
 } g_echo;
 
@@ -991,6 +992,7 @@ void resonance(uint32_t B)
         }
         w32(vitals(actor) + 8u, r32(vitals(actor) + 8u) - g_resonanceCost);
         e.phase = Echo::Gather;
+        w8(actor + kAsksFor, 0u); // what was asked for before
         g_build.add({kMotion, true, [=] { return Args{actor, 0x18u, 8u, 1u}; }, nullptr, nullptr, true, 1.0f, 4.0f}); // the overlimit's pose
         g_build.add({kStill, true, [=] { return Args{B, actor, 8u, kGather + kEmerge, 0xFFFFFFFFu}; }});
         g_build.add({kCameraTo, true, [=] { return Args{B + 0xA8u, 0u, actor, 4u}; }, nullptr, nullptr, true, 1000.0f, 0.0f, 0.1f});
@@ -1002,6 +1004,8 @@ void resonance(uint32_t B)
         return;
     }
     case Echo::Gather:
+        if (g_log && !atEase(actor) && !e.strayed)
+            e.strayed = true, std::fprintf(stderr, "[resonance] acts in the still: state %u at frame %u\n", r32(actor + 4u) & 0xFFu, e.frames);
         look(actor, 255u, 0x80u + 0x7Fu * e.frames / kGather);
         if (e.frames == kGather / 2u)
             lightAt(actor, actor + kMiddle, kRing, 1.0f);
@@ -1030,6 +1034,8 @@ void resonance(uint32_t B)
     case Echo::Emerge:
     {
         const uint32_t t = std::min(e.frames, kEmerge);
+        if (g_log && e.frames < kEmerge && !atEase(actor) && !e.strayed)
+            e.strayed = true, std::fprintf(stderr, "[resonance] acts in the still: Asch, state %u at frame %u\n", r32(actor + 4u) & 0xFFu, e.frames);
         look(actor, std::min(255u, 255u * 2u * t / kEmerge), 0xFFu - 0x7Fu * t / kEmerge);
         if (e.frames >= kEmerge && !(r32(B + kPaused) & 8u))
         {
@@ -1454,6 +1460,24 @@ void withoutOurPause(uint32_t entry, PS2Runtime::RecompiledFunction original, ui
 void pauseList(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) { withoutOurPause(kPauseList, g_pauseList, rdram, ctx, runtime); }
 void pauseSign(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) { withoutOurPause(kPauseSign, g_pauseSign, rdram, ctx, runtime); }
 
+// (actor), once a frame: who plays the fighter, the pad or the AI, asks here for the next action (+0x6A, 0: none). The one the
+// resonance holds asks for nothing, as the game does when no one may decide; else an attack began in the middle of the light.
+void decide(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+{
+    if (ctx->pc == kDecide && (g_echo.phase == Echo::Gather || g_echo.phase == Echo::Emerge))
+    {
+        g_rdram = rdram;
+        const uint32_t B = battle(), actor = getRegU32(ctx, 4);
+        if (B != 0u && actor == actorAt(B, r8(B + kOrder + g_echo.slot)))
+        {
+            w8(actor + kAsksFor, 0u);
+            ctx->pc = getRegU32(ctx, 31);
+            return;
+        }
+    }
+    g_decide(rdram, ctx, runtime);
+}
+
 bool bind(uint32_t address, PS2Runtime::RecompiledFunction fn, PS2Runtime::RecompiledFunction &orig)
 {
     const uint32_t base = g_ps2RecompiledFunctionTableBase_btl, end = g_ps2RecompiledFunctionTableEnd_btl;
@@ -1501,7 +1525,7 @@ void install(PS2Runtime &runtime)
                        kStill, kCameraTo, kDim, kSoundAt})
         ok = ok && btl(a);
     ok = ok && runtime.replaceFunction(kMalloc, &allocate) && runtime.replaceFunction(kUnload, &unload);
-    ok = ok && bind(kFrame, &frame, g_frame) && bind(kTeardown, &teardown, g_teardown) && bind(kFind, &find, g_find) && bind(kPauseList, &pauseList, g_pauseList) && bind(kPauseSign, &pauseSign, g_pauseSign);
+    ok = ok && bind(kFrame, &frame, g_frame) && bind(kTeardown, &teardown, g_teardown) && bind(kFind, &find, g_find) && bind(kPauseList, &pauseList, g_pauseList) && bind(kPauseSign, &pauseSign, g_pauseSign) && bind(kDecide, &decide, g_decide);
     std::fprintf(stderr, ok ? "[roster] on: the whole party in every battle; a swap every %.1f s\n" : "[roster] functions missing: off\n", g_interval / 60.0);
 }
 #else

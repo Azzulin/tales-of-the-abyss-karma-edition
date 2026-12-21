@@ -109,6 +109,9 @@ copy at B+0xD5000 (actor +0x28): his own name, artes and sword, with Luke's leve
 +0x18..+0x87). The game's record of him is never written. The two share HP, TP and the overlimit gauge; ailments and boosts are not passed on.
 When Asch is a real reserve, that fighter comes, with his own record, HP and TP.
 
+**Nobody acts in the light** (since 2026-12-21): `0x665A70(actor)` is where the pad or the AI asks for a fighter's next action (+0x6A, 0: none), once a frame. The one the
+resonance holds asks for nothing there. Before, Luke began an attack in 3 of 9 uses in the middle of a combo (a Havoc Strike, his pose lost); after, in none of 19.
+
 **The line-up does not change**, so experience, results and the save are Luke's. When the fight's state ends, Luke is put back before the results.
 
 | Case | What happens |
