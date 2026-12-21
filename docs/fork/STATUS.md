@@ -142,7 +142,7 @@ Elsewhere (USA build):
 | Overlay layers over the game's picture; the reserves' cards | `src/host_ui.*`, `src/battle_roster_ui.*` |
 | **16:9**: screen pieces (the battle's opening) keep their place; HUD pieces do not read past their cut | `src/widescreen.h`, `src/battle_panels.cpp` |
 | Pad FIFO `!shot`: the native renderer saves the next field in `PS2X_SCREENSHOT_DIR` (works with the game window covered) | `ps2_host_input.cpp`, `ps2_save_state.*`, `src/render/gs_native_backend.cpp` |
-| Pad FIFO `!dump PATH`: all 32 MB of EE RAM to a file, on the EE thread |  `runtime/.../ps2_host_input.cpp`, `ps2_save_state.*` |
+| Pad FIFO `!dump PATH`: all 128 MB of EE RAM to a file, on the EE thread |  `runtime/.../ps2_host_input.cpp`, `ps2_save_state.*` |
 | Pad FIFO `!poke8 ADDRESS VALUE` (one byte) | `runtime/.../ps2_host_input.cpp`, `ps2_save_state.*` |
 | **Battle 2D at a wide picture** (from toa-recomp): the strategy label and the target's name no longer show cut at the edges; the end wave drawn whole | `src/battle_panels.*`, `src/im2d_keep.h`, two lines in `src/widescreen.h` |
 
