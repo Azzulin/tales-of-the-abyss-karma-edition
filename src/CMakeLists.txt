@@ -103,7 +103,9 @@ add_executable(toa main.cpp elf_digest.cpp overlays.cpp hle.cpp status.cpp ee_na
 target_sources(toa PRIVATE "${CMAKE_SOURCE_DIR}/launcher/config.cpp")
 target_sources(toa PRIVATE extra_artes.cpp) # second page of artes (issue 12), off by default
 target_sources(toa PRIVATE l2_switch.cpp) # L2 + D-pad character switch in battle, off by default
+target_sources(toa PRIVATE battle_subs.cpp) # subtitles for battle voices, on by default; without generated/battle_subs_text.inc nothing is bound
 target_sources(toa PRIVATE npc_unstick.cpp) # GitHub #23: a held scene's NPC stuck short of its walk target
+target_sources(toa PRIVATE side_quests.cpp) # side-quest markers (toasts, area notes, the panel's Side quests tab)
 # imstb_truetype.h for the panel raster only: the rest of toa (host_ui.cpp, the debug panel) uses the runtime's imgui.h.
 set_source_files_properties(overlay/panel_raster.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_SOURCE_DIR}/thirdparty/pcsx2/3rdparty/imgui/include")
 if(APPLE)
@@ -313,8 +315,12 @@ if(TOA_REGION STREQUAL "JP")
     target_sources(toa PRIVATE extra_artes_jp.cpp)
     set_source_files_properties(l2_switch.cpp PROPERTIES HEADER_FILE_ONLY ON) # USA functions too: no-op install()
     target_sources(toa PRIVATE l2_switch_jp.cpp)
+    set_source_files_properties(battle_subs.cpp PROPERTIES HEADER_FILE_ONLY ON) # USA functions too: no-op install()
+    target_sources(toa PRIVATE battle_subs_jp.cpp)
     set_source_files_properties(npc_unstick.cpp PROPERTIES HEADER_FILE_ONLY ON) # USA mover: no-op install()
     target_sources(toa PRIVATE npc_unstick_jp.cpp)
+    set_source_files_properties(side_quests.cpp PROPERTIES HEADER_FILE_ONLY ON) # USA reader and table: no-op stubs
+    target_sources(toa PRIVATE side_quests_jp.cpp)
     # cheats-jp: the CRC guard of the player's .pnach files (a USA file never runs on the Japanese disc).
     target_sources(toa PRIVATE cheats_crc_jp.cpp)
     # The battle multipliers (issue 4) wrap USA functions: not compiled here; mult_cheats_jp.cpp gives the no-op.

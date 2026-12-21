@@ -1337,6 +1337,15 @@ namespace toa::render
         return std::min<uint32_t>(2048u, std::max(pageRows, 1u) * (is16(psm) ? 64u : 32u));
     }
 
+    uint64_t GSRenderer::drawsInto(uint32_t block, uint32_t bw) const
+    {
+        uint64_t sum = 0;
+        for (const auto &t : m_targets)
+            if (!t->depth && t->block == block && t->bw == bw)
+                sum += t->draws;
+        return sum;
+    }
+
     GSRenderer::Target *GSRenderer::find(uint32_t block, uint32_t bw, uint8_t psm, bool depth) const
     {
         for (const auto &t : m_targets)
@@ -3538,11 +3547,43 @@ namespace toa::render
         }
         Target *const source = partCount ? parts[0].target : nullptr;
         // The write count of its pages: a transfer or a target copied back may have changed the texels.
-        const std::bitset<512> pages = GSMemory::pagesOf(t.psm, t.tbp0, t.tbw, 0, 0, w, h);
-        const uint64_t version = m_memory.version(pages);
+        static const int memoKnob = []
+        {
+            const char *v = std::getenv("PS2X_NATIVE_TEX_MEMO");
+            const int k = v && *v ? std::atoi(v) : 1; // default on (bit-exact), =0 off, =2 self-check
+            if (k)
+                std::fprintf(stderr, "[gs] native tex memo: PS2X_NATIVE_TEX_MEMO=%d%s\n", k, k == 2 ? " (self-check)" : "");
+            return k;
+        }();
+        const bool memoFits = t.tbp0 <= 0x3FFFu && t.tbw <= 0x3Fu && w <= 0x7FFu && h <= 0x7FFu; // the memo tag holds them whole
+        const PagesMemo *memo = memoKnob && memoFits ? &pagesMemo(t.psm, t.tbp0, t.tbw, w, h) : nullptr; // gscost-1219 lever 2
+        const std::bitset<512> pages = memo ? memo->pages : GSMemory::pagesOf(t.psm, t.tbp0, t.tbw, 0, 0, w, h);
+        const uint64_t version = [&]
+        {
+            if (!memo || memo->count == 0xFFu)
+                return m_memory.version(pages);
+            uint64_t latest = 0;
+            for (uint32_t i = 0; i < memo->count; ++i)
+                latest = std::max(latest, m_memory.pageVersion(memo->list[i]));
+            return latest;
+        }();
+        if (memoKnob == 2 && (pages != GSMemory::pagesOf(t.psm, t.tbp0, t.tbw, 0, 0, w, h) || version != m_memory.version(pages)))
+        {
+            std::fprintf(stderr, "[gs] native tex memo: DIFFERS (psm %x tbp0 %x tbw %u %ux%u)\n", t.psm, t.tbp0, t.tbw, w, h);
+            std::fflush(stderr);
+            std::abort();
+        }
+        struct Depth
+        {
+            uint32_t &d;
+            explicit Depth(uint32_t &x) : d(x) { ++d; }
+            ~Depth() { --d; }
+        } depth(m_textureDepth);
+        std::vector<uint64_t> keyOwn;
+        std::vector<uint64_t> &key = memo && m_textureDepth == 1u ? m_keyKept : keyOwn; // a nested call keeps its own
         // The key leaves out that write count and the source target's version: a texture whose texels changed is
         // filled again in place, not made and freed again (a render-to-texture pass changes it every field).
-        std::vector<uint64_t> key = {t.tbp0, t.tbw, t.psm, w, h, t.cpsm, t.csm, t.csa, m_memory.paletteHash(t)};
+        key.assign({t.tbp0, t.tbw, t.psm, w, h, t.cpsm, t.csm, t.csa, m_memory.paletteHash(t)});
         m_stats.paletteHashes = m_memory.paletteHashes();
         m_stats.paletteHits = m_memory.paletteHashHits();
         m_stats.clutHashHits = m_memory.clutHashHits();
@@ -3919,6 +3960,30 @@ namespace toa::render
         if (g_drawTrace.on)
             traceTextureInfo(st, parts, partCount, wms, wmt, slot.scale, false, gpu, decode && !gpu, bandCount, slot.storage, whole);
         return texture;
+    }
+
+    const GSRenderer::PagesMemo &GSRenderer::pagesMemo(uint8_t psm, uint32_t tbp0, uint32_t tbw, uint32_t w, uint32_t h)
+    {
+        const uint64_t tag = static_cast<uint64_t>(psm) | static_cast<uint64_t>(tbp0 & 0x3FFFu) << 8 | static_cast<uint64_t>(tbw & 0x3Fu) << 22 |
+                             static_cast<uint64_t>(w & 0x7FFu) << 28 | static_cast<uint64_t>(h & 0x7FFu) << 39;
+        PagesMemo &m = m_pagesMemo[((tag * 0x9E3779B97F4A7C15ull) >> 58) & 63u];
+        if (m.valid && m.tag == tag)
+            return m;
+        m.tag = tag;
+        m.valid = true;
+        m.pages = GSMemory::pagesOf(psm, tbp0, tbw, 0, 0, w, h);
+        m.count = 0;
+        for (uint32_t page = 0; page < 512u; ++page)
+            if (m.pages[page])
+            {
+                if (m.count == PagesMemo::kMemoPages)
+                {
+                    m.count = 0xFFu;
+                    break;
+                }
+                m.list[m.count++] = static_cast<uint16_t>(page);
+            }
+        return m;
     }
 
     bool GSRenderer::decodeAhead(const std::vector<uint64_t> &key, GsMemoryOp op)
@@ -4671,6 +4736,8 @@ namespace toa::render
                            (c.frame.psm == GS_PSM_CT24 ? ExactFlag::Ct24 : 0u);
             emit(d);
             ++m_stats.draws;
+            if (m_color)
+                ++m_color->draws;
             return;
         }
 
@@ -4752,6 +4819,8 @@ namespace toa::render
             k.flags = flags;
             emit(d);
             ++m_stats.draws;
+            if (m_color)
+                ++m_color->draws;
         }
         else
         {
@@ -4760,6 +4829,8 @@ namespace toa::render
                 k.flags = flags | DrawFlag::Ate | (atst << DrawFlag::AtstShift);
                 emit(d);
                 ++m_stats.draws;
+                if (m_color)
+                    ++m_color->draws;
             }
             if (afail != 0u)
             {
@@ -4778,6 +4849,8 @@ namespace toa::render
                 }
                 emit(second);
                 ++m_stats.draws;
+                if (m_color)
+                    ++m_color->draws;
             }
         }
     }

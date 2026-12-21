@@ -3,6 +3,7 @@
 #include "runtime/gs/present_stats.h" // fps-cap-1214 (log only)
 #include "runtime/gs/gs_aspect.h"
 #include "runtime/ps2_movie_view.h"
+#include "runtime/ps2_display_options.h" // aspectCap (#24)
 #include "runtime/ps2_async_vif.h"
 #include "runtime/ps2_fast_forward.h"
 #include "gif_interp.h" // src/render/interp (toa_interp): PS2X_FRAME_RATE=120
@@ -163,14 +164,19 @@ namespace
         if (!used)
             return;
         static ps2_movie_view::Reader reader;
-        static bool shown = false;
+        static int shown = 0; // 0 the game's choice, 1 a movie (4:3), 2 a skit under a wider wide view (16:9, #24)
         const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
         const bool movie = reader.read(static_cast<uint64_t>(ms) / 16u).count != 0u;
-        if (movie == shown)
+        const int want = movie ? 1 : ps2_host_display::aspectCap() > 0.0f ? 2 : 0;
+        if (want == shown)
             return;
-        shown = movie;
-        if (movie)
+        shown = want;
+        if (want == 1)
             ps2x::gs::setAspect(ps2x::gs::Aspect::R4_3);
+        else if (want == 2 && g_setCustomAspect)
+            g_setCustomAspect(16.0f / 9.0f);
+        else if (want == 2)
+            ps2x::gs::setAspect(ps2x::gs::Aspect::R16_9);
         else
             applyAspectEnv(false);
     }
