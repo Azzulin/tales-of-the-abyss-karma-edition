@@ -21,6 +21,7 @@ struct Text
 {
     uint32_t function, a, b; // what the scripts call to give it
     const char *title, *reward, *hint;
+    const char *about = nullptr; // what it is about, for the port's own
 };
 const std::vector<Text> &table();
 

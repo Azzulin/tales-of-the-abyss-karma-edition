@@ -159,6 +159,8 @@ std::vector<Block> sidePage(size_t page, const side_quests::List *sides)
     auto add = [&](const side_quests::Quest &q) {
         out.push_back({q.text->title, 28.0f, kInk, 0.0f, 1.0f});
         out.push_back({q.text->reward, 22.0f, kGoldDark, 0.0f, 2.0f});
+        if (q.text->about)
+            out.push_back({q.text->about, 23.0f, kInk, 0.0f, 3.0f});
         if (q.status == Status::Open || q.status == Status::Unready)
         {
             const std::string where = places(q);

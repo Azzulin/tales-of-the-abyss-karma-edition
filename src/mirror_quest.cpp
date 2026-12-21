@@ -31,7 +31,7 @@ struct Scene : Function
     uint32_t models = 0u, poses = 0u;
     std::set<int32_t> there;
 
-    void begin() { library(23u), library(217u), command(0x46Cu, {0}), nearest(50); } // out to black; the music steps back; the party away
+    void begin() { library(23u), library(217u), command(0x46Cu, {0}); } // out to black; the music steps back; the party away
     void end(double x, double y, double z, int32_t facing)
     {
         nearest(150);
@@ -147,11 +147,12 @@ Function room()
     s.fadeOut(15);
 
     s.put(kLuke, -118, 0, -170, 20, luke);
-    s.put(kMieu, -60, 0, -92, 200, mieu);
-    s.camera(-88, 185, 215, 19, 180);
+    s.put(kMieu, -52, 0, -150, 210, mieu);
+    s.camera(-30, 165, 100, 4, 198);
     s.fadeIn(15);
     s.act(kLuke, up);
     s.say(kLuke, "I'm going back to Choral Castle. \nI want to see it again. For real, this time.");
+    s.camera(-95, 200, 330, 13, 180);
     s.say(kMieu, "Then Mieu will go, too!");
     s.stand(kLuke);
     s.fadeOut(20);
@@ -169,6 +170,7 @@ Function machine()
 {
     Scene s;
     s.begin();
+    s.nearest(50); // the close pictures; in the room the walls behind the cameras would come in
     const uint32_t luke = s.party(kLuke), asch = s.party(kAsch), mieu = s.model("myu00.npc");
     const uint32_t hurt = s.pose("motion:luk00_h_e000.anm"), hold = s.pose("motion:luk00_h_e001.anm"), open = s.pose("motion:luk00_h_e003.anm");
     const uint32_t crossed = s.pose("motion:ash00_h_p001.anm"), firm = s.pose("motion:luk00_h_p020.anm");

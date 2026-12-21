@@ -363,8 +363,10 @@ private:
     // The port's own quest: its events are not on the disc.
     Quest mirror() const
     {
-        static const Text room = {0u, 0u, 0u, "The other half of the note", "Mirror Resonance, an arte of Luke's", "Look at the practice sword by the window."};
-        static const Text machine = {0u, 0u, 0u, "The other half of the note", "Mirror Resonance, an arte of Luke's", "Go back to the machine Luke was made in."};
+        static constexpr const char *kAbout = "An old practice sword in Luke's room brings back questions he has been running from. To answer them, he must return to the "
+                                              "place where he was made.";
+        static const Text room = {0u, 0u, 0u, "The other half of the note", "Mirror Resonance, an arte of Luke's", "Look at the practice sword by the window.", kAbout};
+        static const Text machine = {0u, 0u, 0u, "The other half of the note", "Mirror Resonance, an arte of Luke's", "Go back to the machine Luke was made in.", kAbout};
         const bool begun = isSet(mirror_quest::kBegun);
         Quest q;
         q.text = begun ? &machine : &room;
