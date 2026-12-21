@@ -1,11 +1,11 @@
 # Fork status
 
-Updated 2026-12-21, fourth session in this fork. Upstream base: `f7b111c` (v0.5.0). The map of the documents, features, buttons, switches and tools: [README.md](README.md).
+Updated 2026-12-21, fifth session in this fork. Upstream base: `f7b111c` (v0.5.0). The map of the documents, features, buttons, switches and tools: [README.md](README.md).
 
 ## Resume here
 
 `build/clang/bin/toa.exe` is the newest build (all commits included). **Nothing is half done.** Everything below waits for the owner to play it; what they find comes first, then "Next".
-This session (2026-12-21): Asch's side story at the Radiation Gate (8, being finished), the side quest that teaches the resonance and the new events it rests on (6), the resonance's fighter held still (5), the music (7), the concept for
+This session (2026-12-21): Asch's side story at the Radiation Gate (8, finished in the fifth session), the side quest that teaches the resonance and the new events it rests on (6), the resonance's fighter held still (5), the music (7), the concept for
 elements (Next 0), and the test tools in `tools/` ([README.md](README.md)).
 
 On the pad FIFO: `!dump PATH` (all EE RAM), `!shot` (a picture from the renderer, needs `PS2X_SCREENSHOT_DIR`), `!cmd TEXT` (a line for the hooks). The old run folders were
@@ -73,8 +73,11 @@ The owner's current requests, in their order:
    descent: Van's guards, a Fonic Golem guarding the passage ring, Lorelei's voice and the Sword; a contained memory (everything is put back but
    flag 3202). Optional, from the flight log in Sheridan at step 4034080. Checked piece by piece with test starts (`TOA_ASCH_TEST`), the three battles
    balanced and measured. Second pass the same day, asked for by the owner: the ring's cameras redone from pictures; walked on foot from the landing down
-   the tower to its middle (fixed: Luke on the field after a battle; the game's new game plus scene in the tower taking the map), the tower's own
-   monsters scaled apart. **Not walked yet**: the rest of the way down and the ring's two lines (asch-story.md, "On foot").
+   the tower to its middle (fixed: Luke on the field after a battle; the game's new game plus scene in the tower taking the map).
+   **Fifth session, its open problems solved**: the way down is a leap of the memory from the landing to the ring's chamber (the tower on foot was
+   the end's dungeon, without anything of this story); a lost or fled battle offers the fight again or lets the memory go, no game over; a save made during it
+   is the game from before it; Luke no longer shown in Asch's place; cameras, light and the engineer in Sheridan put right; the ring's two lines
+   walked. Each piece checked, a table of them and of what was not checked (the story in one go, the sounds by ear) at the end of asch-story.md.
    On the way: `script_scene.h` (the scenes' commands, now shared with the mirror quest), `Function::include`, and the per-frame hook `Events::looped`.
 7. **The player's own choice of music: done on 2026-12-21** ([music-player.md](music-player.md)), waiting for the owner to hear it: lists of the game's tracks and of their own
    files (MP3, OGG, FLAC, WAV) for exploring, the world map and ordinary battles, on the journal's page Music. Scenes and bosses keep theirs.
@@ -192,7 +195,11 @@ jump on d-pad up, backstep, magic guard, artes by direction while running, semi-
 | Asch's side story: looking for that hang elsewhere first (a battle started while a scene still ran; the scene's models; the copy of Luke's strength) | none of them was it: the line-up was. The battle now starts after the scene has ended, as the game's own do, and was kept so; whether one started inside a scene would work was not tried again |
 | Asch's side story: a thing made with object kind 11 and an Examine trigger | the prompt shows, nothing runs: that kind starts the Talk function (as in the mirror quest) |
 | Asch's side story: the step 3033999 for the memory | in a new game plus the game's own silent scene of Asch in the tower ran and changed the map to Luke's room; 3033990 now |
-| Asch's side story: walking the tower by straight lines | down to its middle; below, the way goes through the other map's levels, currents and jumps, not found |
+| Asch's side story: walking the tower by straight lines | down to its middle; the way below was not found, and is not needed since the memory leaps over it |
+| Asch's side story: a save made during it, with the kept game swapped in under a plain `EeHold` | the save held the memory: the builder outlives the hold's 1 ms and ended on the live data. `EeHold(cycles)` now, and `ctx->pc` checked after it |
+| Asch's side story: going on after a battle as soon as it was asked for | the scene after it was let go at the request, so a flight counted as a win; the port now writes the outcome when the field is back |
+| Asch's side story: the fight again after a loss | lost at once: his record still said "fallen" (+0x84) |
+| Asch's side story: cameras copied from a scene of the game on the same map | empty floor: that scene's people stand elsewhere |
 | Measuring a fight until the field is back | the results screen counts as battle mode and waits for a button: measure the fight state (B+0x68 = 6) |
 | Free run tested with the owner's save as it is | nothing happened: Luke is on auto, where the mover is never called |
 | Reserve swap: re-running the set-up calls without the game's clean-up (`0x668830`) first | about 270 KB lost per swap (`0x666360` allocates actor +0x20 each time) |

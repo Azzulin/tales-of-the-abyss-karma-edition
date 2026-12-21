@@ -2,7 +2,7 @@
 
 usage: python tools/play_plan.py PLAN NAME [VARIABLE=VALUE...]      from the repository; TOA_ISO names the disc image
 Everything goes to build/runs/NAME: the game's output (log.txt), the pictures. The window may be covered and does not come to the front; the game started here is
-stopped at the end. Muted, without memory cards, 16:9, 4x; the VARIABLEs change that.
+stopped at the end. Muted, without memory cards, 16:9, 4x; the VARIABLEs change that. TOA_EXE names another copy of the game (its saves are next to it).
 
 A line of a plan: seconds to wait after the line before, then
   !load, cross:0.1, !poke ADDRESS VALUE...   a line for the pad FIFO (docs/BUILDING.md)
@@ -45,7 +45,7 @@ user.SetWindowPos.argtypes = [W.HWND, C.c_void_p] + [C.c_int] * 4 + [W.UINT]
 environment = dict(os.environ, PS2X_PAD_FIFO=fifo, PS2X_GS_SCALE='4', PS2X_WIDESCREEN='16:9', PS2X_FRAME_RATE='60', PS2X_SHOW_FPS='0', PS2X_SKIP_INTRO='1',
                    PS2X_AUDIO_MUTE='1', PS2X_MEMCARD='0', PS2X_SCREENSHOT_DIR=folder)
 environment.update(v.split('=', 1) for v in sys.argv[3:])
-game = subprocess.Popen([os.path.join('build', 'clang', 'bin', 'toa.exe'), '--iso', os.environ['TOA_ISO']], env=environment,
+game = subprocess.Popen([os.environ.get('TOA_EXE') or os.path.join('build', 'clang', 'bin', 'toa.exe'), '--iso', os.environ['TOA_ISO']], env=environment,
                         stdout=open(os.path.join(folder, 'log.txt'), 'w'), stderr=subprocess.STDOUT, creationflags=0x4000)  # below normal
 
 
@@ -136,11 +136,13 @@ turn, hand = None, 1.0  # the camera: a stick direction's angle in the world is 
 
 
 def where():
-    try:
-        words = open(environment['TOA_ASCH_WHERE']).read().split()
-        return int(words[0]), float(words[1]), float(words[2]), float(words[3]), int(words[4])
-    except (OSError, KeyError, ValueError, IndexError):
-        return None
+    for _ in range(10):  # the port may be writing it right now
+        try:
+            words = open(environment['TOA_ASCH_WHERE']).read().split()
+            return int(words[0]), float(words[1]), float(words[2]), float(words[3]), int(words[4])
+        except (OSError, KeyError, ValueError, IndexError):
+            time.sleep(0.02)
+    return None
 
 
 def push(name, hold):

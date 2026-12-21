@@ -20,7 +20,7 @@ marks it as ours. A script is recognised by its function count, code size and te
 Pushed constant: `2, 1, value, 2` integer, `..., 3` float; `2, 2, offset, 0` text (from the texts' start); `2, 5D, 0, 4n` an entry of text
 table n, its index taken from the stack. `5..9` + - * / %, `1B` and, `1C` or, `22` a variable's address for += .
 In a text: `\n` line, `\f` next page, `08` and four bytes the voice. Lines of about 40 letters, three to a page.
-Variables 0xE01 to 0xFFF and flags 2034 to 3299 are in no script (all 599 looked through); taken by this fork: variable 0xF00, flags 3200 and 3201.
+Variables 0xE01 to 0xFFF and flags 2034 to 3299 are in no script (all 599 looked through); taken by this fork: variables 0xF00 and 0xF10 to 0xF15, flags 3200 to 3202.
 
 `tools/sb7.py extract IMAGE FOLDER` writes every script as text in half a minute: the way to find a scene to learn from, a map's empty functions, a free number.
 `tools/play_plan.py` plays the new one (`warp`, `pos`) and takes its pictures.
@@ -42,6 +42,9 @@ Variables 0xE01 to 0xFFF and flags 2034 to 3299 are in no script (all 599 looked
 | `453(0, 0, 3 or 128, "", text)` | the "Notice" window |
 | `3ED(id, x, y, z, x, y, z, height)`, `3F1(id)` | a line to walk over; takes it away |
 | `40B(flag)`, `40D(flag)` | sets, tests a flag |
+| `412(who)` | who is shown on the map. Library 23 calls `412(1)` (Luke) and 24 undoes it (`412(999999)`): with another leader, call it again before a map change (`403`) or a battle in the scene |
+| `41B(id)` | not 0 when that character is there |
+| `433(-1, r, g, b)` | the ambient light of the map and its characters (0.2 at the Radiation Gate's landing: people nearly black, 0.45 for a scene) |
 | library `16`, `17`, `215(number, volume, frames)`, `217`, `218`, `219` | fade out, in; music; the map's music steps back, comes back |
 
 Facing: atan2(x, z) in degrees, 90 is +x. A map's ground that has not been walked to is not drawn: black. `TOA_EVENTS_LOG=1` logs the copies freed.

@@ -26,6 +26,7 @@ story tells it; it stays clear of that scene (its own step is 3033990).
 |---|---|---|
 | 1 | Sheridan, the engineers' hall (map 380), upper floor: the flight log on the round table | from step 4034080; Luke reads it, may reach out through the link ("Not now" leaves it) |
 | 2 | Radiation Gate, the landing (436) | arrival; Van's guards: battle, formation 276 (Oracle Knight, Rune, Brass) |
+| | From the landing the memory leaps to the ring's chamber: Asch says the ring is far below, the link's light, "Deep inside the Radiation Gate" | HP and TP full again |
 | 3 | Radiation Gate, the ring's chamber (438), the upper ledge: a line where the game's Mohs scene has its first one | the ring's guards: formation 277 (High Oracle Knight, Knight, Rune) |
 | 4 | The same, the passage ring: the line of the Mohs battle | the link with Luke, the ring reacts; a Fonic Golem, the gate's guardian: formation 96, stage 101, track 90 |
 | 5 | The ring | Lorelei's voice (in silence, as the game has it), the Sword rises into Asch's hand; the Jewel is missing; Lorelei is being drawn into Van |
@@ -36,9 +37,16 @@ Rem) for the link and the end; 82 (mystery) for the guardian; 90 for the boss, a
 102 for the guards (the Radiation Gate's own, which the game's unused encounter function of these maps names), 101 for the boss (the Mohs
 fight's). The texts are the port's, in English, without voices.
 
+**Why the leap**: the way down between them (maps 436 and 437 by turns) is the dungeon of the story's end, long, made for the whole party, with
+monsters of level 57 and 58; nothing of this story happens there. The exits of the landing and of the chamber are taken away meanwhile.
+
+**Losing or fleeing** a battle is no game over: Luke thinks "That isn't how it went" and chooses between living that fight again (HP and TP
+full) and letting the memory go, which puts the game back with nothing lived; the log can be read again.
+
 ## A contained memory (`asch_story.cpp`, host side)
 
-Script variables 0xF10 (state), 0xF11 (stage), 0xF12 (a battle), 0xF13 (the light), 0xF14, 0xF15 (what goes on after a battle).
+Script variables 0xF10 (state), 0xF11 (stage), 0xF12 (a battle), 0xF13 (the light), 0xF14, 0xF15 (what goes on after a battle: 40+n while it is
+  fought, then n if won, 20+n if lost or fled; the port writes it when the field is back).
 
 - **Kept and put back**: when Luke reaches out, the port copies what a save holds: the game data G (0x6D2860) up to +0x2A60 (the save builder
   `0x2E2850` reads no further) and the scripts' 32 KB of variables (`*(0x5F4FC0)`). At the end all of it is written back but the map and the next
@@ -56,35 +64,42 @@ Script variables 0xF10 (state), 0xF11 (stage), 0xF12 (a battle), 0xF13 (the ligh
   (`*(0x5D780C)`: stage, formation, track) and the mode, as an enemy on the field would (the game's own scenes never start one inside themselves either). No map is entered again after a battle: what follows runs from the map's loop (`Events::looped`, a new hook of script_events).
 - **Balance**: the enemies were made for four at their own level. At the fight's start the port brings each to Asch's level (ratio
   (L+1)/e, HP by its power 1.25, attacks and defences by it), then HP x0.36 and attacks x0.9 for the guards, HP x1.15 and attacks x1.85 for the
-  guardian; the tower's own monsters met on the way (level 57 and 58, made for the story's end) HP x0.22 and attacks x0.65 (with the guards' factors
-  one such fight took 127 s and left him 31 %; now 60 to 77 s and about 70 %, and HP is not given back between fights). Measured with Asch on auto, level 44, no items (`TOA_ASCH_LOG=1` prints each fight's length and what is left of him):
+  guardian. Measured with Asch on auto, level 44, no items (`TOA_ASCH_LOG=1` prints each fight's length and what is left of him):
   ring's guards 67.6 s, 47 % HP left; guardian 155.4 and 130.0 s in two runs, 27 and 32 % left (before: 66 to 105 s and 59 to 84 % left, too easy).
 - **Saving meanwhile**: the ring's chamber has a save point. A save made during the memory is built from what was kept: loaded, it is the game
-  before the memory (`saveBuild` hook). Loading any game ends the memory without putting anything back.
+  before the memory (`saveBuild` hook on `0x2E2850`). Two things were needed for it: the builder runs far longer than an `EeHold`'s usual 1 ms (it now asks
+  for its own length; cut short, the rest of the save came from the memory), and it first calls `0x2C85C0`, which writes the leader's place and the
+  camera of the running scene into the game data (done as the memory begins instead, `keepSpot`). Loading any game ends the memory without putting anything back.
 - **Light**: the link's two waves and the white, as in the mirror quest, drawn while 0xF13 is 1 or 2 on these maps.
 
 ## Tests
 
 `TOA_ASCH_TEST=N` starts the memory from the first walk on a field (the state kept is that of the loaded game): 0 the landing, 1 the ring's
-chamber at its entrance, 2 its ledge, 3 the Key's scene, 4 the ring's guards' scene, 5 the ring's scene and the guardian. `TOA_ASCH_STRENGTH=0`
-leaves Asch as his record has him. `TOA_ASCH_LOG=1` logs the enemies' scaling.
+chamber at its entrance, 2 its ledge, 3 the Key's scene, 4 the ring's guards' scene, 5 the ring's scene and the guardian, 6 the whole story from
+the log in Sheridan (step 4034080), 7 right after the gate's guards (the leap). `TOA_ASCH_FIGHT=win` gives the enemies 1 HP, `lose` holds Asch at 1 HP
+until one battle is lost. `TOA_ASCH_STRENGTH=0` leaves Asch as his record has him. `TOA_ASCH_LOG=1` logs the enemies' scaling. `TOA_ASCH_WHERE=FILE`:
+the leader's place, for `tools/play_plan.py walk X Z`.
 
-Checked on 2026-12-21 with `tools/play_plan.py`: from Sheridan at step 4034080 (the owner's save with the step set), the log, the light, the arrival,
-the gate's guards' battle won and the scene after it; from tests 3, 4 and 5 the ring's guards and the guardian won, the Key's scene, the game
-put back (step, line-up 1 4 6 5 3 2, Asch back to level 26, flag 3202) and Luke in Sheridan; pictures of each.
+Checked on 2026-12-21 with `tools/play_plan.py`, in pieces that overlap, each with pictures:
 
-**Cameras of the ring (2026-12-21, second pass)**: eight placed around Asch from his place and facing, pictured, then chosen for each line
-(`Shot` in `asch_story.cpp`: front with the column of light, wide, profile, over the shoulder, close, from below, from above); both ring scenes
-pictured line by line afterwards (run `asch-cam2`).
+| Piece | Result |
+|---|---|
+| Sheridan by the log, reaching out, the Albiore's landing, the arrival, the guards' lines | good |
+| The leap to the ring's chamber, Asch there, walked from its entrance to the guards' line, whose scene starts | good |
+| The ring's guards won, the scene after it; walked from the ledge down the spiral to the ring's line, whose scene starts | good |
+| The guardian won, Lorelei, the Sword, the game put back, Luke in Sheridan | good |
+| A battle lost: the choice; the second fight runs; "Let the memory go" puts the game back | good (the second fight was not played to its end) |
+| Saved at the chamber's save point on a copy with its own card folder, then loaded from the title | Luke where he was before the memory, step, line-up and label of then |
+| Asch's portrait in the battle's HUD | it is Asch's |
 
-**On foot (2026-12-21)**: `tools/play_plan.py walk X Z` drives the left stick toward a point, learning the camera's turn and mirroring; the port
-writes the leader's place for it (`TOA_ASCH_WHERE`). Walked from the landing into the tower (map 437) and down it to its level at y 1229 by the
-spots where the game puts the tower's monsters, three battles fought on the way (80, 87 and 41 s; HP 2907 to 2075, 1413, 881 with no items used).
-Found and fixed on the way: Luke on the field after a battle (the field's leader), the game's new game plus scene taking the map (the step).
-**Not walked yet**: from there down to the ring's chamber. The tower and the landing's map alternate by levels (each pair of exits joins a level of
-one with a level of the other) with currents (areas 1600 to 1602 of map 436, `F163`) and jumps (1650, 1651); the level at 1229 leads to a closed
-ledge of map 436. The way the game's party takes at step 4038250 is the way; it was not found by straight walks. Nor the two lines of the ring's
-chamber by walking (in the test the arrival point is next to the way back, which the walker took).
+**Not checked**: the whole story in one go; fleeing with the pad (it takes the same way as a loss, by the disassembly); the sounds by ear; the balance
+again (its numbers are unchanged; the fights of these checks were shortened with `TOA_ASCH_FIGHT`); frame times.
 
-**Not checked**: a save made during it and loaded, a lost battle (it is the game's game over: the last save is from before the memory), the sounds
-by ear, Asch's portrait in the battle's HUD (Luke's, as for the resonance).
+## Found on the way
+
+- The battle request `*(0x5D780C)`: +0x28 is the outcome (0 won, 1 lost, 2 fled); +0x4B bit 0 "may be lost" makes the main loop (0x119390) skip
+  the game over, and is cleared after each battle.
+- A character's record: +0x84 bit 0 is "fallen" (`0x28BA60`). A battle begun with it set is lost at once.
+- Areas 1600 to 1602 of map 436 (`F163`) are camera zones, not currents as an earlier version of this page said.
+- Sheridan's hall: the old engineer is character 2210 at steps 4034070 to 4034080 and 2160 from 4034999; he stands where Luke comes to, so the scenes take
+  him away and put him back.
