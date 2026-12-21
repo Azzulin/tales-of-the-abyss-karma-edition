@@ -70,6 +70,19 @@ void Function::when(const Value &condition, const std::function<void()> &then)
     code[jump].c = static_cast<uint32_t>(code.size() * 16u);
 }
 
+void Function::include(const Function &other)
+{
+    const size_t base = code.size();
+    for (const Text &t : other.texts)
+        texts.push_back({base + t.at, t.text});
+    for (Instruction i : other.code)
+    {
+        if (i.op == 0xDu || i.op == 0xEu || i.op == 0xFu) // jumps: an offset from the function's start
+            i.c += static_cast<uint32_t>(base * sizeof(Instruction));
+        code.push_back(i);
+    }
+}
+
 void add(Events events) { g_events.push_back(std::move(events)); }
 
 #if !(defined(TOA_REGION_JP) && TOA_REGION_JP)
@@ -143,6 +156,7 @@ std::vector<uint8_t> extended(const uint8_t *script, const Events &e)
         return entry;
     };
     const Entry onEnter = write(e.onEnter);
+    const Entry onLoop = e.looped != 0u ? write(e.onLoop) : Entry{};
     std::vector<Entry> entries;
     for (const Events::Triggered &t : e.triggered)
         entries.push_back(write(t.function));
@@ -151,6 +165,11 @@ std::vector<uint8_t> extended(const uint8_t *script, const Events &e)
     std::memcpy(&out[table], script + u32(kTable), count * kFunctionSize);
     put32(table + e.entered * kFunctionSize + 0x10u, onEnter.code);
     put32(table + e.entered * kFunctionSize + 0x14u, onEnter.count);
+    if (e.looped != 0u)
+    {
+        put32(table + e.looped * kFunctionSize + 0x10u, onLoop.code);
+        put32(table + e.looped * kFunctionSize + 0x14u, onLoop.count);
+    }
     for (size_t i = 0; i < entries.size(); ++i)
     {
         const size_t f = table + (count + i) * kFunctionSize;
@@ -174,7 +193,8 @@ const Events *eventsFor(const uint8_t *script)
         if (r32(script, kCount) == e.functions && r32(script, kCodeSize) == e.codeSize && r32(script, kTextSize) == e.textSize && e.entered < e.functions)
         {
             const uint8_t *f = script + r32(script, kTable) + e.entered * kFunctionSize;
-            if (r32(f, 0x14u) == 2u) // "return 0"
+            const uint8_t *loop = script + r32(script, kTable) + e.looped * kFunctionSize;
+            if (r32(f, 0x14u) == 2u && (e.looped == 0u || (e.looped < e.functions && r32(loop, 0x14u) == 2u))) // "return 0"
                 return &e;
             std::fprintf(stderr, "[events] %s: function %u is in use, nothing added\n", e.name.c_str(), e.entered);
         }

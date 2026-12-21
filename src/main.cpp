@@ -76,6 +76,7 @@
 #include "extended_ram.h"
 #include "battle_roster.h"
 #include "guide.h"
+#include "asch_story.h"
 #include "mirror_quest.h"
 #include "music_player.h"
 #include "script_events.h"
@@ -1190,6 +1191,7 @@ int main(int argc, char *argv[])
         toa::battle_panels::install(runtime, toa::widescreen::detail::g_k); // battle panels off the side bands
         // Cheats (cheats-1211): toa.ini [Cheats] (the launcher's Cheats page) or PS2X_PNACH; nothing when neither is set.
         const auto cheatsSection = settings.find("Cheats");
+        toa::asch_story::install(runtime);    // the side story of Asch at the Radiation Gate (docs/fork/asch-story.md)
         toa::mirror_quest::install(runtime);  // Luke's side quest for "Mirror Resonance" (docs/fork/mirror-quest.md)
         toa::script_events::install(runtime); // new events in the game's maps (docs/fork/script-events.md)
         toa::guide::install(runtime, dataDir); // the story's next place and the journal; after field60, whose frame hook it wraps

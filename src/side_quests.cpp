@@ -13,6 +13,7 @@
 #include <tuple>
 #include <unordered_map>
 
+#include "asch_story.h"
 #include "mirror_quest.h"
 #include "story_index.h"
 
@@ -343,9 +344,10 @@ public:
     {
         List list;
         const std::vector<Text> &rows = table();
-        for (size_t r = 0; r <= rows.size(); ++r)
+        constexpr size_t kOwn = 2u; // the port's own quests come first
+        for (size_t r = 0; r < rows.size() + kOwn; ++r)
         {
-            list.push_back(r == 0u ? mirror() : one(static_cast<uint16_t>(r - 1u), rows[r - 1u]));
+            list.push_back(r == 0u ? mirror() : r == 1u ? asch() : one(static_cast<uint16_t>(r - kOwn), rows[r - kOwn]));
             if (Quest &q = list.back(); q.until != 0u)
             {
                 for (uint32_t s = m_state.step; s < q.until && q.left < 999u; ++q.left)
@@ -383,6 +385,28 @@ private:
             q.where.push_back(begun ? Where{mirror_quest::kMachineMap, story_index::Area, static_cast<uint16_t>(mirror_quest::kMachine)}
                                     : Where{mirror_quest::kRoomMap, story_index::Talk, static_cast<uint16_t>(mirror_quest::kSwords)});
             q.until = mirror_quest::kLastStep + 1u;
+        }
+        return q;
+    }
+
+    // The port's own side story of Asch at the Radiation Gate (asch_story.cpp): no reward, nothing of it stays but having seen it.
+    Quest asch() const
+    {
+        static constexpr const char *kAbout = "In Sheridan, the Albiore III's flight log shows that Asch flew to the Radiation Gate on the day the Outer "
+                                              "Lands descended. Through the link, Luke can live that day as Asch did, alone.";
+        static const Text log = {0u, 0u, 0u, "The Sword at the Radiation Gate", "A memory of Asch's (played as Asch, alone)",
+                                 "Read the flight log in the engineers' hall in Sheridan.", kAbout};
+        Quest q;
+        q.text = &log;
+        if (isSet(asch_story::kSeen))
+            q.status = Status::Done;
+        else if (m_state.step < asch_story::kFirstStep)
+            q.status = Status::Later;
+        else
+        {
+            q.status = Status::Open;
+            q.last = true;
+            q.where.push_back(Where{asch_story::kSheridanMap, story_index::Talk, static_cast<uint16_t>(asch_story::kLog)});
         }
         return q;
     }

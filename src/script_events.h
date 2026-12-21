@@ -49,6 +49,7 @@ public:
     void library(uint32_t function, std::initializer_list<Value> arguments = {}) { run(script_events::library(function, arguments)); }
     void set(uint32_t variable, const Value &v);
     void when(const Value &condition, const std::function<void()> &then);
+    void include(const Function &other); // its statements here (its jumps moved with it), without its return
 
     std::vector<Instruction> code; // without the final return
     std::vector<Text> texts;
@@ -63,6 +64,10 @@ struct Events // what is added to one map
     // A function of the map that does nothing and is called once as the map is entered: it now runs this instead.
     uint32_t entered = 0u;
     Function onEnter;
+    // Optional: a function of the map that does nothing and is called by the main function's loop, once a frame while the map is up.
+    // It runs this instead: what goes on after a battle the port started from the field (no map is entered again after one).
+    uint32_t looped = 0u;
+    Function onLoop;
     struct Triggered
     {
         Trigger trigger = Talk;

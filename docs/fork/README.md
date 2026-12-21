@@ -12,6 +12,7 @@ failed. This page is the map. Updated 2026-12-21.
 | The whole party in every battle | **L2**: the battle stands still; left, down, right bring a reserve in, up picks who leaves | [battle-roster.md](battle-roster.md) |
 | Mirror Resonance, Luke's arte | **R3** in a battle, once learned: Asch for 30 s, 40 TP; again: Luke back | [battle-roster.md](battle-roster.md) |
 | Side quest "The other half of the note" | the sword in Luke's room, then the machine in Choral Castle; teaches the arte | [mirror-quest.md](mirror-quest.md) |
+| Side story "The Sword at the Radiation Gate" | the flight log in Sheridan's engineers' hall, from late in the story: Asch's day at the Radiation Gate, played as Asch alone; the game comes back as it was | [asch-story.md](asch-story.md) |
 | Markers | the story's next place in gold, side quests in teal; also on the world map's small map | [guide.md](guide.md) |
 | Journal | **L3** where one can walk: what is next, side quests with their deadlines, the Synopsis, the music | [guide.md](guide.md) |
 | One's own choice of music | journal, page Music: the game's tracks and one's own MP3, OGG, FLAC, WAV, for exploring, the world map, battles | [music-player.md](music-player.md) |
@@ -39,6 +40,7 @@ Ideas put aside: [fof-design.md](fof-design.md) (elements for the melee fighters
 | `TOA_GUIDE=0`, `TOA_GUIDE_LOG=1` | markers and journal |
 | `TOA_MUSIC=0`, `TOA_MUSIC_LOG=1`, `TOA_MUSIC_FILE=file` | the music; another file than the player's `music.ini` |
 | `TOA_EVENTS_LOG=1` | new events in the maps |
+| `TOA_ASCH_TEST=N`, `TOA_ASCH_LOG=1`, `TOA_ASCH_STRENGTH=0` | Asch's side story: start it at stage N, log its battles, Asch as his record has him |
 | `TOA_FREE_RUN=original`, `TOA_FREE_RUN_LOG=1`, `TOA_TITLE_KARMA=0` | free run, title |
 | `TOA_EXT_RAM=0` or `only` | 32 MB as on the console; everything new above them |
 | `TOA_HUD_CUT=0`, `TOA_HUD_LOG=N`, `TOA_SCREEN_PIECES=squeeze` or `shots`, `TOA_RAM_GUARD=from-to,...` (hex) | the 2D's fixes and diagnosis |
@@ -63,7 +65,8 @@ The promotional panels and the pictures for Reddit are made by `../Referencias/P
 ## How new things are made here
 
 - **A fight**: `src/battle_roster.*`. The game's own functions are called from the frame hook, one by one (`g_build.add`), so that one that waits can be resumed.
-- **A scene or side quest**: `src/script_events.*` adds functions in the game's script language to a map; `src/mirror_quest.cpp` is the example, `Finder::mirror` in `src/side_quests.cpp` puts it
+- **A scene or side quest**: `src/script_events.*` adds functions in the game's script language to a map (on entering it, every frame, on a trigger), with the
+  commands of `src/script_scene.h`; `src/mirror_quest.cpp` and `src/asch_story.cpp` are the examples (the second plays a contained memory, with battles), `Finder::mirror` in `src/side_quests.cpp` puts it
   in the journal. Look first at how the game does it, with `tools/sb7.py`.
 - **Something over the picture**: `host_ui::addLayer`; for a page in the journal `src/guide_ui.cpp`.
 - **Music**: `music_deck` takes any source of 48 kHz stereo.

@@ -12,6 +12,7 @@
 #include <queue>
 #include <set>
 
+#include "asch_story.h"
 #include "ps2_runtime.h"
 #include "ps2_runtime_macros.h"
 #include "story_index.h"
@@ -457,7 +458,8 @@ void update()
     ++g_sinceWorld;
     const uint32_t G = r32(kGamePtr), mode = pointer(G) ? r32(G + 0x3ACu) & 0xFFu : 0u, step = storyStep();
     View v;
-    const bool told = step >= 1001000u && step < 5000000u && (mode == kModeField || mode == kModeWorld || mode == 8u);
+    // Nothing of the story while Asch's memory is lived: its step is of another day (asch_story.cpp).
+    const bool told = step >= 1001000u && step < 5000000u && (mode == kModeField || mode == kModeWorld || mode == 8u) && !asch_story::active();
     if (told && !g_started && pointer(r32(kMapNames)))
     {
         g_started = true;

@@ -9,6 +9,7 @@
 #include "ps2_runtime.h"
 #include "ps2_runtime_macros.h"
 #include "script_events.h"
+#include "script_scene.h"
 
 namespace toa::mirror_quest
 {
@@ -19,74 +20,14 @@ using script_events::Function;
 using script_events::Value;
 namespace se = script_events;
 
-constexpr int32_t kLuke = 1, kAsch = 7, kMieu = 2200, kPlayer = 999999; // characters in a scene
+using script_scene::flag;
+using script_scene::kAsch;
+using script_scene::kEffect;
+using script_scene::kLuke;
+using script_scene::kMieu;
+using script_scene::Scene;
 constexpr uint32_t kLight = 0xF00u; // a script variable no script uses: 1 the two waves gather, 2 the light opens (drawn by the port)
 constexpr uint32_t kGather = 66u, kOpen = 44u;
-// Variables the scenes keep their models and poses in, as the game's do.
-constexpr uint32_t kModel = 0x253u, kPose = 0x23Eu, kEffect = 0x2BFu;
-
-// The game's commands, as its own scenes use them (docs/fork/script-events.md).
-struct Scene : Function
-{
-    uint32_t models = 0u, poses = 0u;
-    std::set<int32_t> there;
-
-    void begin() { library(23u), library(217u), command(0x46Cu, {0}); } // out to black; the music steps back; the party away
-    void end(double x, double y, double z, int32_t facing)
-    {
-        nearest(150);
-        command(0x46Cu, {1});
-        command(0x424u, {kPlayer, x, y, z});
-        command(0x41Fu, {kPlayer, 2, facing});
-        library(24u), library(218u), library(219u);
-    }
-    void nearest(int32_t distance) { command(0x3F4u, {20, distance}); } // what is nearer to the camera is cut away
-    void wait(int32_t frames) { command(0x3F2u, {frames}); }
-    void fadeOut(int32_t frames) { library(16u, {frames}); }
-    void fadeIn(int32_t frames) { library(17u, {frames}); }
-    uint32_t party(int32_t id) { return set(kModel + models, se::command(0x46Eu, {id})), kModel + models++; }
-    uint32_t model(const char *file) { return set(kModel + models, se::command(0x42Cu, {file})), kModel + models++; }
-    uint32_t pose(const char *file) { return set(kPose + poses, se::command(0x42Du, {file})), kPose + poses++; }
-    void put(int32_t who, double x, double y, double z, int32_t facing, uint32_t model)
-    {
-        if (!there.insert(who).second) // else there would be two of them
-            command(0x41Cu, {who});
-        command(0x419u, {who, x, y, z, facing, se::variable(model), 0, 0});
-    }
-    void floating(int32_t who) { command(0x426u, {who, 9, 1}), command(0x426u, {who, 10, 1}); } // no ground under them
-    void remove(int32_t who) { there.erase(who), command(0x41Cu, {who}); }
-    void act(int32_t who, uint32_t pose, int32_t blend = 16) { command(0x436u, {who, se::variable(pose), 0, blend, 1}); }
-    void stand(int32_t who) { command(0x436u, {who, 0, 0, 16, 0}); }
-    void walk(int32_t who, double x, double y, double z, int32_t speed) { command(0x421u, {who, 0, x, y, z, speed}); }
-    void turn(int32_t who, int32_t facing) { command(0x41Eu, {who, facing}); }
-    void lookAt(int32_t who, int32_t at) { command(0x4A0u, {who, at, 0}); } // 0: straight on again
-    void eyes(int32_t who, const char *name) { library(194u, {who, name}); }
-    void mouth(int32_t who, const char *name) { library(195u, {who, name}); }
-    void sign(int32_t who, int32_t what) { command(0x4A9u, {-1111, who, what, 60}); } // over the head: 0 "...", 5 "!"
-    void music(int32_t number, int32_t volume, int32_t frames) { library(215u, {number, volume, frames}); }
-
-    void camera(double x, double y, double z, int32_t down, int32_t facing, int32_t frames = 1)
-    {
-        constexpr int32_t kKeep = INT32_MIN;
-        if (frames == 1)
-            command(0x3F5u, {80000}), command(0x402u, {0, 0, 1, 0, 0, 0, 0});
-        command(0x402u, {3, kKeep, x, y, z, frames, 0});
-        command(0x402u, {14, kKeep, down, facing, 0, frames, 0});
-        if (frames == 1)
-            command(0x3F3u, {10, 0});
-    }
-    void closed() { command(0x3F3u, {3, 0}); }
-    static Value name(int32_t who) { return who == kMieu ? se::library(0u, {8003}) : se::library(192u, {who}); }
-    void say(int32_t who, const char *text) { command(0x434u, {0, 0, who == kMieu ? 3 : 0, who, name(who), text}), closed(); }
-    void think(const char *text) { command(0x453u, {0, 1, 1, name(kLuke), text}), closed(); }
-    void voice(const char *text) { command(0x453u, {0, 7, 6, name(kAsch), text}), closed(); } // Asch, in Luke's head
-    void note(const char *text) { command(0x453u, {0, 0, 3 | 128, "", text}), closed(); }
-
-    void gather() { set(kLight, 1), wait(static_cast<int32_t>(kGather)); }
-    void open() { set(kLight, 2), wait(static_cast<int32_t>(kOpen)); }
-    void flag(uint32_t number) { command(0x40Bu, {number}); }
-};
-Value flag(uint32_t number) { return se::command(0x40Du, {number}); }
 
 void whenOpen(Function &f, const std::function<void()> &then) // the story's step (variable 0x88), with Luke there
 {

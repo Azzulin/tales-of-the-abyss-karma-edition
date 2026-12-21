@@ -5,7 +5,7 @@ Updated 2026-12-21, fourth session in this fork. Upstream base: `f7b111c` (v0.5.
 ## Resume here
 
 `build/clang/bin/toa.exe` is the newest build (all commits included). **Nothing is half done.** Everything below waits for the owner to play it; what they find comes first, then "Next".
-This session (2026-12-21): the side quest that teaches the resonance and the new events it rests on (6), the resonance's fighter held still (5), the music (7), the concept for
+This session (2026-12-21): Asch's side story at the Radiation Gate (8, being finished), the side quest that teaches the resonance and the new events it rests on (6), the resonance's fighter held still (5), the music (7), the concept for
 elements (Next 0), and the test tools in `tools/` ([README.md](README.md)).
 
 On the pad FIFO: `!dump PATH` (all EE RAM), `!shot` (a picture from the renderer, needs `PS2X_SCREENSHOT_DIR`), `!cmd TEXT` (a line for the hooks). The old run folders were
@@ -68,6 +68,12 @@ The owner's current requests, in their order:
 6. **Side quest for that arte, "The other half of the note": done on 2026-12-21** ([mirror-quest.md](mirror-quest.md)), waiting for the owner to play it:
    Luke's room, then the machine in Choral Castle. New scenes run in the game's own script language ([script-events.md](script-events.md)), which can carry more
    side quests. What was and was not checked is at the end of mirror-quest.md.
+8. **Side story "The Sword at the Radiation Gate": built on 2026-12-21** ([asch-story.md](asch-story.md)), asked for by the owner after reading with them
+   what the game tells of how Asch got the Sword of Lorelei (only told, never shown). Played as Asch alone at the Radiation Gate on the day of the
+   descent: Van's guards, a Fonic Golem guarding the passage ring, Lorelei's voice and the Sword; a contained memory (everything is put back but
+   flag 3202). Optional, from the flight log in Sheridan at step 4034080. Checked piece by piece with test starts (`TOA_ASCH_TEST`), the three battles
+   balanced and measured; **not yet walked through on foot** from the landing to the ring, and the ring's cameras need another look (asch-story.md, "Not checked").
+   On the way: `script_scene.h` (the scenes' commands, now shared with the mirror quest), `Function::include`, and the per-frame hook `Events::looped`.
 7. **The player's own choice of music: done on 2026-12-21** ([music-player.md](music-player.md)), waiting for the owner to hear it: lists of the game's tracks and of their own
    files (MP3, OGG, FLAC, WAV) for exploring, the world map and ordinary battles, on the journal's page Music. Scenes and bosses keep theirs.
 
@@ -180,6 +186,10 @@ jump on d-pad up, backstep, magic guard, artes by direction while running, semi-
 | `PS2X_SCREENSHOT_FIELDS` with 250 entries | arrived empty in the game; 40 work |
 | A warp to the world map (8000) by poke, whatever the start point | lands on map 0: leave a town or a castle by its door instead (Choral Castle: `warp 106 -100 10 -100 -90`, `pos -245 5 -100`, cross), or load `states/world.state` |
 | `!load` of a field state during a battle | the picture froze for good |
+| Asch's side story: Asch made the only member with the game's `416` on everyone else | the four active places stayed empty (he was left in a reserve's place); the battle never finished loading. The port writes the line-up |
+| Asch's side story: looking for that hang elsewhere first (a battle started while a scene still ran; the scene's models; the copy of Luke's strength) | none of them was it: the line-up was. The battle now starts after the scene has ended, as the game's own do, and was kept so; whether one started inside a scene would work was not tried again |
+| Asch's side story: a thing made with object kind 11 and an Examine trigger | the prompt shows, nothing runs: that kind starts the Talk function (as in the mirror quest) |
+| Measuring a fight until the field is back | the results screen counts as battle mode and waits for a button: measure the fight state (B+0x68 = 6) |
 | Free run tested with the owner's save as it is | nothing happened: Luke is on auto, where the mover is never called |
 | Reserve swap: re-running the set-up calls without the game's clean-up (`0x668830`) first | about 270 KB lost per swap (`0x666360` allocates actor +0x20 each time) |
 | Reserve swap: destroying only the model instance and animations, keeping the actor's action state | after Jade, the actor's old action and sound numbers were read in the newcomer's tables (suspected; the sound crash) |
