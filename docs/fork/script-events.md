@@ -20,7 +20,10 @@ marks it as ours. A script is recognised by its function count, code size and te
 Pushed constant: `2, 1, value, 2` integer, `..., 3` float; `2, 2, offset, 0` text (from the texts' start); `2, 5D, 0, 4n` an entry of text
 table n, its index taken from the stack. `5..9` + - * / %, `1B` and, `1C` or, `22` a variable's address for += .
 In a text: `\n` line, `\f` next page, `08` and four bytes the voice. Lines of about 40 letters, three to a page.
-Variables 0xE01 to 0xFFF and flags 2034 to 3299 are in no script (all 599 looked through).
+Variables 0xE01 to 0xFFF and flags 2034 to 3299 are in no script (all 599 looked through); taken by this fork: variable 0xF00, flags 3200 and 3201.
+
+`tools/sb7.py extract IMAGE FOLDER` writes every script as text in half a minute: the way to find a scene to learn from, a map's empty functions, a free number.
+`tools/play_plan.py` plays the new one (`warp`, `pos`) and takes its pictures.
 
 | Command | What |
 |---|---|

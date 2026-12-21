@@ -1,0 +1,69 @@
+# This fork: what it adds, and where it is written
+
+The owner's private copy of *Tales of the Abyss: Rebirth PC*. **Start with [STATUS.md](STATUS.md)**: what was asked for, what is checked and what is not, what comes next, what
+failed. This page is the map. Updated 2026-12-21.
+
+## What it adds
+
+| What | In the game | Document |
+|---|---|---|
+| Karma Edition title screen | the title | STATUS.md, "Changed from upstream" |
+| Battle free run | the left stick runs, the d-pad keeps the line and jumps | STATUS.md |
+| The whole party in every battle | **L2**: the battle stands still; left, down, right bring a reserve in, up picks who leaves | [battle-roster.md](battle-roster.md) |
+| Mirror Resonance, Luke's arte | **R3** in a battle, once learned: Asch for 30 s, 40 TP; again: Luke back | [battle-roster.md](battle-roster.md) |
+| Side quest "The other half of the note" | the sword in Luke's room, then the machine in Choral Castle; teaches the arte | [mirror-quest.md](mirror-quest.md) |
+| Markers | the story's next place in gold, side quests in teal; also on the world map's small map | [guide.md](guide.md) |
+| Journal | **L3** where one can walk: what is next, side quests with their deadlines, the Synopsis, the music | [guide.md](guide.md) |
+| One's own choice of music | journal, page Music: the game's tracks and one's own MP3, OGG, FLAC, WAV, for exploring, the world map, battles | [music-player.md](music-player.md) |
+| 128 MB of EE RAM | nothing to see: what the roster and new events live in | [battle-roster.md](battle-roster.md) |
+| HUD and 2D at 16:9 | no specks, no letters out of place, the battle's opening over the whole width | STATUS.md |
+
+Ideas put aside: [fof-design.md](fof-design.md) (elements for the melee fighters). History: [reserve-swap.md](reserve-swap.md) (the first swap, replaced), [EVALUATION.md](EVALUATION.md)
+(upstream's base on the owner's PC).
+
+## Files of the player, next to `toa.exe`
+
+| File | What |
+|---|---|
+| `toa.ini` | the settings; `[Game]`: `KarmaTitle`, `Guide`, `FreeRun` (0, 0, `original` turn these off) |
+| `music/`, `music.ini`, `music-loudness.txt` | one's own files, the lists, what was measured (may be deleted) |
+| `guide.idx` | the index of the story's scripts, made from the disc in about 7 s (may be deleted) |
+| `savedata/`, `memcards/` | the saves. The quest's and the arte's flags are in the game's own save |
+
+## Switches for tests (environment variables)
+
+| Variable | What |
+|---|---|
+| `TOA_ROSTER=0`, `TOA_ROSTER_LOG=1`, `TOA_SWAP_INTERVAL=s`, `TOA_SWAP_BUTTON=l2` | the roster: off, log, seconds between swaps, button |
+| `TOA_RESONANCE=0` or `1`, `TOA_RESONANCE_SECONDS=s` | the arte: off, there without the quest; how long Asch stays |
+| `TOA_GUIDE=0`, `TOA_GUIDE_LOG=1` | markers and journal |
+| `TOA_MUSIC=0`, `TOA_MUSIC_LOG=1`, `TOA_MUSIC_FILE=file` | the music; another file than the player's `music.ini` |
+| `TOA_EVENTS_LOG=1` | new events in the maps |
+| `TOA_FREE_RUN=original`, `TOA_FREE_RUN_LOG=1`, `TOA_TITLE_KARMA=0` | free run, title |
+| `TOA_EXT_RAM=0` or `only` | 32 MB as on the console; everything new above them |
+| `TOA_HUD_CUT=0`, `TOA_HUD_LOG=N`, `TOA_SCREEN_PIECES=squeeze` or `shots`, `TOA_RAM_GUARD=from-to,...` (hex) | the 2D's fixes and diagnosis |
+| `PS2X_PAD_FIFO`, `PS2X_PANEL_SCRIPT`, `PS2X_FRAME_TIMES`, `PS2X_MEMCARD=0`, `PS2X_AUDIO_MUTE=1`, `PS2X_SCREENSHOT_DIR` | upstream's, used in most tests: a file of pad and test commands, a script for the panel, frame times, no memory card written, no sound, the folder of `!shot` |
+
+## Tools of this fork
+
+| Tool | What |
+|---|---|
+| `tools/play_plan.py` | plays timed steps in the game (loads, buttons, warps, positions) and takes pictures of the window |
+| `tools/battle_stress.py` | battles with random swaps and the arte (`TOA_RESONANCE=1`) |
+| `tools/sb7.py` | the maps' scripts as readable text: every scene, trigger and flag of the game |
+| `tools/ee_dis.py` | disassembly, and who calls an address, in the program and its overlays |
+| `tools/heard_music.py` | names the music in a recording of the game's mix |
+| `tools/grab_window.ps1`, `tools/card_to_8mb.py`, `tools/karma_logo.py`, `tools/clang_build_windows.bat` | a picture of the window, a larger PCSX2 card's saves, the title's logo, the build |
+
+States for tests are in `states/` (not in the repository): `quick.state`, the ruins, which `!load` takes; `world.state`, on foot outside Choral Castle: copy it over `quick.state`
+for a run and put that one back. Text and data out of the disc never go into the repository.
+
+The promotional panels and the pictures for Reddit are made by `../Referencias/Promocional/gerador/` in the owner's workspace (outside the repository: it holds pictures of the game).
+
+## How new things are made here
+
+- **A fight**: `src/battle_roster.*`. The game's own functions are called from the frame hook, one by one (`g_build.add`), so that one that waits can be resumed.
+- **A scene or side quest**: `src/script_events.*` adds functions in the game's script language to a map; `src/mirror_quest.cpp` is the example, `Finder::mirror` in `src/side_quests.cpp` puts it
+  in the journal. Look first at how the game does it, with `tools/sb7.py`.
+- **Something over the picture**: `host_ui::addLayer`; for a page in the journal `src/guide_ui.cpp`.
+- **Music**: `music_deck` takes any source of 48 kHz stereo.

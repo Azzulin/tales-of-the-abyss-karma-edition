@@ -31,7 +31,7 @@ a track plays two rounds and fades. The preview has the sound device while the g
 
 ## Checked on 2026-12-21
 
-The mix was recorded (`PS2X_CRI_REALTIME=0 TOA_CRI_AUDIO_DUMP=file.wav`) and each second compared with the disc's tracks by correlation:
+The mix was recorded (`PS2X_CRI_REALTIME=0 TOA_CRI_AUDIO_DUMP=file.wav`) and each second compared with the disc's tracks by correlation (`tools/heard_music.py`):
 
 - exploring: the chosen track; an ordinary battle: the battle list's; victory: the game's; then the chosen one from where it was (11 s before, 10.6 s after);
 - Luke's room: the scene's own track (79) for its 26 s, the chosen one before and after; a battle with a track of its own (request +0x14 = 90): the game's;

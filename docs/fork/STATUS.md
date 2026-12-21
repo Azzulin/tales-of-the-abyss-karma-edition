@@ -1,12 +1,14 @@
 # Fork status
 
-Updated 2026-12-21, fourth session in this fork. Upstream base: `f7b111c` (v0.5.0). Evaluation of that base on the owner's PC:
-[EVALUATION.md](EVALUATION.md).
+Updated 2026-12-21, fourth session in this fork. Upstream base: `f7b111c` (v0.5.0). The map of the documents, features, buttons, switches and tools: [README.md](README.md).
 
 ## Resume here
 
-`build/clang/bin/toa.exe` is the newest build (all commits included). New test tools on the pad FIFO: `!dump PATH` (all EE RAM),
-`!shot` (a picture from the renderer, needs `PS2X_SCREENSHOT_DIR`), `!cmd TEXT` (a line for the hooks). The old run folders were
+`build/clang/bin/toa.exe` is the newest build (all commits included). **Nothing is half done.** Everything below waits for the owner to play it; what they find comes first, then "Next".
+This session (2026-12-21): the side quest that teaches the resonance and the new events it rests on (6), the resonance's fighter held still (5), the music (7), the concept for
+elements (Next 0), and the test tools in `tools/` ([README.md](README.md)).
+
+On the pad FIFO: `!dump PATH` (all EE RAM), `!shot` (a picture from the renderer, needs `PS2X_SCREENSHOT_DIR`), `!cmd TEXT` (a line for the hooks). The old run folders were
 deleted in the clean-up of 2026-12-18; `build/runs` keeps r14 (the plain set-up), r44 (the battle stress set-up) and r40 (pictures of the resonance).
 Run numbers in the documents are history. The same clean-up took `build/recomp-out` (a copy of `generated/`, made again by `build.bat generate`)
 and the old port's builds, runs and clang. **Do not delete `../toa-recomp/build/toolchain/ninja`**: this build uses it. `../toa-recomp/build` also
@@ -38,6 +40,7 @@ The owner's current requests, in their order:
    the Meggiora Highlands, exits (Daath, the highlands), the world map (Daath, Belkend), people in Sheridan and Daath's cathedral, the
    journal's pages; frame times with and without it are the same (16.64, 16.63 ms). **Not checked**: L3 and the journal's buttons on a real pad (tests
    use the FIFO and `PS2X_PANEL_SCRIPT`), flying the Albiore, a whole chapter played by its markers.
+   - Since 2026-12-21 the journal also has the port's own quest (109 in all) with a short description, and the page Music.
    - **Side quests** (added later the same day): 108, with what is open, not ready, done and missed, read from the scripts with the running game's
      flags; teal marks on their people and places, a "Last chance" line before one closes. Compared with the test save's inventory only; seen in
      pictures: the journal's pages, a mark in Grand Chokmah, the line (with the story's step set by hand).
@@ -60,14 +63,15 @@ The owner's current requests, in their order:
      end; Luke's experience and HP right, Asch's record unchanged; 13,453 presents, mean 16.63 ms, one over 20 (22.3).
    - Not checked: a real pad, the sounds by ear, Luke on manual, Asch as a real member of the line-up, fights inside the story.
    - Open: the HUD keeps Luke's portrait; no entry in the artes menu (its number would go into the save).
-   - Since 2026-12-21 it has to be learned (6).
+   - Since 2026-12-21 it has to be learned (6), and nobody begins an attack while the light holds them (3 of 9 uses in a combo before, none of 19 after).
+   - R3 is the game's own while the arte is not learned.
 6. **Side quest for that arte, "The other half of the note": done on 2026-12-21** ([mirror-quest.md](mirror-quest.md)), waiting for the owner to play it:
    Luke's room, then the machine in Choral Castle. New scenes run in the game's own script language ([script-events.md](script-events.md)), which can carry more
    side quests. What was and was not checked is at the end of mirror-quest.md.
 7. **The player's own choice of music: done on 2026-12-21** ([music-player.md](music-player.md)), waiting for the owner to hear it: lists of the game's tracks and of their own
    files (MP3, OGG, FLAC, WAV) for exploring, the world map and ordinary battles, on the journal's page Music. Scenes and bosses keep theirs.
 
-Test set-up that works: `build\runs\r14\run.bat` (16:9, 3x, 60 fps cap) or a later run folder; 25 s after start `!load` (the
+Test set-up that works: `python tools/play_plan.py` with a plan of steps (since 2026-12-21), or by hand `build\runs\r14\run.bat` (16:9, 3x, 60 fps cap); 25 s after start `!load` (the
 ruins), then `!poke BD0C88 61`, `!poke BD0C8C 15B`, `!poke 6D2C0C 80060008` (a battle against two Ligan, a Knight Replica and a
 Rune Replica; `!poke8 6D2EC9 0` sets Luke to manual). Pictures: `!shot` with `PS2X_SCREENSHOT_DIR` set (the picture without the port's own
 overlays; `tools\grab_window.ps1` has the whole window, covered or not, and never reads the rest of the screen). **Set `PS2X_MEMCARD=0` in
@@ -85,7 +89,20 @@ Battle addresses (USA build):
 | Pads | `*(0x5D8078)` + pad*0x7C: left stick +0x30/+0x34 floats, held +0x38, pressed +0x40 |
 | Line-up | game data G = `*(0x5D7808)`; G+0x661..+0x664 the party, G+0x665.. the reserves (ids 1-based); records at G+0x690 + (id-1)*0x350 |
 | Heap | table `*(0x5D8010)`, 12 bytes a heap (+4 free list, +8 used list; block +4 next, +8 size); `malloc` 0x32AAB0, `free` 0x32AA70 |
+| Who asks for a fighter's next action | `0x665A70(actor)`, once a frame, pad or AI: +0x6A, 0 none ([battle-roster.md](battle-roster.md)) |
+| Artes' table; fields of fonons | 0xE667F0 with a map loaded; made by `0x69EA50`, looked for by `0x67B8E0` ([fof-design.md](fof-design.md)) |
 | Overlay hooks | write `g_ps2RecompiledFunctionTable_btl[(address - base) >> 2]` (see `bind` in `src/battle_free_run.cpp`) |
+
+Elsewhere (USA build):
+
+| What | Where |
+|---|---|
+| Save flags | bit n at G+0x58; 2034 to 3299 are in no script. This fork's: 3200 (quest begun), 3201 (arte learned) |
+| Script variables | `*(0x5F4FC0)` + 8 * n + 4; 0xE01 to 0xFFF are in no script. This fork's: 0xF00 (the light of a scene) |
+| A map's script; its objects and triggers | manager +0x6654; scene `*(0x5D7AE4)` +0xC0 and +0x25C ([script-events.md](script-events.md), [guide.md](guide.md)) |
+| Next map | G+0x3C4, start point +0x3CC, facing +0x3D8, change counter +0x3C8 (0x6D2C24, 0x6D2C2C, 0x6D2C38, 0x6D2C28) |
+| Battle request | `*(0x5D780C)`: +8 stage, +0xC formation, +0x14 a track of its own |
+| Music | `0x3374A0(track, channel, volume, fade)`; what plays: s16 at 0x5D68E0 + 2 * channel ([music-player.md](music-player.md)) |
 
 ## Building and running here
 
@@ -121,6 +138,7 @@ Battle addresses (USA build):
 | **New events in the game's maps**, and the side quest that teaches the arte | `src/script_events.*`, `src/mirror_quest.*` |
 | **The player's own choice of music**, on the journal's page | `src/music_player.*`, `src/music_deck.*`, `src/music_source.*`, `src/guide_ui.cpp`, `mixPass` in `src/cri_audio/rna_native.cpp`, `setHeldSource` in the sound sink |
 | **Guide**: the story's next place marked in the world, the journal on L3. `[Game] Guide = 0` turns it off | `src/story_index.*`, `src/guide.*`, `src/guide_ui.cpp` |
+| Test and research tools: timed steps with pictures, the scripts as text, disassembly, naming the music of a recording | `tools/play_plan.py`, `tools/sb7.py`, `tools/ee_dis.py`, `tools/heard_music.py` |
 | Overlay layers over the game's picture; the reserves' cards | `src/host_ui.*`, `src/battle_roster_ui.*` |
 | **16:9**: screen pieces (the battle's opening) keep their place; HUD pieces do not read past their cut | `src/widescreen.h`, `src/battle_panels.cpp` |
 | Pad FIFO `!shot`: the native renderer saves the next field in `PS2X_SCREENSHOT_DIR` (works with the game window covered) | `ps2_host_input.cpp`, `ps2_save_state.*`, `src/render/gs_native_backend.cpp` |
@@ -160,10 +178,9 @@ jump on d-pad up, backstep, magic guard, artes by direction while running, semi-
 |---|---|
 | Importing the owner's 64 MB PCSX2 card | refused, "too large": the import takes 8 MB cards only |
 | `PS2X_SCREENSHOT_FIELDS` with 250 entries | arrived empty in the game; 40 work |
-| A warp to the world map (8000) with start point 0,0,0 | landed in a town, then a field battle |
+| A warp to the world map (8000) by poke, whatever the start point | lands on map 0: leave a town or a castle by its door instead (Choral Castle: `warp 106 -100 10 -100 -90`, `pos -245 5 -100`, cross), or load `states/world.state` |
 | `!load` of a field state during a battle | the picture froze for good |
 | Free run tested with the owner's save as it is | nothing happened: Luke is on auto, where the mover is never called |
-| `tools/grab_window.ps1` while another window covered the game | the picture was of that window (it copies the screen): use `!shot` with `PS2X_SCREENSHOT_DIR`, or check the state from RAM (`!dump`) |
 | Reserve swap: re-running the set-up calls without the game's clean-up (`0x668830`) first | about 270 KB lost per swap (`0x666360` allocates actor +0x20 each time) |
 | Reserve swap: destroying only the model instance and animations, keeping the actor's action state | after Jade, the actor's old action and sound numbers were read in the newcomer's tables (suspected; the sound crash) |
 | Reserve swap: the heap's largest free block as a leak measure | it falls at the first swap (fragmentation) and then stays; the total free is the measure |
@@ -178,5 +195,8 @@ jump on d-pad up, backstep, magic guard, artes by direction while running, semi-
 | Putting a character of a scene a second time | two of them: take the first away before |
 | Warping by poke to the map one is on | nothing happens: go to another one first; and a start point outside the drawn part falls for good |
 | An overlay layer's `shows` that asks ImGui for the time | the game fell at its start: it is asked before ImGui is there |
+| An arte's own element set to fire in the artes' table (+0x12), to make a field of fonons | no field: an event inside the arte's motion or effect makes it |
+| The nearest distance the camera draws (`3F4(20, n)`) lowered for a whole scene | in the small room walls and arms came before the camera: only for close pictures |
+| Decoding pieces of any length into a ring with room for one of 4,096 frames | bursts of wrong samples in the player's files: found by comparing a recording with the file, not by ear |
 | Four games at once for tests | one stood almost still when its battle loaded: measure with one alone |
 | Changing `runtime/ps2_memory.h` or `ps2_runtime_macros.h` | everything is compiled again, about an hour (the VU1 programs take most of it) |

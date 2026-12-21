@@ -4,7 +4,8 @@ The owner's private working copy (`Azzulin/toa-rebirth`) of *Tales of the Abyss:
 (`upstream`: LostTheCodeInside/tales-of-the-abyss-rebirth-pc). Since 2026-12-17 the owner's port continues here; their earlier
 port, `../toa-recomp`, is kept as a reference (its `docs/STATUS.md`, findings and tools).
 
-Read first: [docs/fork/STATUS.md](docs/fork/STATUS.md) (what this fork changed, what is next), then upstream's
+Read first: [docs/fork/STATUS.md](docs/fork/STATUS.md) (what was asked, what is checked, what is next) and [docs/fork/README.md](docs/fork/README.md) (features, buttons, switches, tools,
+how new things are made), then upstream's
 [docs/BUILDING.md](docs/BUILDING.md) and the findings a task needs ([docs/findings/](docs/findings/)).
 
 ## Rules
@@ -19,6 +20,7 @@ Read first: [docs/fork/STATUS.md](docs/fork/STATUS.md) (what this fork changed, 
   `#if !(defined(TOA_REGION_JP) && TOA_REGION_JP)`.
 - PCSX2 is the reference. Say exactly which state was reached and how it was checked. Optimize only with a measurement before and after:
   late frames (over 20 ms) and repeated or skipped pictures, not only the average.
-- The owner does not want inconclusive test runs: one scene, about a minute, a picture before and after.
+- The owner does not want inconclusive test runs: one scene, about a minute, a picture before and after (`tools/play_plan.py`). Measure with one game running, never several.
+- Tests never write the owner's files: `PS2X_MEMCARD=0`, `TOA_MUSIC_FILE`, and `states/quick.state` put back after it was replaced.
 - Builds must not make the PC (16 GB) unusable: `-j 8` at most, below-normal priority.
 - Update [docs/fork/STATUS.md](docs/fork/STATUS.md) before ending a session, including what failed and why.

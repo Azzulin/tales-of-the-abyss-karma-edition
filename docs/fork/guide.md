@@ -3,6 +3,8 @@
 Since 2026-12-18. A marker in the world leads to the next event of the story, a line tells a new goal, and **L3** opens a journal. Nothing
 was written by hand: the goals, the ways between the maps and the journal's text come from the game.
 
+`tools/sb7.py` writes all of them out as text.
+
 ## The scripts (SB7)
 
 Every map's package (`TO7MAP.CVM`, SLZ, then `FPS2`: +4 entries, +0x38 {offset, size, extension} each) has a script, extension `sb7`; the world
@@ -58,7 +60,8 @@ towards it; out of sight it becomes an arrow at the picture's edge. It shows onl
 ## The journal (`src/guide_ui.cpp`)
 
 The game stands still behind it (`ps2_hold.h`, as behind the settings panel, whose input it shares and passes on). "What is next" has the goal, the way
-there and the newest part of the Synopsis; below are its chapters, the newest first, only as far as the story has come.
+there and the newest part of the Synopsis; then come the side quests (open, not ready, done and missed), the music ([music-player.md](music-player.md)) and the Synopsis' chapters, the
+newest first, only as far as the story has come. Up and down choose, left and right turn the page, circle closes; on Music right goes in and circle comes back.
 
 `[Game] Guide = 0` (`TOA_GUIDE=0`) turns all of it off. `TOA_GUIDE_LOG=1` logs each plan.
 
@@ -90,6 +93,8 @@ An area counts as reached when the story stays there (two goals within five step
 later step at which an open quest is gone; with four or fewer events of the story left a line warns "Last chance".
 
 On a map, the open ones' people and places carry a teal mark with the title.
+
+The port's own quest is not on the disc: `Finder::mirror` makes its entry from its flags ([mirror-quest.md](mirror-quest.md)).
 
 ## The world map's small map
 
