@@ -14,6 +14,10 @@
 | [WebView2 SDK](https://www.nuget.org/packages/Microsoft.Web.WebView2) (Microsoft) | `toa_launcher.exe`: `WebView2.h` and the static loader (fetched by `cmake/deps.cmake`) | BSD-3-Clause, `licenses/WebView2-SDK-LICENSE.txt` |
 | [Material Icons](https://fonts.google.com/icons) (Google) | the launcher's icons, `launcher/ui/icons.svg` | Apache-2.0, `licenses/Material-Icons-APACHE-2.0.txt` |
 | [Roboto](https://github.com/googlefonts/roboto) (Google, Copyright 2015) | the in-game settings panel's text (a Latin subset built into toa, `src/overlay/roboto_ttf.h`) | Apache-2.0, `licenses/Roboto-APACHE-2.0.txt` |
+| [Tales of the Abyss: Rebirth PC](https://github.com/LostTheCodeInside/tales-of-the-abyss-rebirth-pc) (LostTheCodeInside) | **this fork's base**: the whole port (upstream v0.5.0, `f7b111c`) | GPL-3.0-or-later, `LICENSE` |
+| [dr_libs](https://github.com/mackron/dr_libs) (David Reid): dr_mp3, dr_flac, dr_wav | this fork's music player, the player's own MP3, FLAC and WAV files (`src/music_source.cpp`, the copies raylib carries) | public domain or MIT-0 |
+| [stb_vorbis](https://github.com/nothings/stb) (Sean Barrett) | this fork's music player, Ogg Vorbis files (`src/music_source.cpp`, raylib's copy) | public domain or MIT |
+| [LLVM](https://llvm.org/) clang-cl and lld; [DirectX Shader Compiler](https://github.com/microsoft/DirectXShaderCompiler) Windows release | this fork's Windows build (`cmake/toolchain-clang-cl-windows.cmake`, `cmake/deps.cmake`); not part of the program | Apache-2.0 with LLVM exception; University of Illinois/NCSA |
 | [Redump](http://redump.org/disc/3798/) | the reference hashes of the USA disc in `tools/disc.py` | - |
 | [decomp.me compiler builds](https://github.com/decompme/compilers) and [wibo](https://github.com/decompals/wibo) | test compiles that identified the game's compiler ([finding 002](findings/002-compiler.md)); not part of the build | - |
 
