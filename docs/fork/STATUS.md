@@ -64,8 +64,8 @@ The owner's current requests, in their order:
 6. **Side quest for that arte, "The other half of the note": done on 2026-12-21** ([mirror-quest.md](mirror-quest.md)), waiting for the owner to play it:
    Luke's room, then the machine in Choral Castle. New scenes run in the game's own script language ([script-events.md](script-events.md)), which can carry more
    side quests. What was and was not checked is at the end of mirror-quest.md.
-7. **The player's own choice of music: stage 1 done on 2026-12-21** ([music-player.md](music-player.md)), waiting for the owner to hear it: lists of the game's tracks for
-   exploring, the world map and ordinary battles, on the journal's page Music. Scenes and bosses keep theirs. Stage 2, the owner's own files, is not begun.
+7. **The player's own choice of music: done on 2026-12-21** ([music-player.md](music-player.md)), waiting for the owner to hear it: lists of the game's tracks and of their own
+   files (MP3, OGG, FLAC, WAV) for exploring, the world map and ordinary battles, on the journal's page Music. Scenes and bosses keep theirs.
 
 Test set-up that works: `build\runs\r14\run.bat` (16:9, 3x, 60 fps cap) or a later run folder; 25 s after start `!load` (the
 ruins), then `!poke BD0C88 61`, `!poke BD0C8C 15B`, `!poke 6D2C0C 80060008` (a battle against two Ligan, a Knight Replica and a
@@ -119,7 +119,7 @@ Battle addresses (USA build):
 | **The whole party in every battle**: reserves as parked fighters, swapped at once with L2 and the d-pad | `src/battle_roster.*`, `src/battle_files.*` |
 | **Luke's arte "Mirror Resonance"**: Asch in his place for a while, on R3. `TOA_RESONANCE=0` turns it off | `src/battle_roster.*`, `src/battle_roster_ui.cpp` |
 | **New events in the game's maps**, and the side quest that teaches the arte | `src/script_events.*`, `src/mirror_quest.*` |
-| **The player's own choice of music**, on the journal's page | `src/music_player.*`, `src/music_deck.*`, `src/guide_ui.cpp`, `mixPass` in `src/cri_audio/rna_native.cpp`, `setHeldSource` in the sound sink |
+| **The player's own choice of music**, on the journal's page | `src/music_player.*`, `src/music_deck.*`, `src/music_source.*`, `src/guide_ui.cpp`, `mixPass` in `src/cri_audio/rna_native.cpp`, `setHeldSource` in the sound sink |
 | **Guide**: the story's next place marked in the world, the journal on L3. `[Game] Guide = 0` turns it off | `src/story_index.*`, `src/guide.*`, `src/guide_ui.cpp` |
 | Overlay layers over the game's picture; the reserves' cards | `src/host_ui.*`, `src/battle_roster_ui.*` |
 | **16:9**: screen pieces (the battle's opening) keep their place; HUD pieces do not read past their cut | `src/widescreen.h`, `src/battle_panels.cpp` |

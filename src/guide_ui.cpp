@@ -39,7 +39,19 @@ ImFont *font()
         std::error_code error;
         const char *base = SDL_GetBasePath();
         const std::filesystem::path path = std::filesystem::path(base ? base : "") / "resources" / "fonts" / "Roboto-Regular.ttf";
-        return std::filesystem::exists(path, error) ? ImGui::GetIO().Fonts->AddFontFromFileTTF(path.string().c_str()) : nullptr;
+        ImFontAtlas *atlas = ImGui::GetIO().Fonts;
+        ImFont *made = std::filesystem::exists(path, error) ? atlas->AddFontFromFileTTF(path.string().c_str()) : nullptr;
+#if defined(_WIN32)
+        if (made) // letters Roboto lacks, in the names of the player's music: Windows' own (Japanese, then the rest)
+            for (const char *more : {"C:/Windows/Fonts/YuGothM.ttc", "C:/Windows/Fonts/msgothic.ttc", "C:/Windows/Fonts/segoeui.ttf", "C:/Windows/Fonts/malgun.ttf"})
+                if (std::filesystem::exists(more, error))
+                {
+                    ImFontConfig config;
+                    config.MergeMode = true;
+                    atlas->AddFontFromFileTTF(more, 0.0f, &config);
+                }
+#endif
+        return made;
     }();
     return own ? own : ImGui::GetFont();
 }
@@ -88,7 +100,7 @@ struct MusicPage
     Clock::time_point since{}; // on this row
     bool heard = false;
 } g_music;
-constexpr size_t kMusicOptions = 3u;
+constexpr size_t kMusicOptions = 4u; // the order, the volume, the game's own music, the folder
 
 bool step(const hb::PanelInput &in, uint32_t bit) // pressed, or held long enough to repeat
 {
@@ -122,13 +134,15 @@ bool musicTick(const hb::PanelInput &in)
     {
         if (!(in.pressed & (hb::kRight | hb::kAccept)))
             return false;
+        look(); // what was put into the folder meanwhile
         g_music = {};
         g_music.inside = true;
         g_music.since = Clock::now();
         return true;
     }
-    const size_t rows = kMusicOptions + tracks().size();
-    const size_t before = g_music.row;
+    const Tracks all = tracks();
+    const size_t rows = kMusicOptions + all->size();
+    const size_t before = g_music.row = std::min(g_music.row, rows - 1u);
     const Moment moment = g_music.moment;
     if (in.pressed & hb::kBack)
         return leaveMusic(), true;
@@ -151,15 +165,20 @@ bool musicTick(const hb::PanelInput &in)
             setVolume(moment, l.volume >= 140 ? 40 : l.volume + 20);
         else if (g_music.row == 2u)
             clear(moment);
+        else if (g_music.row == 3u)
+        {
+            const std::u8string path = folder().generic_u8string();
+            SDL_OpenURL(("file:///" + std::string(path.begin(), path.end())).c_str());
+        }
         else
-            toggle(moment, tracks()[g_music.row - kMusicOptions].id);
+            toggle(moment, (*all)[g_music.row - kMusicOptions].id);
     }
     if (g_music.row != before)
         g_music.since = Clock::now(), g_music.heard = false;
     if (g_music.row < kMusicOptions)
         preview(0u);
     else if (!g_music.heard && Clock::now() - g_music.since > std::chrono::milliseconds(350)) // not each one passed over
-        g_music.heard = true, preview(tracks()[g_music.row - kMusicOptions].id);
+        g_music.heard = true, preview((*all)[g_music.row - kMusicOptions].id);
     return true;
 }
 
@@ -280,6 +299,19 @@ size_t countOf(const side_quests::List *sides, side_quests::Status status)
     return sides ? static_cast<size_t>(std::count_if(sides->begin(), sides->end(), [&](const side_quests::Quest &q) { return q.status == status; })) : 0u;
 }
 
+// Cut at a letter's end, with dots, to fit.
+std::string shortened(const std::string &s, float size, float space)
+{
+    if (sizeOf(s, size).x <= space)
+        return s;
+    size_t n = s.size();
+    while (n > 0u && sizeOf(s.substr(0u, n) + "...", size).x > space)
+        for (--n; n > 0u && (static_cast<unsigned char>(s[n]) & 0xC0u) == 0x80u; --n)
+        {
+        }
+    return s.substr(0u, n) + "...";
+}
+
 void drawMusic(ImDrawList &list, float x, float y, float w, float bottom, float u, float a)
 {
     using namespace music_player;
@@ -307,11 +339,13 @@ void drawMusic(ImDrawList &list, float x, float y, float w, float bottom, float 
     struct Line { std::string name, value; const char *heading; bool chosen; };
     std::vector<Line> lines = {{"Order", l.shuffle ? "Shuffled" : "As in the list", nullptr, false},
                                {"Volume", std::to_string(l.volume) + " %", nullptr, false},
-                               {"The game's own music", l.tracks.empty() ? "Playing" : "Empty this list", nullptr, false}};
-    const char *group = "";
-    for (const Track &t : tracks())
+                               {"The game's own music", l.tracks.empty() ? "Playing" : "Empty this list", nullptr, false},
+                               {"Your own files (MP3, OGG, FLAC, WAV)", "Open the folder", nullptr, false}};
+    const Tracks all = tracks();
+    std::string group;
+    for (const Track &t : *all)
     {
-        lines.push_back({t.name, "", std::strcmp(group, t.group) != 0 ? t.group : nullptr, std::find(l.tracks.begin(), l.tracks.end(), t.id) != l.tracks.end()});
+        lines.push_back({t.name, "", group != t.group ? t.group.c_str() : nullptr, std::find(l.tracks.begin(), l.tracks.end(), t.id) != l.tracks.end()});
         group = t.group;
     }
     const float rowH = 38.0f * u, headH = 46.0f * u;
@@ -319,7 +353,7 @@ void drawMusic(ImDrawList &list, float x, float y, float w, float bottom, float 
     float whole = 0.0f;
     for (const Line &line : lines)
         whole += line.heading ? headH : 0.0f, at.push_back(whole), whole += rowH;
-    const float room = bottom - y, middle = at[g_music.row] - room * 0.5f;
+    const float room = bottom - y, middle = at[std::min(g_music.row, at.size() - 1u)] - room * 0.5f;
     const float target = inside ? std::clamp(middle, 0.0f, std::max(0.0f, whole - room)) : 0.0f;
     static float offset = 0.0f;
     offset += (target - offset) * std::min(1.0f, ImGui::GetIO().DeltaTime * 16.0f);
@@ -348,10 +382,11 @@ void drawMusic(ImDrawList &list, float x, float y, float w, float bottom, float 
                     list.AddLine(ImVec2(lo.x + 8.5f * u, hi.y - 5.0f * u), ImVec2(hi.x - 4.0f * u, lo.y + 5.0f * u), fade(kCream, a), 2.5f * u);
             nx = hi.x + 14.0f * u;
         }
-        text(list, 26.0f * u, ImVec2(nx, ry + 4.0f * u), ink, line.name, false);
         std::string value = line.value;
         if (on && i >= kMusicOptions && g_music.heard)
             value = "listening";
+        const float space = x + w - 24.0f * u - nx - (value.empty() ? 0.0f : sizeOf(value, 24.0f * u).x + 16.0f * u);
+        text(list, 26.0f * u, ImVec2(nx, ry + 4.0f * u), ink, shortened(line.name, 26.0f * u, space), false);
         if (!value.empty())
         {
             const ImVec2 s = sizeOf(value, 24.0f * u);
@@ -677,14 +712,15 @@ bool trackShows() { return music_player::playing().count != g_trackCount || seco
 void drawTrack(ImDrawList &list, float width, float height)
 {
     const Picture p = picture(width, height);
-    static const char *name = "";
+    static std::string name;
     const double now = seconds();
     if (const music_player::Playing begun = music_player::playing(); begun.count != g_trackCount)
     {
         g_trackCount = begun.count, g_trackSince = now;
-        for (const music_player::Track &t : music_player::tracks())
-            if (t.id == begun.track)
-                name = t.name;
+        if (const music_player::Tracks all = music_player::tracks())
+            for (const music_player::Track &t : *all)
+                if (t.id == begun.track)
+                    name = shortened(t.name, 26.0f * p.h / 1080.0f, p.w * 0.42f);
     }
     const float t = static_cast<float>(now - g_trackSince);
     if (t < 0.0f || t > 5.0f || g_journal.open)

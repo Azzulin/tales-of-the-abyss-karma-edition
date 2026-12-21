@@ -1,20 +1,25 @@
 #pragma once
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 
-// Tracks of the disc's music archive, decoded ahead on a thread of their own (music_player.h). A deck keeps its place while it is
+#include "music_source.h"
+
+// Tracks of the disc and the player's files, decoded ahead on a thread of their own (music_player.h). A deck keeps its place while it is
 // not heard.
 namespace toa::music_deck
 {
 constexpr uint32_t kDecks = 4u; // one for each moment, and the preview
 
-// What a deck plays next, asked on the decoder's thread: the file's name, empty for nothing; once: it ends after two rounds.
+// What a deck plays next, asked on the decoder's thread.
 struct Next
 {
-    std::string file;
+    std::function<std::unique_ptr<music_source::Source>()> open; // none: nothing
+    std::string name;
     uint32_t tag = 0u;
-    bool once = false;
+    uint32_t rounds = 0u; // after so many the next one is asked for, 0: it goes round for good
+    bool fades = false;   // it goes round by itself, so its end is made with a fade
 };
 using Ask = Next (*)(uint32_t deck, bool again); // again: the track before ended (else: from the start)
 

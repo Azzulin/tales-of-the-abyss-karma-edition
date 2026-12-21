@@ -1,12 +1,13 @@
 #pragma once
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <vector>
 
 class PS2Runtime;
 
-// The player's own choice of music (docs/fork/music-player.md): lists of the game's tracks for exploring, for the world map and for
+// The player's own choice of music (docs/fork/music-player.md): lists of the game's tracks and of the player's files for exploring, for the world map and for
 // ordinary battles. The game goes on asking for its music as always and plays it on its own voice, with its volume, fades and
 // pauses; only the sound that voice carries is another one. A scene, a boss or anything else that asks for a track of its own is heard
 // as the game made it. USA release only.
@@ -16,11 +17,15 @@ enum Moment : uint8_t { Explore, World, Battle, kMoments };
 
 struct Track
 {
-    uint16_t id = 0u; // the game's number
-    const char *file, *name;
-    const char *group; // the heading it stands under in the list
+    uint16_t id = 0u;               // the game's number; from kOwn on the player's files, in this run
+    std::string file, name;         // file: of the disc, or below the folder
+    std::string group;              // the heading it stands under in the list
 };
-const std::vector<Track> &tracks();
+constexpr uint16_t kOwn = 1000u;
+using Tracks = std::shared_ptr<const std::vector<Track>>;
+Tracks tracks();                    // the player's files first. Any thread
+void look();                        // for files put into the folder or taken out. Main thread
+std::filesystem::path folder();
 
 // The lists. Main thread; kept in music.ini next to the program.
 struct List

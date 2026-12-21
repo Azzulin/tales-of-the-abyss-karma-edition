@@ -5,102 +5,25 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
-#include <cstring>
 #include <mutex>
 #include <thread>
 #include <vector>
 
-#include "battle_files.h"
-#include "fmv/adx.h"
+#include "music_source.h"
 
 namespace toa::music_deck
 {
 namespace
 {
 constexpr uint32_t kRate = 48000u, kAhead = kRate * 3u / 2u, kCut = 2400u, kIn = 14400u; // decoded ahead; the fade of a cut, of coming in
-constexpr uint32_t kRounds = 2u, kOut = kRate * 5u;                                      // rounds of a track in a list, then a fade
-constexpr uint32_t kBlock = 0x10000u;
-
-// CRI's ADX (type 3: 18 bytes of 32 samples, channel by channel), with the loop its header names. All of the disc's are 48 kHz.
-class Reader
-{
-public:
-    bool open(const std::string &file)
-    {
-        m_file = file;
-        std::vector<uint8_t> head;
-        if (file.empty() || !battle_files::readFrom("TO7BGM.CVM", file, head, 0u, 0x40u) || head.size() < 0x40u)
-            return false;
-        auto be32 = [&](size_t at) { return uint32_t(head[at]) << 24 | uint32_t(head[at + 1u]) << 16 | uint32_t(head[at + 2u]) << 8 | head[at + 3u]; };
-        m_channels = head[7];
-        if (head[0] != 0x80u || head[4] != 3u || head[5] != 18u || head[6] != 4u || m_channels < 1u || m_channels > 2u || be32(8u) != kRate)
-            return false;
-        m_data = (uint32_t(head[2]) << 8 | head[3]) + 4u;
-        m_total = be32(12u);
-        fmv::AdxDecoder::coefficients(uint32_t(head[16]) << 8 | head[17], kRate, fmv::AdxDecoder::Formula::Cri, m_c1, m_c2);
-        m_loops = head[18] == 4u && m_data >= 0x38u && be32(0x24u) == 1u && be32(0x30u) > be32(0x28u);
-        m_loopStart = m_loops ? be32(0x28u) : 0u;
-        m_loopByte = m_loops ? be32(0x2Cu) : m_data;
-        m_end = m_loops ? be32(0x30u) : m_total;
-        m_at = m_data, m_sample = 0u, m_rounds = 0u;
-        m_block.clear();
-        std::memset(m_history, 0, sizeof m_history);
-        return m_end != 0u;
-    }
-    uint32_t rounds() const { return m_rounds; }
-
-    // Appends some frames; goes round at the end. false: the file cannot be read.
-    bool decode(std::vector<int16_t> &out)
-    {
-        const uint32_t unit = 18u * m_channels;
-        if (m_from + unit > m_block.size() || m_block.empty())
-        {
-            if (!battle_files::readFrom("TO7BGM.CVM", m_file, m_block, m_at, kBlock / unit * unit) || m_block.size() < unit)
-                return false;
-            m_from = 0u;
-        }
-        int16_t pcm[2][32];
-        for (uint32_t c = 0; c < m_channels; ++c)
-        {
-            const uint8_t *f = &m_block[m_from + 18u * c];
-            const int scale = (f[0] << 8 | f[1]) + 1;
-            for (uint32_t i = 0; i < 32u; ++i)
-            {
-                int d = i & 1u ? f[2u + i / 2u] & 15 : f[2u + i / 2u] >> 4;
-                d = d >= 8 ? d - 16 : d;
-                const int v = std::clamp(d * scale + ((m_c1 * m_history[c][0] + m_c2 * m_history[c][1]) >> 12), -32768, 32767);
-                m_history[c][1] = m_history[c][0], m_history[c][0] = v;
-                pcm[c][i] = static_cast<int16_t>(v);
-            }
-        }
-        const uint32_t n = std::min(32u, m_end - m_sample);
-        for (uint32_t i = 0; i < n; ++i)
-            out.push_back(pcm[0][i]), out.push_back(pcm[m_channels - 1u][i]);
-        m_sample += n;
-        m_from += unit, m_at += unit;
-        if (m_sample >= m_end)
-        {
-            ++m_rounds;
-            m_sample = m_loopStart, m_at = m_loopByte;
-            m_block.clear();
-        }
-        return true;
-    }
-
-private:
-    std::string m_file;
-    std::vector<uint8_t> m_block;
-    size_t m_from = 0u;
-    uint32_t m_channels = 2u, m_data = 0u, m_at = 0u, m_total = 0u, m_sample = 0u, m_end = 0u, m_loopStart = 0u, m_loopByte = 0u, m_rounds = 0u;
-    bool m_loops = false;
-    int m_c1 = 0, m_c2 = 0, m_history[2][2]{};
-};
+constexpr uint32_t kMost = 12288u; // frames one go can make: 4,096 and the last piece, 1,024 of a file at 8 kHz or more
+constexpr uint32_t kOut = kRate * 5u; // the fade at the end of one that goes round
 
 struct Deck
 {
     // The decoder's thread alone.
-    Reader reader;
-    bool open = false, idle = false;
+    std::unique_ptr<music_source::Source> source;
+    bool idle = false;
     Next now;
     uint32_t fade = 0u; // frames left of the fade at a track's end
     // Under g_mutex.
@@ -133,23 +56,24 @@ bool work(uint32_t index)
             d.held = std::min(d.held, kCut), d.cut = d.held;
             d.begins.clear();
         }
-        else if (d.idle || d.held + 4096u > kAhead)
+        else if (d.idle || d.held + kMost > kAhead)
             return false;
     }
     auto begin = [&](bool again) {
         d.now = g_ask(index, again);
         d.fade = 0u;
-        d.open = d.reader.open(d.now.file);
-        d.idle = !d.open;
-        if (!d.open && !d.now.file.empty())
-            std::fprintf(stderr, "[music] cannot play %s\n", d.now.file.c_str());
-        if (d.open)
+        d.source.reset();
+        for (int tries = 0; tries < 8 && !d.source && d.now.open; ++tries) // one that cannot be played is passed over
+            if (d.source = d.now.open(); !d.source)
+                std::fprintf(stderr, "[music] cannot play %s\n", d.now.name.c_str()), d.now = g_ask(index, true);
+        d.idle = !d.source;
+        if (d.source)
         {
             const std::lock_guard<std::mutex> lock(g_mutex);
             if (!d.dirty)
                 d.begins.push_back({d.held, d.now.tag});
         }
-        return d.open;
+        return d.source != nullptr;
     };
     if (fresh && !begin(false))
         return true;
@@ -158,13 +82,16 @@ bool work(uint32_t index)
     while (pcm.size() < 8192u - 64u)
     {
         const size_t before = pcm.size();
-        const bool ended = d.now.once && (d.fade != 0u ? false : d.reader.rounds() >= kRounds);
-        if (ended)
-            d.fade = kOut;
-        if (!d.reader.decode(pcm))
+        if (d.now.rounds != 0u && d.fade == 0u && d.source->rounds() >= d.now.rounds)
+        {
+            d.fade = d.now.fades ? kOut : 1u;
+            if (!d.now.fades)
+                break;
+        }
+        if (!d.source->decode(pcm))
         {
             d.idle = true;
-            std::fprintf(stderr, "[music] %s stopped: the disc could not be read\n", d.now.file.c_str());
+            std::fprintf(stderr, "[music] %s stopped: it could not be read\n", d.now.name.c_str());
             break;
         }
         if (d.fade != 0u)

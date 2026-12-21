@@ -1,7 +1,7 @@
 # The player's own choice of music
 
-Since 2026-12-21, stage 1: the game's tracks. In the journal (**L3**), page **Music**: a list for exploring, for the world map and for battles. An empty list
-is the game's own music. Stopping on a track lets one hear it. Kept in `music.ini` next to the program (`TOA_MUSIC_FILE` for tests); `TOA_MUSIC=0` turns it off,
+Since 2026-12-21: the game's tracks and the player's files. In the journal (**L3**), page **Music**: a list for exploring, for the world map and for battles. An
+empty list is the game's own music. Stopping on a track lets one hear it. Kept in `music.ini` next to the program (`TOA_MUSIC_FILE` for tests); `TOA_MUSIC=0` turns it off,
 `TOA_MUSIC_LOG=1` tells what is asked and which list plays.
 
 ## How the game plays music
@@ -41,7 +41,19 @@ The mix was recorded (`PS2X_CRI_REALTIME=0 TOA_CRI_AUDIO_DUMP=file.wav`) and eac
 
 **Not checked**: by ear (the runs were mute, also the preview), a real pad on the page, the Albiore and the ferries, a whole chapter, sequences in places (the Tartarus).
 
-## Next: the player's own files
+## The player's own files
 
-miniaudio, already in the program (`ps2_audio_sink_impl.h`), decodes MP3, FLAC and WAV; Ogg needs stb_vorbis. A deck takes any 48 kHz stereo source: a folder `music`, files listed under
-their own heading, evened out in loudness.
+MP3, Ogg Vorbis, FLAC and WAV in the folder `music` next to the program (made at the start; subfolders become headings). `folder=C:/...` in `music.ini` names another one, which
+is only read. The page looks again each time it is entered, and has a row that opens the folder. A list keeps the name of a file that is not there now (`+name` in `music.ini`).
+
+- `src/music_source.*`: raylib's copies of dr_mp3, dr_flac, dr_wav (this file's own, as raylib is built without FLAC) and stb_vorbis (raylib's). A file is known by its first bytes, not
+  by its name, read whole, and brought to 48 kHz by a sinc of 48 taps in 512 blended phases.
+- **Loudness**: the disc's tracks have a median of -14.3 LUFS (12 measured; -14 to -20 in places, -10.5 to -11 in battles). A file is measured by BS.1770 when it is first played and brought to
+  -14, at most +12 dB and never over its peaks; in battles up to 3 dB more. Kept in `music-loudness.txt` by name and size.
+- In a list of several a file plays once, to its own end; a track of the disc two rounds and a fade. One that cannot be played is passed over.
+- Letters Roboto lacks come from Windows' fonts (`font()` in `src/guide_ui.cpp`).
+
+Checked on 2026-12-21: made-up files at 44.1, 96, 48 and 44.1 kHz in the four formats, with Japanese and accented names, recorded from the mix and compared with the files: they differ by -72 dB
+(FLAC, Ogg, MP3) and -62 dB (a WAV 40 dB below full scale), at the same loudness; a broken file passed over, a missing one kept; the page and two lists with the owner's own folder of MP3s, read
+only; a battle with a FLAC at 96 kHz: 16.63 ms, none over 20. The first recording had bursts of wrong samples of 1 to 7 ms: a piece could be longer than the room left in the ring (`kMost`).
+**Not checked**: by ear, "Open the folder" (it opens a window), files over an hour long, another system than Windows.
