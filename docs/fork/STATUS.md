@@ -141,6 +141,8 @@ jump on d-pad up, backstep, magic guard, artes by direction while running, semi-
 
 ## Next
 
+0. **Put aside by the owner on 2026-12-21, to come back to**: elements and Fields of Fonons for the melee fighters ([fof-design.md](fof-design.md), a concept; three
+   decisions are theirs: a choice of element or an automatic one, whether the damage becomes elemental, the table of elements).
 1. A state load during a battle freezes the picture ([EVALUATION.md](EVALUATION.md), problem 2).
 2. From toa-recomp, still to bring: the route player and the comparison with PCSX2 (pictures and RAM at a pad read;
    `src/debug/route.cpp`, `tools/run_route.py`, `tools/reference/pcsx2.py`), the compressed texture packs in VRAM (`src/texture_pack.cpp`,
