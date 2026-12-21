@@ -13,6 +13,7 @@
 #include <tuple>
 #include <unordered_map>
 
+#include "mirror_quest.h"
 #include "story_index.h"
 
 #if defined(_WIN32)
@@ -342,9 +343,9 @@ public:
     {
         List list;
         const std::vector<Text> &rows = table();
-        for (size_t r = 0; r < rows.size(); ++r)
+        for (size_t r = 0; r <= rows.size(); ++r)
         {
-            list.push_back(one(static_cast<uint16_t>(r), rows[r]));
+            list.push_back(r == 0u ? mirror() : one(static_cast<uint16_t>(r - 1u), rows[r - 1u]));
             if (Quest &q = list.back(); q.until != 0u)
             {
                 for (uint32_t s = m_state.step; s < q.until && q.left < 999u; ++q.left)
@@ -359,6 +360,31 @@ public:
     }
 
 private:
+    // The port's own quest: its events are not on the disc.
+    Quest mirror() const
+    {
+        static const Text room = {0u, 0u, 0u, "The other half of the note", "Mirror Resonance, an arte of Luke's", "Look at the practice sword by the window."};
+        static const Text machine = {0u, 0u, 0u, "The other half of the note", "Mirror Resonance, an arte of Luke's", "Go back to the machine Luke was made in."};
+        const bool begun = isSet(mirror_quest::kBegun);
+        Quest q;
+        q.text = begun ? &machine : &room;
+        if (isSet(mirror_quest::kLearned))
+            q.status = Status::Done;
+        else if (m_state.step < mirror_quest::kFirstStep)
+            q.status = Status::Later;
+        else if (m_state.step > mirror_quest::kLastStep)
+            q.status = Status::Missed;
+        else
+        {
+            q.status = Status::Open;
+            q.last = true;
+            q.where.push_back(begun ? Where{mirror_quest::kMachineMap, story_index::Area, static_cast<uint16_t>(mirror_quest::kMachine)}
+                                    : Where{mirror_quest::kRoomMap, story_index::Talk, static_cast<uint16_t>(mirror_quest::kSwords)});
+            q.until = mirror_quest::kLastStep + 1u;
+        }
+        return q;
+    }
+
     const Outcome &outcome(size_t event, uint32_t step, const Assumed &assumed)
     {
         // Only what the event asks for makes a difference.

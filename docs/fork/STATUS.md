@@ -1,6 +1,6 @@
 # Fork status
 
-Updated 2026-12-18, third session in this fork. Upstream base: `f7b111c` (v0.5.0). Evaluation of that base on the owner's PC:
+Updated 2026-12-21, fourth session in this fork. Upstream base: `f7b111c` (v0.5.0). Evaluation of that base on the owner's PC:
 [EVALUATION.md](EVALUATION.md).
 
 ## Resume here
@@ -60,6 +60,10 @@ The owner's current requests, in their order:
      end; Luke's experience and HP right, Asch's record unchanged; 13,453 presents, mean 16.63 ms, one over 20 (22.3).
    - Not checked: a real pad, the sounds by ear, Luke on manual, Asch as a real member of the line-up, fights inside the story.
    - Open: the HUD keeps Luke's portrait; no entry in the artes menu (its number would go into the save).
+   - Since 2026-12-21 it has to be learned (6).
+6. **Side quest for that arte, "The other half of the note": done on 2026-12-21** ([mirror-quest.md](mirror-quest.md)), waiting for the owner to play it:
+   Luke's room, then the machine in Choral Castle. New scenes run in the game's own script language ([script-events.md](script-events.md)), which can carry more
+   side quests. What was and was not checked is at the end of mirror-quest.md.
 
 Test set-up that works: `build\runs\r14\run.bat` (16:9, 3x, 60 fps cap) or a later run folder; 25 s after start `!load` (the
 ruins), then `!poke BD0C88 61`, `!poke BD0C8C 15B`, `!poke 6D2C0C 80060008` (a battle against two Ligan, a Knight Replica and a
@@ -112,6 +116,7 @@ Battle addresses (USA build):
 | **128 MB of EE RAM**, 96 of them added to the game's own heap; states made before load | `src/extended_ram.*`, `runtime/.../ps2_memory.h`, `ps2_save_state.cpp` |
 | **The whole party in every battle**: reserves as parked fighters, swapped at once with L2 and the d-pad | `src/battle_roster.*`, `src/battle_files.*` |
 | **Luke's arte "Mirror Resonance"**: Asch in his place for a while, on R3. `TOA_RESONANCE=0` turns it off | `src/battle_roster.*`, `src/battle_roster_ui.cpp` |
+| **New events in the game's maps**, and the side quest that teaches the arte | `src/script_events.*`, `src/mirror_quest.*` |
 | **Guide**: the story's next place marked in the world, the journal on L3. `[Game] Guide = 0` turns it off | `src/story_index.*`, `src/guide.*`, `src/guide_ui.cpp` |
 | Overlay layers over the game's picture; the reserves' cards | `src/host_ui.*`, `src/battle_roster_ui.*` |
 | **16:9**: screen pieces (the battle's opening) keep their place; HUD pieces do not read past their cut | `src/widescreen.h`, `src/battle_panels.cpp` |
@@ -164,4 +169,7 @@ jump on d-pad up, backstep, magic guard, artes by direction while running, semi-
 | A host hook that changes guest memory, calls the original function and puts it back | a checkpoint inside makes the call return half way, and it resumes in the original, not the hook: hold it with `ps2x::EeHold`, or check `ctx->pc` |
 | Reading a battle sheet's size from its raster (+0xC, +0x10) | it is the palettes' (16x2): the sheets are 256 a side |
 | Starting a battle by poke while another one runs | CRI's sound code writes through a null handle: wait for the field first |
+| A scene that waits for a character to arrive (`3F3(5, who)`) with something in the way | Luke ran on the spot for good: wait a number of frames |
+| Putting a character of a scene a second time | two of them: take the first away before |
+| Warping by poke to the map one is on | nothing happens: go to another one first; and a start point outside the drawn part falls for good |
 | Changing `runtime/ps2_memory.h` or `ps2_runtime_macros.h` | everything is compiled again, about an hour (the VU1 programs take most of it) |

@@ -267,7 +267,9 @@ void beams(ImDrawList &list, ImVec2 c, float reach, float turn, float alpha)
 bool resonanceShows()
 {
     const View v = view();
-    if (v.resonance.shown)
+    if (const Resonance scene = sceneLight(); scene.shown)
+        g_tune = scene;
+    else if (v.resonance.shown)
         g_tune = v.resonance;
     else
         g_tune.shown = false, g_tune.slot = v.fight ? v.resonance.slot : -1, g_tune.left = v.resonance.left;
@@ -352,7 +354,7 @@ void resonanceDraw(ImDrawList &list, float width, float height)
             }
         // The arte's name, as it begins.
         const float name = g_light * in * (1.0f - smooth((g_tune.gather - 0.72f) / 0.2f));
-        if (out <= 0.0f && name > 0.01f)
+        if (g_tune.named && out <= 0.0f && name > 0.01f)
         {
             const char *what = "Mirror Resonance";
             const float size = 44.0f * u, y = top + h * 0.19f, cx = left + w * 0.5f, half = 300.0f * u;

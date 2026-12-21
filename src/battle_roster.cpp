@@ -15,6 +15,7 @@
 
 #include "battle_files.h"
 #include "extended_ram.h"
+#include "mirror_quest.h"
 #include "ps2_runtime.h"
 #include "ps2_runtime_macros.h"
 #include "ram_guard.h"
@@ -32,6 +33,18 @@ namespace
 std::mutex g_viewMutex;
 View g_view;
 } // namespace
+
+Resonance g_sceneLight;
+void showLight(const Resonance &light)
+{
+    const std::lock_guard<std::mutex> lock(g_viewMutex);
+    g_sceneLight = light;
+}
+Resonance sceneLight()
+{
+    const std::lock_guard<std::mutex> lock(g_viewMutex);
+    return g_sceneLight;
+}
 
 View view()
 {
@@ -153,6 +166,7 @@ uint32_t g_button = 0x0001u; // L2
 uint32_t g_interval = 480u;  // battle frames between swaps
 bool g_log = false;
 bool g_resonance = true;
+bool g_resonanceLearned = false; // TOA_RESONANCE=1: without its side quest (tests)
 uint32_t g_resonanceButton = 0x0400u; // R3
 uint32_t g_resonanceCost = 40u, g_resonanceFrames = 1800u; // TP; battle frames Asch stays
 
@@ -512,11 +526,17 @@ bool inLineUp(uint32_t id)
     return false;
 }
 
+// Learned in the side quest "The other half of the note" (mirror_quest.cpp).
+bool resonanceLearned()
+{
+    return g_resonance && (g_resonanceLearned || ((r8(game() + 0x58u + mirror_quest::kLearned / 8u) >> (mirror_quest::kLearned % 8u)) & 1u) != 0u);
+}
+
 // Luke's resonance needs Asch. Outside the line-up he gets a place of his own, which the choice never offers, and a record of his own:
 // his name, artes and sword with Luke's level and strength. The game's record of him, and so the save, is never written.
 uint32_t addTwin(uint32_t B, uint32_t place)
 {
-    if (!g_resonance || r8(B + kCount) != 4u || place >= kReserves || !inLineUp(kLuke) || inLineUp(kAsch))
+    if (!resonanceLearned() || r8(B + kCount) != 4u || place >= kReserves || !inLineUp(kLuke) || inLineUp(kAsch))
         return 0u;
     const uint32_t own = B + kTwinRecord, luke = record(kLuke);
     std::memcpy(g_rdram + (own & PS2_RAM_MASK), g_rdram + (record(kAsch) & PS2_RAM_MASK), kRecordSize);
@@ -917,7 +937,7 @@ void resonance(uint32_t B)
     Echo &e = g_echo;
     const uint32_t pads = r32(kPadsPtr), held = pads != 0u ? r32(pads + kPadHeld) : 0u, pressed = held & ~e.last;
     e.last = held;
-    if (!g_resonance)
+    if (!resonanceLearned()) // the button is the game's
         return;
     if (pads != 0u) // the game sees nothing of the button
         for (uint32_t i = 0; i < kPadWords; ++i)
@@ -1392,7 +1412,7 @@ void unload(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     {
         const uint32_t G = game(), id = getRegU32(ctx, 19); // s3
         for (uint32_t i = 4u; G != 0u && i < 8u; ++i)
-            if (id != 0u && (r8(G + kLineUp + i) == id || (g_resonance && id == kAsch && inLineUp(kLuke))))
+            if (id != 0u && (r8(G + kLineUp + i) == id || (resonanceLearned() && id == kAsch && inLineUp(kLuke))))
             {
                 setReturnU32(ctx, 0u);
                 ctx->pc = kUnloadReturn;
@@ -1463,8 +1483,8 @@ void install(PS2Runtime &runtime)
         if (const auto it = names.find(button); it != names.end())
             g_button = it->second;
     }
-    if (const char *v = std::getenv("TOA_RESONANCE"); v && *v == '0')
-        g_resonance = false;
+    if (const char *v = std::getenv("TOA_RESONANCE"); v && *v)
+        g_resonance = *v != '0', g_resonanceLearned = *v == '1';
     if (const char *v = std::getenv("TOA_RESONANCE_SECONDS"); v && *v)
         g_resonanceFrames = static_cast<uint32_t>(std::clamp(std::atof(v), 3.0, 600.0) * 60.0);
     if (g_resonanceButton == g_button) // the choice was put on R3: the resonance goes to L3

@@ -28,6 +28,7 @@ struct Member
 struct Resonance
 {
     bool shown = false;                // the change is under way and the battle stands still
+    bool named = true;                 // with the arte's name
     float gather = 0.0f, emerge = 0.0f; // 0..1: the two waves come into tune; then the light leaves Asch
     float at[3]{};                     // where, in the world
     float camera[16]{};                // world to screen: x' = x / z, 0..1
@@ -51,6 +52,10 @@ struct View
     Resonance resonance;
 };
 View view();
+
+// The arte's light over a scene of the field (mirror_quest.cpp); EE thread, once a frame while it lasts, the last time not shown.
+void showLight(const Resonance &light);
+Resonance sceneLight(); // any thread
 
 void install(PS2Runtime &runtime);
 } // namespace toa::battle_roster

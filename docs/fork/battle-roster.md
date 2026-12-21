@@ -120,7 +120,8 @@ When Asch is a real reserve, that fighter comes, with his own record, HP and TP.
 | R3 in another arte's still | taken up when it ends |
 | A party of fewer than four | not available, as the roster |
 
-`TOA_RESONANCE=0` turns it off, `TOA_RESONANCE_SECONDS=N` sets his time. Pad FIFO: `!cmd resonance`, `!cmd frail` (Asch at 1 HP);
+Learned in a side quest since 2026-12-21 ([mirror-quest.md](mirror-quest.md)); without it Asch is not built and R3 is the game's. `TOA_RESONANCE=1` gives it
+anyway (tests), `TOA_RESONANCE=0` turns it off, `TOA_RESONANCE_SECONDS=N` sets his time. Pad FIFO: `!cmd resonance`, `!cmd frail` (Asch at 1 HP);
 `tools/battle_stress.py` mixes it into the swaps with `RESONANCE=0..1`.
 
 **Open**: the HUD's box keeps Luke's portrait (Asch's is in `BTL_FACE02.SLZ`, which the game loads only with him in the party; the sheets are
