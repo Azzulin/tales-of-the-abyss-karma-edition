@@ -77,7 +77,7 @@ The owner's current requests, in their order:
    **Fifth session, its open problems solved**: the way down is a leap of the memory from the landing to the ring's chamber (the tower on foot was
    the end's dungeon, without anything of this story); a lost or fled battle offers the fight again or lets the memory go, no game over; a save made during it
    is the game from before it; Luke no longer shown in Asch's place; cameras, light and the engineer in Sheridan put right; the ring's two lines
-   walked. Each piece checked, a table of them and of what was not checked (the story in one go, the sounds by ear) at the end of asch-story.md.
+   walked. Played whole in one run, battles shortened; the checks, and what was not checked (sounds by ear, fleeing by pad), at the end of asch-story.md.
    On the way: `script_scene.h` (the scenes' commands, now shared with the mirror quest), `Function::include`, and the per-frame hook `Events::looped`.
 7. **The player's own choice of music: done on 2026-12-21** ([music-player.md](music-player.md)), waiting for the owner to hear it: lists of the game's tracks and of their own
    files (MP3, OGG, FLAC, WAV) for exploring, the world map and ordinary battles, on the journal's page Music. Scenes and bosses keep theirs.

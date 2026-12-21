@@ -84,6 +84,7 @@ Checked on 2026-12-21 with `tools/play_plan.py`, in pieces that overlap, each wi
 
 | Piece | Result |
 |---|---|
+| **The whole story in one go** (test 6, `TOA_ASCH_FIGHT=win`): the log, three battles, the leap, both walks, the Sword, back to walking in Sheridan, 4 min 44 s | good, 175 pictures looked through |
 | Sheridan by the log, reaching out, the Albiore's landing, the arrival, the guards' lines | good |
 | The leap to the ring's chamber, Asch there, walked from its entrance to the guards' line, whose scene starts | good |
 | The ring's guards won, the scene after it; walked from the ledge down the spiral to the ring's line, whose scene starts | good |
@@ -92,7 +93,7 @@ Checked on 2026-12-21 with `tools/play_plan.py`, in pieces that overlap, each wi
 | Saved at the chamber's save point on a copy with its own card folder, then loaded from the title | Luke where he was before the memory, step, line-up and label of then |
 | Asch's portrait in the battle's HUD | it is Asch's |
 
-**Not checked**: the whole story in one go; fleeing with the pad (it takes the same way as a loss, by the disassembly); the sounds by ear; the balance
+**Not checked**: fleeing with the pad (it takes the same way as a loss, by the disassembly); the sounds by ear; the balance
 again (its numbers are unchanged; the fights of these checks were shortened with `TOA_ASCH_FIGHT`); frame times.
 
 ## Found on the way
