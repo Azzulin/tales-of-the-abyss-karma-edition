@@ -10,6 +10,8 @@ A line of a plan: seconds to wait after the line before, then
   *picture SECONDS                           as many as can be taken meanwhile
   warp MAP X Y Z FACING                      another map (not the one it is on)
   pos X Y Z                                  puts the party's leader there, on this map
+  walk X Z [NEAR]                            walks the leader there with the left stick (needs TOA_ASCH_WHERE=FILE among the VARIABLEs:
+                                             the port writes the leader's place there); learns how the stick turns with the camera
 Start with "20 !load": the title is up by then, and states/quick.state is the ruins. One game at a time when something is measured.
 """
 import ctypes as C
@@ -128,6 +130,92 @@ def place(x, y, z):
         time.sleep(0.05)
 
 
+STICK = {'lup': (0, 1), 'lup+lright': (0.707, 0.707), 'lright': (1, 0), 'ldown+lright': (0.707, -0.707), 'ldown': (0, -1),
+         'ldown+lleft': (-0.707, -0.707), 'lleft': (-1, 0), 'lup+lleft': (-0.707, 0.707)}
+turn, hand = None, 1.0  # the camera: a stick direction's angle in the world is turn + hand * its own (hand -1: the picture is mirrored)
+
+
+def where():
+    try:
+        words = open(environment['TOA_ASCH_WHERE']).read().split()
+        return int(words[0]), float(words[1]), float(words[2]), float(words[3]), int(words[4])
+    except (OSError, KeyError, ValueError, IndexError):
+        return None
+
+
+def push(name, hold):
+    """The stick held one way; how the leader moved (dx, dz), or None when the map changed."""
+    here = where()
+    send(f'{name}:{hold}')
+    time.sleep(hold + 0.3)
+    after = where()
+    if not here or not after or after[0] != here[0]:
+        return None
+    return after[1] - here[1], after[3] - here[3]
+
+
+def battle_waited():
+    """When the field stands still (a battle), waits for it to end, the leader fighting on his own, closing its results; True then."""
+    first = where()
+    time.sleep(0.5)
+    if not first or (where() or first)[4] != first[4]:
+        return False
+    for _ in range(150):  # up to five minutes
+        time.sleep(2.0)
+        send('cross:0.15')
+        if (now := where()) and now[4] != first[4]:
+            time.sleep(1.5)
+            return True
+    return True
+
+
+def walk(x, z, near=80.0):
+    import math
+    global turn, hand
+    angle = lambda v: math.atan2(v[1], v[0])
+    while battle_waited():  # a battle that began before the walk
+        print('walk: a battle first, over now')
+    if turn is None:  # two directions: the turn, and whether the picture is mirrored
+        def moving(name):
+            for _ in range(4):
+                if (m := push(name, 0.35)) and math.hypot(*m) >= 10:
+                    return m
+            return None
+        up, right = moving('lup'), moving('lright')
+        if not up or not right or math.hypot(*up) < 10 or math.hypot(*right) < 10:
+            return print('walk: the stick did not move the leader', up, right)
+        hand = 1.0 if math.remainder(angle(right) - angle(up), math.tau) < 0 else -1.0
+        turn = angle(up) - hand * math.pi / 2
+    stuck, trail = 0, []
+    for _ in range(80):
+        here = where()
+        if not here:
+            time.sleep(0.3)
+            continue
+        dx, dz = x - here[1], z - here[3]
+        if math.hypot(dx, dz) < near:
+            return print(f'walk: at ({here[1]:.0f}, {here[2]:.0f}, {here[3]:.0f}) on map {here[0]}')
+        want = math.atan2(dz, dx)
+        name = min(STICK, key=lambda n: abs(math.remainder(turn + hand * angle(STICK[n]) - want, math.tau)))
+        moved = push(name, min(0.7, max(0.2, math.hypot(dx, dz) / 600.0)))
+        trail.append(f'{here[1]:.0f},{here[2]:.0f},{here[3]:.0f}')
+        if moved is None:
+            after = where()
+            return print(f'walk: on map {after[0] if after else "?"} now')
+        if math.hypot(*moved) > 15.0:
+            seen = angle(moved) - hand * angle(STICK[name])
+            turn += 0.5 * math.remainder(seen - turn, math.tau)
+            stuck = 0
+        elif battle_waited():
+            print('walk: a battle on the way, over now')
+        else:
+            stuck += 1
+            if stuck >= 3:
+                print('walk: by', ' '.join(trail[-12:]))
+                return print(f'walk: stuck at ({here[1]:.0f}, {here[2]:.0f}, {here[3]:.0f}) on map {here[0]}')
+    print('walk: not there after 80 steps', where())
+
+
 try:
     start = time.time()
     while not window() and time.time() - start < 40 and game.poll() is None:
@@ -156,6 +244,8 @@ try:
             warp(*map(float, words[1:]))
         elif words[0] == 'pos':
             place(*map(float, words[1:]))
+        elif words[0] == 'walk':
+            walk(*map(float, words[1:]))
         else:
             send(step)
 finally:

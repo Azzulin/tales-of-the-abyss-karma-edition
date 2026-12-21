@@ -6,10 +6,12 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 #include <vector>
 
 #include "battle_roster.h"
 #include "ps2_runtime.h"
+#include "ram_guard.h"
 #include "ps2_runtime_macros.h"
 #include "runtime/ee_hold.h"
 #include "script_events.h"
@@ -43,7 +45,8 @@ constexpr uint32_t kStage = 0xF11u; // inside the memory: 0 arrival, 1 the gate'
 constexpr uint32_t kFight = 0xF12u; // a formation: the port starts that battle from the field, then 0
 constexpr uint32_t kLight = 0xF13u; // the port's light: 1 the waves gather, 2 the light opens
 constexpr uint32_t kAnswer = 0xF14u;
-constexpr uint32_t kThen = 3033999u; // the story's step while it is lived: the day of the descent, before any scene of these maps
+constexpr uint32_t kThen = 3033990u; // the story's step while it is lived: the day of the descent. Not 3033999: at that step, in a
+                                     // new game plus (flag 1000), the game's own silent scene of Asch in the tower (nor_d01 F356) plays and goes to Luke's room
 
 // Who and what is put on the maps.
 constexpr int32_t kGuard1 = 2401, kGuard2 = 2402, kGuard3 = 2403;
@@ -249,6 +252,19 @@ Function afterRingGuards()
 
 // ---- The passage ring: the link, the guardian, Lorelei's voice and the Key.
 constexpr double kRingX = 59, kRingY = 6, kRingZ = 127, kRingFacing = -162.6;
+// Cameras around Asch at the ring, chosen from pictures of each (x, y, z, down, facing).
+struct Shot
+{
+    double x, y, z, down, facing;
+};
+constexpr Shot kFront{-37, 156, -178, 8.2, 17.4};      // the column of light behind him
+constexpr Shot kWide{-210, 506, -732, 26.4, 17.4};     // small in the middle of the ring
+constexpr Shot kSide{-330, 175, 250, 3.5, 107.4};      // his profile
+constexpr Shot kBehind{134, 206, 366, 15, -162.6};     // over his shoulder, the ring ahead
+constexpr Shot kFace{8, 156, -35, 5.4, 17.4};          // close
+constexpr Shot kLow{-61, 36, -255, -11.9, 17.4};       // from below, the light rising
+constexpr Shot kAbove{59, 1200, -400, 66.2, 0};        // the ring's pattern from above
+void shot(Scene &s, const Shot &c, int32_t frames = 1) { s.camera(c.x, c.y, c.z, c.down, c.facing, frames); }
 Function ring()
 {
     Scene s;
@@ -256,29 +272,34 @@ Function ring()
     s.begin();
     s.nearest(50);
     s.put(kAsch, kRingX, kRingY, kRingZ, kRingFacing, s.party(kAsch));
-    s.camera(99, 763, -96, 37, 22);
-    s.camera(-256, 1663, -934, 37, 22, 400);
+    shot(s, kWide);
     s.fadeIn(20);
-    s.wait(60);
-    s.camera(450, 63, -122, -12, -76);
+    shot(s, kFront, 300);
+    s.wait(120);
+    shot(s, kBehind);
     s.think("(The passage ring. From here the Tree\nreaches all the way down to the core.)", kAsch);
     s.music(71, 110, 180);
+    shot(s, kFace);
     s.think("(I can feel him... The replica.\nHe's fighting Van right now.)", kAsch);
     s.ringing(kAsch);
     s.wait(30);
     s.say(kAsch, "Ngh...! Don't you dare lose,\nyou useless copy!");
     s.ringingEnds();
+    shot(s, kFront);
     s.think("(When he pours his Seventh Fonons into\nthat gate, the whole Tree will shake.)\f(I'll hold this end steady.\nJust this once.)", kAsch);
+    shot(s, kAbove);
     s.gather();
     s.open();
+    shot(s, kLow);
     s.shake(60, 120);
     s.sign(kAsch, 5);
     s.musicAway();
     s.say(kAsch, "What...?! The ring is reacting\nto the surge!");
     s.music(82, 110, 30);
-    s.camera(99, 763, -96, 37, 22);
+    shot(s, kWide);
     s.shake(80, 90);
     s.say(kAsch, "A guardian?! One of Yulia's fon\nmachines... It's taking me for an intruder!");
+    shot(s, kFace);
     s.eyes(kAsch, "EYE_ANGRY00");
     s.say(kAsch, "Fine. Come and get me,\nyou pile of scrap!");
     s.command(0x3F1u, {static_cast<int32_t>(kRingLine)});
@@ -295,32 +316,43 @@ Function theKey()
     s.nearest(50);
     s.put(kAsch, kRingX, kRingY, kRingZ, kRingFacing, s.party(kAsch));
     const uint32_t crossed = s.pose("motion:ash00_h_p001.anm");
-    s.camera(450, 63, -122, -12, -76);
+    shot(s, kFront);
     s.fadeIn(20);
     s.wait(60);
     // Lorelei, as the game has its voice: in silence.
+    shot(s, kAbove);
     s.lorelei("...Asch, Luke!\nI will send you the key!\nUse it to set me free!");
+    shot(s, kFace);
     s.sign(kAsch, 5);
     s.say(kAsch, "Lorelei?!");
+    shot(s, kAbove);
     s.lorelei("...One who would seize glory...\nis trying to capture me...");
-    s.camera(99, 763, -96, 37, 22);
+    shot(s, kLow);
     s.shake(40, 120);
     s.gather();
     s.open();
     s.received("The Sword of Lorelei rises through\nthe Sephiroth into Asch's hand.");
-    s.camera(450, 63, -122, -12, -76);
+    shot(s, kFace);
     s.say(kAsch, "This is... the Key of Lorelei?\nNo. Only half of it.");
+    shot(s, kFront);
     s.say(kAsch, "The Jewel... Where's the Jewel?!");
+    shot(s, kBehind);
     s.think("(It must have gone up through the other\ngate. The Absorption Gate...)\f(...where the replica is.)", kAsch);
+    shot(s, kSide);
     s.act(kAsch, crossed);
     s.say(kAsch, "...Don't tell me that idiot\nlet it slip right past him.");
+    shot(s, kAbove);
     s.lorelei("...I am being drawn... into him...\n...the one who would seize glory...");
+    shot(s, kFace);
     s.stand(kAsch);
     s.say(kAsch, "Lorelei! ...Van?\nDon't tell me he's still alive!");
     s.wait(40);
     s.music(71, 96, 240);
+    shot(s, kWide);
+    shot(s, kFront, 600);
     s.think("(No answer. The voice is gone.)", kAsch);
     s.think("(Fine. If no one else will do it, I'll\nfind the Jewel and free you myself.)", kAsch);
+    shot(s, kFace);
     s.say(kAsch, "...Hang in there, replica.\nYou're not finished yet, either.");
     s.wait(30);
     s.gather();
@@ -455,11 +487,14 @@ void putBack(uint32_t G)
 // Asch with Luke's level and strength (what Luke wears counts), whole: as the resonance's Asch (battle_roster.cpp).
 // Asch alone in the line-up. The game's command adds him after the others, and taking them out leaves him in a reserve's place with
 // no one in the four active ones: a battle then opens with nobody and never ends loading.
-constexpr uint32_t kLineUp = 0x661u, kPlaces = 8u;
+// The field's leader is G+0x660 (and +0x65F): after a battle the field puts that one back on the map, whoever leads the line-up, and
+// the game's 412 does not change it (Luke walked on after the first battle in the tower).
+constexpr uint32_t kLineUp = 0x661u, kPlaces = 8u, kLeader = 0x65Fu;
 void alone(uint32_t G)
 {
     for (uint32_t i = 0; i < kPlaces; ++i)
         at(G + kLineUp + i)[0] = i == 0u ? 7u : 0u;
+    at(G + kLeader)[0] = at(G + kLeader + 1u)[0] = 7u;
 }
 
 void strengthen(uint32_t G)
@@ -491,8 +526,9 @@ void startBattle(uint32_t G, uint32_t formation)
 void scale(uint32_t B, uint32_t G)
 {
     const uint32_t level = at(G + kRecords + 6u * kRecordSize + 0x10u)[0];
-    const bool boss = g_lastBattle == static_cast<uint32_t>(kGuardian);
-    const float health = boss ? 1.15f : 0.36f, strength = boss ? 1.85f : 0.9f;
+    // The port's own battles: the guards and the guardian; any other is one of the tower's own monsters met on the way (level 58).
+    const bool boss = g_lastBattle == static_cast<uint32_t>(kGuardian), met = g_lastBattle == 0u;
+    const float health = boss ? 1.15f : met ? 0.22f : 0.36f, strength = boss ? 1.85f : met ? 0.65f : 0.9f;
     const uint32_t enemies = at(B + kCount + 1u)[0];
     for (uint32_t i = 0; i < enemies && i < 8u; ++i)
     {
@@ -535,7 +571,7 @@ void light(uint32_t G)
 }
 
 // TOA_ASCH_TEST=N (tests): from the first walk on a field, the memory as if lived up to stage N (0 the landing, 1 the ring's chamber
-// with its guards ahead, 2 the ring ahead, 3 right after the guardian).
+// with its guards ahead, 2 the ring ahead, 3 right after the guardian; 4 and 5 the scenes the two lines start; 6 the landing after its guards).
 int32_t g_test = -1;
 void test(uint32_t G)
 {
@@ -553,11 +589,11 @@ void test(uint32_t G)
         float x, y, z, facing;
     };
     static constexpr Place kPlaces[] = {{kGateMap, -1601, -162, -2313, 31.8f}, {kRingMap, -202, 2924, 2996, 270}, {kRingMap, -1628, 1631, 833, 193},
-                                         {kRingMap, 59, 6, 127, -162.6f},     {kRingMap, -1628, 1631, 833, 193}, {kRingMap, 59, 6, 127, -162.6f}};
-    const Place &p = kPlaces[std::clamp(g_test, 0, 5)];
-    if (g_test >= 3)
+                                         {kRingMap, 59, 6, 127, -162.6f},     {kRingMap, -1628, 1631, 833, 193}, {kRingMap, 59, 6, 127, -162.6f}, {kGateMap, -1480, -150, -2210, 60}, {kGateMap, -3986, -1511, 1079, 0}, {kHallMap, -2713, 1325, 2039, 90}};
+    const Place &p = kPlaces[std::clamp(g_test, 0, 8)];
+    if (g_test >= 3 && g_test <= 5)
         setVariable(kAfter, g_test == 3 ? 3u : 10u + static_cast<uint32_t>(g_test));
-    if (g_test == 4)
+    if (g_test == 4 || g_test >= 6) // 6: the landing, its guards beaten: the way to the ring on foot; 7: the gate's lower level; 8: halfway down the tower
         setVariable(kStage, 1u);
     w32(G + 0x3C4u, static_cast<uint32_t>(p.map));
     std::memcpy(at(G + 0x3CCu), &p.x, 4u), std::memcpy(at(G + 0x3D0u), &p.y, 4u), std::memcpy(at(G + 0x3D4u), &p.z, 4u), std::memcpy(at(G + 0x3D8u), &p.facing, 4u);
@@ -566,12 +602,38 @@ void test(uint32_t G)
     g_test = -1;
 }
 
+// TOA_ASCH_WHERE=FILE (tests, tools/play_plan.py "walk"): the map and the leader's place on the field, written a few times a second.
+std::string g_where;
+void tellWhere(uint32_t G)
+{
+    static uint32_t frames = 0u;
+    if (g_where.empty() || ++frames % 6u != 0u || (r32(G + 0x3ACu) & 0xFFu) != 6u)
+        return;
+    const uint32_t scene = r32(TOA_A(0x5D7AE4u));
+    if (!pointer(scene) || !pointer(r32(scene + 0xC0u)) || !pointer(r32(r32(scene + 0xC0u))))
+        return;
+    for (uint32_t node = r32(r32(r32(scene + 0xC0u)) + 4u), n = 0u; pointer(node) && n < 600u; node = r32(node + 12u), ++n)
+        if (const uint32_t thing = r32(node); pointer(thing) && r32(thing + 0x14u) >= 1u && r32(thing + 0x14u) <= 7u)
+        {
+            float p[3];
+            std::memcpy(p, at(thing + 0x18u), 12u);
+            FILE *f = std::fopen(g_where.c_str(), "w");
+            static bool told = false;
+            if (!told)
+                told = true, std::fprintf(stderr, "[asch] where: %s %s\n", g_where.c_str(), f ? "written" : "cannot be written");
+            if (f)
+                std::fprintf(f, "%d %.1f %.1f %.1f %u\n", static_cast<int32_t>(r32(kMapNow)), p[0], p[1], p[2], frames), std::fclose(f);
+            return;
+        }
+}
+
 void tick()
 {
     const uint32_t G = r32(kGamePtr);
     if (!pointer(G) || !pointer(variables()))
         return;
     const uint32_t mode = r32(G + 0x3ACu) & 0xFFu, state = variable(kState);
+    tellWhere(G);
     if (g_test >= 0 && mode == 6u && !g_active)
         return test(G);
     if (state == 1u && !g_active)
@@ -607,7 +669,7 @@ void tick()
         const uint32_t asch = pointer(B) ? r32(B + kActors + 0x2Cu) : 0u;
         std::fprintf(stderr, "[asch] battle %u: the fight lasted %.1f s; Asch has HP %u of %u, TP %u\n", g_lastBattle, battleFrames / 60.0,
                      pointer(asch) ? r32(asch + 4u) : 0u, pointer(asch) ? r32(asch + 0xCu) : 0u, pointer(asch) ? r32(asch + 8u) : 0u);
-        battleFrames = 0u;
+        battleFrames = 0u, g_lastBattle = 0u;
     }
     if (mode == 6u)
     {
@@ -631,7 +693,11 @@ void tick()
 void frame(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
 {
     if (ctx->pc == kFrame)
+    {
         g_rdram = rdram, tick();
+        if (g_test < 0 && active()) // TOA_RAM_GUARD (diagnosis): who writes where, during the memory too
+            ram_guard::arm(rdram, ctx);
+    }
     g_frame(rdram, ctx, runtime);
 }
 
@@ -658,6 +724,8 @@ void install(PS2Runtime &runtime)
     g_log = log && *log == '1';
     const char *strength = std::getenv("TOA_ASCH_STRENGTH");
     g_strengthen = !(strength && *strength == '0');
+    if (const char *w = std::getenv("TOA_ASCH_WHERE"); w && *w)
+        g_where = w, std::fprintf(stderr, "[asch] the leader's place goes to %s\n", w);
     if (const char *t = std::getenv("TOA_ASCH_TEST"); t && *t)
         g_test = std::atoi(t);
     write();

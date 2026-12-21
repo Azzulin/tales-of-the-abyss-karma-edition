@@ -40,7 +40,7 @@ Ideas put aside: [fof-design.md](fof-design.md) (elements for the melee fighters
 | `TOA_GUIDE=0`, `TOA_GUIDE_LOG=1` | markers and journal |
 | `TOA_MUSIC=0`, `TOA_MUSIC_LOG=1`, `TOA_MUSIC_FILE=file` | the music; another file than the player's `music.ini` |
 | `TOA_EVENTS_LOG=1` | new events in the maps |
-| `TOA_ASCH_TEST=N`, `TOA_ASCH_LOG=1`, `TOA_ASCH_STRENGTH=0` | Asch's side story: start it at stage N, log its battles, Asch as his record has him |
+| `TOA_ASCH_TEST=N`, `TOA_ASCH_LOG=1`, `TOA_ASCH_STRENGTH=0`, `TOA_ASCH_WHERE=FILE` | Asch's side story: start it at stage N (asch-story.md), log its battles, Asch as his record has him, the leader's place for `play_plan.py walk` |
 | `TOA_FREE_RUN=original`, `TOA_FREE_RUN_LOG=1`, `TOA_TITLE_KARMA=0` | free run, title |
 | `TOA_EXT_RAM=0` or `only` | 32 MB as on the console; everything new above them |
 | `TOA_HUD_CUT=0`, `TOA_HUD_LOG=N`, `TOA_SCREEN_PIECES=squeeze` or `shots`, `TOA_RAM_GUARD=from-to,...` (hex) | the 2D's fixes and diagnosis |
