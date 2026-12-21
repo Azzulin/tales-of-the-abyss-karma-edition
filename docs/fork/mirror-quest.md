@@ -19,5 +19,6 @@ Since 2026-12-21, asked for by the owner: Luke accepts that he is a replica, and
 Checked on 2026-12-21, from the owner's save at 3031080: both parts played in one run through the pad FIFO, from the sword to the notice, then control back;
 the area is absent before part 1 and after part 2, the sword's object after part 1; without the flag no Asch is prepared in a battle and R3 does nothing, with it the arte works;
 the journal's page and the mark; the copies are freed on leaving; 2,942 presents during part 2, mean 16.63 ms, none over 20.
-**Not checked**: the way there on foot or by air (the tests jump to the maps), saving and loading after it (the flags lie among the game's own),
+**Not checked**: the first flash of part 2 after its last change (the white is now held until the scene has changed under it; before, the old scene came back for some frames),
+walking over the machine's line instead of being put on it, the way there on foot or by air (the tests jump to the maps), saving and loading after it (the flags lie among the game's own),
 the sounds by ear, another member as the one shown on the field, a story after 4034000.
