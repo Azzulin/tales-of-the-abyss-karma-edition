@@ -2,6 +2,7 @@
 // 6.31's as the game's code uses them (docs/findings/013-sound-adx.md).
 #include "rna_native.h"
 
+#include "../music_player.h"
 #include "adx_hd_upsampler.h"
 
 #include "ps2_runtime.h"
@@ -519,6 +520,9 @@ namespace toa::cri_audio
             std::vector<std::array<int16_t, cri::kPassSamples>> inputs;
             std::vector<std::array<int32_t, cri::kPassSamples>> wideInputs; // hd: every input, widened or upsampled
             std::vector<int> scales[2];
+            // The player's own music (music_player.h) goes out on the music's voice, one voice a pass.
+            std::array<int16_t, cri::kPassSamples * 2u> chosen{};
+            const HostVoice *carries = nullptr;
             for (auto &[address, voice] : g_voices)
             {
                 if (!voice.play && !voice.early.active)
@@ -607,6 +611,14 @@ namespace toa::cri_audio
                             ++g_dry;
                         continue;
                     }
+                    if (ch == 0u && voice.looping && !carries && music_player::fill(chosen.data(), cri::kPassSamples))
+                        carries = &voice;
+                    if (carries == &voice)
+                        for (size_t k = 0; k < cri::kPassSamples; ++k)
+                        {
+                            const int16_t x = voice.channels > 1u ? chosen[k * 2u + ch] : static_cast<int16_t>((chosen[k * 2u] + chosen[k * 2u + 1u]) / 2);
+                            pass16[k] = x, pass32[k] = x;
+                        }
                     if (ch == 0u && voice.play)
                         voice.playedFrames += cri::kPassSamples;
                     if (ch == 0u && voice.awaitAudible && (upsample ? anyNonZero(pass32) : anyNonZero(pass16)))
@@ -1095,7 +1107,7 @@ namespace toa::cri_audio
                     voice->playSwitch = std::chrono::steady_clock::now();
                     voice->awaitAudible = true;
                 }
-                if ((realtimeFromEnv() || statsFromEnv()) && !wasPlay && voice->play)
+                if (!wasPlay && voice->play) // the class: for the real-time pull, the stats and the player's music
                 {
                     voice->rtMark = g_rtFrames.load(std::memory_order_relaxed);
                     voice->emuMark = g_emuFrames.load(std::memory_order_relaxed);
@@ -1109,7 +1121,7 @@ namespace toa::cri_audio
                         std::fprintf(stderr, "[cri-rt] voice 0x%x class: %s -> %s\n", address, c.why.c_str(),
                                      voice->realTime ? "real time" : "game time");
                 }
-                else if ((realtimeFromEnv() || statsFromEnv()) && wasPlay && voice->play)
+                else if (wasPlay && voice->play)
                 {
                     // The same voice may carry a new stream without its play switch going off (a restart, a state load):
                     // its class is checked again at every ExecServer; a change moves it to the other pull from here on.

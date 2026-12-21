@@ -3,6 +3,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <mutex>
 #include <set>
@@ -12,6 +13,7 @@
 #include "guide.h"
 #include "host_ui.h"
 #include "imgui.h"
+#include "music_player.h"
 #include "overlay/port_overlay.h"
 #include <SDL3/SDL.h>
 #include "runtime/ps2_display_options.h"
@@ -65,17 +67,28 @@ Picture picture(float width, float height)
 }
 
 // ---- The journal: the game stands still behind it (ps2_hold.h), as behind the settings panel.
-constexpr size_t kPages = 4u; // before the chapters
+constexpr size_t kPages = 5u, kMusicPage = 4u; // before the chapters
 struct Journal
 {
     bool open = false;
-    size_t row = 0u; // 0: what is next; 1 to 3: the side quests; then the chapters, the newest first
+    size_t row = 0u; // 0: what is next; 1 to 3: the side quests; 4: the music; then the chapters, the newest first
     int scroll = 0, scrollMost = 0;
     uint32_t held = 0u;
     Clock::time_point repeat{};
 } g_journal; // the main loop's thread only
 hb::PanelTick g_inner = nullptr;
 float g_shown = 0.0f, g_markShown = 0.0f;
+
+// ---- The music page: a list for each moment (music_player.h). Its rows: the order, the volume, the game's own music, the tracks.
+struct MusicPage
+{
+    bool inside = false; // the pad moves on the page, not in the list on the left
+    music_player::Moment moment = music_player::Explore;
+    size_t row = 0u;
+    Clock::time_point since{}; // on this row
+    bool heard = false;
+} g_music;
+constexpr size_t kMusicOptions = 3u;
 
 bool step(const hb::PanelInput &in, uint32_t bit) // pressed, or held long enough to repeat
 {
@@ -93,6 +106,63 @@ bool step(const hb::PanelInput &in, uint32_t bit) // pressed, or held long enoug
     return false;
 }
 
+void leaveMusic()
+{
+    g_music.inside = false;
+    music_player::preview(0u);
+}
+
+// The pad on the music page; false: not for it.
+bool musicTick(const hb::PanelInput &in)
+{
+    using namespace music_player;
+    if (g_journal.row != kMusicPage)
+        return false;
+    if (!g_music.inside)
+    {
+        if (!(in.pressed & (hb::kRight | hb::kAccept)))
+            return false;
+        g_music = {};
+        g_music.inside = true;
+        g_music.since = Clock::now();
+        return true;
+    }
+    const size_t rows = kMusicOptions + tracks().size();
+    const size_t before = g_music.row;
+    const Moment moment = g_music.moment;
+    if (in.pressed & hb::kBack)
+        return leaveMusic(), true;
+    if (in.pressed & (hb::kStart | hb::kOther))
+        return leaveMusic(), false; // the journal closes
+    if (step(in, hb::kDown))
+        g_music.row = (g_music.row + 1u) % rows;
+    if (step(in, hb::kUp))
+        g_music.row = (g_music.row + rows - 1u) % rows;
+    if (in.pressed & hb::kRight)
+        g_music.moment = static_cast<Moment>((g_music.moment + 1u) % kMoments);
+    if (in.pressed & hb::kLeft)
+        g_music.moment = static_cast<Moment>((g_music.moment + kMoments - 1u) % kMoments);
+    if (in.pressed & hb::kAccept)
+    {
+        const List &l = list(moment);
+        if (g_music.row == 0u)
+            setShuffle(moment, !l.shuffle);
+        else if (g_music.row == 1u)
+            setVolume(moment, l.volume >= 140 ? 40 : l.volume + 20);
+        else if (g_music.row == 2u)
+            clear(moment);
+        else
+            toggle(moment, tracks()[g_music.row - kMusicOptions].id);
+    }
+    if (g_music.row != before)
+        g_music.since = Clock::now(), g_music.heard = false;
+    if (g_music.row < kMusicOptions)
+        preview(0u);
+    else if (!g_music.heard && Clock::now() - g_music.since > std::chrono::milliseconds(350)) // not each one passed over
+        g_music.heard = true, preview(tracks()[g_music.row - kMusicOptions].id);
+    return true;
+}
+
 hb::PanelResult tick(const hb::PanelInput &in, bool fpsVisible)
 {
     const bool wanted = g_openJournal.exchange(false, std::memory_order_acq_rel);
@@ -102,25 +172,29 @@ hb::PanelResult tick(const hb::PanelInput &in, bool fpsVisible)
         if (!wanted || inner.open || !view().story)
             return inner;
         g_journal = {};
+        g_music = {};
         g_journal.open = true;
         hb::request(true);
     }
     else
     {
         const size_t rows = [] { const View v = view(); return kPages + (v.story ? v.story->chapters.size() : 0u); }();
-        if (in.pressed & (hb::kBack | hb::kOther | hb::kStart))
+        const hb::PanelInput none{};
+        const bool onPage = musicTick(in);
+        const hb::PanelInput &rest = onPage ? none : in;
+        if (rest.pressed & (hb::kBack | hb::kOther | hb::kStart))
         {
             g_journal.open = false;
             hb::request(false);
             return {};
         }
-        if (step(in, hb::kDown) && g_journal.row + 1u < rows)
+        if (step(rest, hb::kDown) && g_journal.row + 1u < rows)
             ++g_journal.row, g_journal.scroll = 0;
-        if (step(in, hb::kUp) && g_journal.row > 0u)
+        if (step(rest, hb::kUp) && g_journal.row > 0u)
             --g_journal.row, g_journal.scroll = 0;
-        if (step(in, hb::kRight | hb::kAccept))
+        if (step(rest, hb::kRight | hb::kAccept))
             g_journal.scroll = std::min(g_journal.scroll + 1, g_journal.scrollMost);
-        if (step(in, hb::kLeft))
+        if (step(rest, hb::kLeft))
             g_journal.scroll = std::max(g_journal.scroll - 1, 0);
     }
     if (hb::held()) // no field comes while the game stands: the last picture again, with the journal as it is now
@@ -206,6 +280,92 @@ size_t countOf(const side_quests::List *sides, side_quests::Status status)
     return sides ? static_cast<size_t>(std::count_if(sides->begin(), sides->end(), [&](const side_quests::Quest &q) { return q.status == status; })) : 0u;
 }
 
+void drawMusic(ImDrawList &list, float x, float y, float w, float bottom, float u, float a)
+{
+    using namespace music_player;
+    static constexpr const char *kNames[kMoments] = {"Exploring", "World map", "Battles"};
+    const bool inside = g_music.inside;
+    const float tab = w / kMoments;
+    for (uint32_t m = 0; m < kMoments; ++m)
+    {
+        const bool on = m == g_music.moment;
+        const float tx = x + tab * static_cast<float>(m);
+        const size_t n = music_player::list(static_cast<Moment>(m)).tracks.size();
+        list.AddRectFilled(ImVec2(tx, y), ImVec2(tx + tab - 8.0f * u, y + 46.0f * u), fade(on ? kTealDark : kPaperDark, a * (on ? 1.0f : 0.55f)), 5.0f * u);
+        const std::string name = std::string(kNames[m]) + (n != 0u ? "  (" + std::to_string(n) + ")" : "");
+        const ImVec2 s = sizeOf(name, 26.0f * u);
+        text(list, 26.0f * u, ImVec2(tx + (tab - 8.0f * u - s.x) * 0.5f, y + 9.0f * u), fade(on ? kCream : kInk, a), name, false);
+    }
+    y += 58.0f * u;
+    const List &l = music_player::list(g_music.moment);
+    const std::string about = l.tracks.empty()                  ? "The game's own music plays here. Choose tracks below to hear yours instead."
+                              : g_music.moment == Battle ? "Your tracks play in ordinary battles. Bosses and battles of the story keep their own."
+                                                         : "Your tracks play here. Scenes keep their own music, and yours goes on after them.";
+    text(list, 22.0f * u, ImVec2(x, y), fade(kInkSoft, a), about, false, w);
+    y += 38.0f * u;
+
+    struct Line { std::string name, value; const char *heading; bool chosen; };
+    std::vector<Line> lines = {{"Order", l.shuffle ? "Shuffled" : "As in the list", nullptr, false},
+                               {"Volume", std::to_string(l.volume) + " %", nullptr, false},
+                               {"The game's own music", l.tracks.empty() ? "Playing" : "Empty this list", nullptr, false}};
+    const char *group = "";
+    for (const Track &t : tracks())
+    {
+        lines.push_back({t.name, "", std::strcmp(group, t.group) != 0 ? t.group : nullptr, std::find(l.tracks.begin(), l.tracks.end(), t.id) != l.tracks.end()});
+        group = t.group;
+    }
+    const float rowH = 38.0f * u, headH = 46.0f * u;
+    std::vector<float> at;
+    float whole = 0.0f;
+    for (const Line &line : lines)
+        whole += line.heading ? headH : 0.0f, at.push_back(whole), whole += rowH;
+    const float room = bottom - y, middle = at[g_music.row] - room * 0.5f;
+    const float target = inside ? std::clamp(middle, 0.0f, std::max(0.0f, whole - room)) : 0.0f;
+    static float offset = 0.0f;
+    offset += (target - offset) * std::min(1.0f, ImGui::GetIO().DeltaTime * 16.0f);
+    list.PushClipRect(ImVec2(x - 6.0f * u, y), ImVec2(x + w + 4.0f * u, bottom), true);
+    for (size_t i = 0; i < lines.size(); ++i)
+    {
+        const float ry = y + at[i] - offset;
+        if (ry > bottom || ry + rowH < y - headH)
+            continue;
+        const Line &line = lines[i];
+        if (line.heading)
+            text(list, 24.0f * u, ImVec2(x, ry - headH + 14.0f * u), fade(kGoldDark, a), line.heading, false);
+        const bool on = inside && i == g_music.row;
+        if (on)
+            list.AddRectFilled(ImVec2(x - 4.0f * u, ry), ImVec2(x + w, ry + rowH - 2.0f * u), fade(kFrame, a), 5.0f * u);
+        const ImU32 ink = fade(on ? kCream : kInk, a);
+        float nx = x + 8.0f * u;
+        if (i >= kMusicOptions)
+        {
+            const ImVec2 lo(x + 8.0f * u, ry + 8.0f * u), hi(lo.x + 20.0f * u, lo.y + 20.0f * u);
+            if (line.chosen)
+                list.AddRectFilled(lo, hi, fade(on ? kTeal : kTealDark, a), 3.0f * u);
+            list.AddRect(lo, hi, fade(on ? kCream : line.chosen ? kTealDark : kInkSoft, a), 3.0f * u, 0, 2.0f * u);
+            if (line.chosen)
+                list.AddLine(ImVec2(lo.x + 4.0f * u, lo.y + 10.0f * u), ImVec2(lo.x + 8.5f * u, hi.y - 5.0f * u), fade(kCream, a), 2.5f * u),
+                    list.AddLine(ImVec2(lo.x + 8.5f * u, hi.y - 5.0f * u), ImVec2(hi.x - 4.0f * u, lo.y + 5.0f * u), fade(kCream, a), 2.5f * u);
+            nx = hi.x + 14.0f * u;
+        }
+        text(list, 26.0f * u, ImVec2(nx, ry + 4.0f * u), ink, line.name, false);
+        std::string value = line.value;
+        if (on && i >= kMusicOptions && g_music.heard)
+            value = "listening";
+        if (!value.empty())
+        {
+            const ImVec2 s = sizeOf(value, 24.0f * u);
+            text(list, 24.0f * u, ImVec2(x + w - 12.0f * u - s.x, ry + 6.0f * u), fade(on ? kGold : kGreen, a), value, false);
+        }
+    }
+    list.PopClipRect();
+    if (whole > room)
+    {
+        const float t = offset / whole, b = (offset + room) / whole;
+        list.AddRectFilled(ImVec2(x + w + 8.0f * u, y + room * t), ImVec2(x + w + 12.0f * u, y + room * b), fade(kPaperDark, a), 2.0f * u);
+    }
+}
+
 void drawJournal(ImDrawList &list, const Picture &p, const Story &story, const side_quests::List *sides)
 {
     const float a = g_shown * g_shown * (3.0f - 2.0f * g_shown), u = p.h / 1080.0f;
@@ -231,7 +391,7 @@ void drawJournal(ImDrawList &list, const Picture &p, const Story &story, const s
         const float ry = top + static_cast<float>(i - first) * rowH;
         const bool on = i == row;
         const bool special = i < kPages;
-        const ImU32 tint = i == 0u ? kGreen : kTealDark;
+        const ImU32 tint = i == 0u ? kGreen : i == kMusicPage ? kGoldDark : kTealDark;
         if (on)
             list.AddRectFilled(ImVec2(x + 30.0f * u, ry), ImVec2(split - 14.0f * u, ry + rowH - 4.0f * u), fade(special ? tint : kFrame, a), 5.0f * u);
         using side_quests::Status;
@@ -239,12 +399,13 @@ void drawJournal(ImDrawList &list, const Picture &p, const Story &story, const s
                            : i == 1u ? "Side quests: open  (" + std::to_string(countOf(sides, Status::Open)) + ")"
                            : i == 2u ? "Side quests: not ready  (" + std::to_string(countOf(sides, Status::Unready)) + ")"
                            : i == 3u ? "Side quests: done, missed  (" + std::to_string(countOf(sides, Status::Done)) + ", " + std::to_string(countOf(sides, Status::Missed)) + ")"
+                           : i == kMusicPage ? "Music"
                                      : story.chapters[story.chapters.size() + kPages - 1u - i].title;
         float size = 27.0f * u;
         while (size > 18.0f * u && sizeOf(name, size).x > split - x - 92.0f * u)
             size -= 1.0f * u;
         if (special)
-            list.AddNgonFilled(ImVec2(x + 48.0f * u, ry + rowH * 0.46f), 8.0f * u, fade(i == 0u ? (on ? kGold : kGoldDark) : on ? kTeal : kTealDark, a), 4);
+            list.AddNgonFilled(ImVec2(x + 48.0f * u, ry + rowH * 0.46f), 8.0f * u, fade(i == 0u || i == kMusicPage ? (on ? kGold : kGoldDark) : on ? kTeal : kTealDark, a), 4);
         text(list, size, ImVec2(x + (special ? 66.0f : 46.0f) * u, ry + (rowH - 4.0f * u - size) * 0.5f), fade(on ? kCream : special ? tint : kInk, a), name, false);
         if (i + 1u == kPages)
             list.AddLine(ImVec2(x + 34.0f * u, ry + rowH - 2.0f * u), ImVec2(split - 18.0f * u, ry + rowH - 2.0f * u), fade(kPaperDark, a), 2.0f * u);
@@ -281,6 +442,8 @@ void drawJournal(ImDrawList &list, const Picture &p, const Story &story, const s
         if (!story.chapters.empty())
             page = {{story.chapters.back().title, 32.0f, kInk, 0.0f, 12.0f}, {story.chapters.back().parts.back(), 25.0f, kInk}};
     }
+    else if (row == kMusicPage)
+        drawMusic(list, tx, ty, tw, bottom, u, a);
     else if (row < kPages)
         page = sidePage(row, sides);
     else
@@ -306,7 +469,11 @@ void drawJournal(ImDrawList &list, const Picture &p, const Story &story, const s
     if (g_journal.scroll < g_journal.scrollMost)
         list.AddTriangleFilled(ImVec2(hi.x - 34.0f * u, bottom - 16.0f * u), ImVec2(hi.x - 18.0f * u, bottom - 16.0f * u), ImVec2(hi.x - 26.0f * u, bottom - 4.0f * u),
                                fade(kGoldDark, a));
-    text(list, 22.0f * u, ImVec2(x + 40.0f * u, hi.y - 50.0f * u), fade(kInkSoft, a), "Up / Down: choose     Left / Right: turn the page     Circle: close", false);
+    text(list, 22.0f * u, ImVec2(x + 40.0f * u, hi.y - 50.0f * u), fade(kInkSoft, a),
+         row != kMusicPage  ? "Up / Down: choose     Left / Right: turn the page     Circle: close"
+         : g_music.inside ? "Up / Down: choose     Cross: put in the list, take out, change     Left / Right: exploring, world map, battles     Circle: back"
+                          : "Up / Down: choose     Right: to the music     Circle: close",
+         false);
 }
 
 // ---- The marker, and the line that tells a new goal.
@@ -502,6 +669,37 @@ void drawTold(ImDrawList &list, const Picture &p, const Story &story, bool roami
     text(list, size, ImVec2(x + 66.0f * u, y + (h - size) * 0.5f), fade(kCream, a), told, true);
 }
 
+// The name of a track of the player's, as it begins.
+uint32_t g_trackCount = 0u;
+double g_trackSince = -100.0;
+double seconds() { return std::chrono::duration<double>(Clock::now().time_since_epoch()).count(); } // asked before ImGui is there
+bool trackShows() { return music_player::playing().count != g_trackCount || seconds() - g_trackSince < 5.0; }
+void drawTrack(ImDrawList &list, float width, float height)
+{
+    const Picture p = picture(width, height);
+    static const char *name = "";
+    const double now = seconds();
+    if (const music_player::Playing begun = music_player::playing(); begun.count != g_trackCount)
+    {
+        g_trackCount = begun.count, g_trackSince = now;
+        for (const music_player::Track &t : music_player::tracks())
+            if (t.id == begun.track)
+                name = t.name;
+    }
+    const float t = static_cast<float>(now - g_trackSince);
+    if (t < 0.0f || t > 5.0f || g_journal.open)
+        return;
+    const float a = std::min({1.0f, t / 0.4f, (5.0f - t) / 0.8f}), u = p.h / 1080.0f, size = 26.0f * u, w = sizeOf(name, size).x + 74.0f * u;
+    const float x = p.x + 40.0f * u - (1.0f - std::min(1.0f, t / 0.4f)) * 24.0f * u, y = p.y + 150.0f * u;
+    list.AddRectFilledMultiColor(ImVec2(x, y), ImVec2(x + w + 60.0f * u, y + 44.0f * u), fade(IM_COL32(28, 18, 10, 200), a), fade(IM_COL32(28, 18, 10, 0), a), fade(IM_COL32(28, 18, 10, 0), a),
+                                 fade(IM_COL32(28, 18, 10, 200), a));
+    const ImVec2 n(x + 24.0f * u, y + 29.0f * u); // a note
+    list.AddCircleFilled(n, 6.5f * u, fade(kGold, a));
+    list.AddLine(ImVec2(n.x + 5.5f * u, n.y), ImVec2(n.x + 5.5f * u, n.y - 19.0f * u), fade(kGold, a), 2.5f * u);
+    list.AddLine(ImVec2(n.x + 5.5f * u, n.y - 19.0f * u), ImVec2(n.x + 14.0f * u, n.y - 13.0f * u), fade(kGold, a), 3.0f * u);
+    text(list, size, ImVec2(x + 52.0f * u, y + 8.0f * u), fade(kCream, a), name, true);
+}
+
 View g_now;
 
 bool shows()
@@ -542,5 +740,6 @@ void installUi()
     g_inner = hb::panelTick();
     hb::setPanelTick(&tick);
     host_ui::addLayer({&shows, &draw});
+    host_ui::addLayer({&trackShows, &drawTrack});
 }
 } // namespace toa::guide

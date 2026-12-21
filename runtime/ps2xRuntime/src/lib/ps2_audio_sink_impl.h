@@ -159,6 +159,8 @@ namespace ps2_audio_sink
             std::array<Source, 4> sources{};
             std::atomic<bool> mute{false};
             std::atomic<bool> hold{false};
+            PullF heldPull = nullptr; // with sourcesMutex
+            void *heldUser = nullptr;
             bool holdSilent = false; // callback thread only: the last callback ended held (faded out)
             std::atomic<bool> limit{false};
             SumLimiter limiter;                 // callback thread only
@@ -197,7 +199,28 @@ namespace ps2_audio_sink
             // Held (setHold): nothing pulled; the callback that sees the hold first still plays its buffer, fading out.
             const bool hold = s.hold.load(std::memory_order_acquire);
             if (hold && s.holdSilent)
+            {
+                std::lock_guard<std::mutex> lock(s.sourcesMutex);
+                if (!s.heldPull || s.mute.load(std::memory_order_relaxed))
+                    return;
+                for (ma_uint32 done = 0u; done < frames;)
+                {
+                    const ma_uint32 n = std::min<ma_uint32>(frames - done, 4096u);
+                    float *own = s.scratchF.data();
+                    std::fill_n(own, static_cast<size_t>(n) * 2u, 0.0f);
+                    s.heldPull(s.heldUser, own, n);
+                    for (size_t i = 0u; i < static_cast<size_t>(n) * 2u; ++i)
+                    {
+                        const float v = std::clamp(own[i], -1.0f, 1.0f);
+                        if (isFloat)
+                            outF[static_cast<size_t>(done) * 2u + i] = v;
+                        else
+                            out16[static_cast<size_t>(done) * 2u + i] = static_cast<int16_t>(std::lrintf(v * 32767.0f));
+                    }
+                    done += n;
+                }
                 return;
+            }
             const int ramp = hold ? -1 : (s.holdSilent ? 1 : 0);
             s.holdSilent = hold;
             // Muted: the sources are still pulled (the game's audio clock, the stats and PS2X_AUDIO_DUMP_OUT run as usual,
@@ -526,6 +549,14 @@ namespace ps2_audio_sink
     void setHold(bool hold) { state().hold.store(hold, std::memory_order_release); }
 
     bool hold() { return state().hold.load(std::memory_order_acquire); }
+
+    void setHeldSource(PullF pull, void *user)
+    {
+        State &s = state();
+        std::lock_guard<std::mutex> lock(s.sourcesMutex);
+        s.heldPull = pull;
+        s.heldUser = user;
+    }
 
     void setSumLimiter(bool on) { state().limit.store(on, std::memory_order_relaxed); }
 

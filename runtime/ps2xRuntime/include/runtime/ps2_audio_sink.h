@@ -31,6 +31,8 @@ namespace ps2_audio_sink
     // ring and FMV keep what they have, nothing underruns) and the device gets zeros; the callback going into the hold
     // fades out, the first one after it fades in. Also honoured by the raylib stream fallback (ps2_audio.cpp).
     void setHold(bool hold);
+    // What is heard while held, in place of the zeros (the journal's music page); null: nothing.
+    void setHeldSource(PullF pull, void *user);
     bool hold();
     // The SPU2's limiter rule on the device's sum (off by default: the sum is only clamped). The CRI music in real time
     // (src/cri_audio, PS2X_CRI_REALTIME) turns it on, as it joins the SPU2's output after the SPU2's own limiter.

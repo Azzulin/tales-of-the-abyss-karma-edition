@@ -77,6 +77,7 @@
 #include "battle_roster.h"
 #include "guide.h"
 #include "mirror_quest.h"
+#include "music_player.h"
 #include "script_events.h"
 #if defined(__APPLE__) && defined(__has_include)
 #if __has_include(<SDL3/SDL.h>)
@@ -1192,6 +1193,7 @@ int main(int argc, char *argv[])
         toa::mirror_quest::install(runtime);  // Luke's side quest for "Mirror Resonance" (docs/fork/mirror-quest.md)
         toa::script_events::install(runtime); // new events in the game's maps (docs/fork/script-events.md)
         toa::guide::install(runtime, dataDir); // the story's next place and the journal; after field60, whose frame hook it wraps
+        toa::music_player::install(runtime, dataDir); // the player's own choice of music (docs/fork/music-player.md); outermost on the frame: its call may be interrupted
         toa::cheats::install(runtime, cheatsSection == settings.end() ? nullptr : &cheatsSection->second, dataDir);
 #ifdef TOA_VU1_PROGRAMS
         registerGeneratedVu1Programs(); // PS2X_VU1_RECOMP=0 runs them in the interpreter instead

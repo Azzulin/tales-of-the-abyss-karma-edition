@@ -1,0 +1,52 @@
+#pragma once
+#include <cstdint>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+class PS2Runtime;
+
+// The player's own choice of music (docs/fork/music-player.md): lists of the game's tracks for exploring, for the world map and for
+// ordinary battles. The game goes on asking for its music as always and plays it on its own voice, with its volume, fades and
+// pauses; only the sound that voice carries is another one. A scene, a boss or anything else that asks for a track of its own is heard
+// as the game made it. USA release only.
+namespace toa::music_player
+{
+enum Moment : uint8_t { Explore, World, Battle, kMoments };
+
+struct Track
+{
+    uint16_t id = 0u; // the game's number
+    const char *file, *name;
+    const char *group; // the heading it stands under in the list
+};
+const std::vector<Track> &tracks();
+
+// The lists. Main thread; kept in music.ini next to the program.
+struct List
+{
+    std::vector<uint16_t> tracks; // empty: the game's own music
+    bool shuffle = false;
+    int volume = 100; // percent
+};
+const List &list(Moment moment);
+void toggle(Moment moment, uint16_t track);
+void clear(Moment moment);
+void setShuffle(Moment moment, bool on);
+void setVolume(Moment moment, int percent);
+void preview(uint16_t track); // heard while the game stands still; 0: none
+
+// The last track begun and how many were, to tell its name. Any thread.
+struct Playing
+{
+    uint16_t track = 0u;
+    uint32_t count = 0u;
+};
+Playing playing();
+
+// For the mixer of the game's music (cri_audio/rna_native.cpp): the next `frames` stereo frames at 48 kHz in place of the voice's own;
+// false: the game's.
+bool fill(int16_t *stereo, uint32_t frames);
+
+void install(PS2Runtime &runtime, std::filesystem::path dataDir);
+} // namespace toa::music_player
