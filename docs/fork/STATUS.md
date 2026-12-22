@@ -59,7 +59,7 @@ On the pad FIFO: `!dump PATH` (all EE RAM), `!shot` (a picture from the renderer
 deleted in the clean-ups of 2026-12-18 and 2026-12-22; `build/runs` keeps r14 (the plain set-up) and r44 (the battle stress set-up).
 Run numbers in the documents are history. The same clean-up took `build/recomp-out` (a copy of `generated/`, made again by `build.bat generate`)
 and the old port's builds, runs and clang. **Do not delete `../toa-recomp/build/toolchain/ninja`**: this build uses it. `../toa-recomp/build` also
-keeps `pcsx2` (with the copied saves; its `textures/SLUS-21386` is a junction to the HD pack), `cards`, `reference`, `rg` and `wsl`.
+keeps `pcsx2` (with the copied saves; its `textures/SLUS-21386` is a junction to the HD pack), `cards`, `reference` and `rg`; its WSL distribution `toa-build` was removed on 2026-12-22.
 
 The owner's current requests, in their order:
 
