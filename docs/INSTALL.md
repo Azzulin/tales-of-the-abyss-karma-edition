@@ -11,7 +11,8 @@
 | **The game** | a disc image (`.iso`) made from your own copy of *Tales of the Abyss*, **USA release, SLUS-21386**. An undubbed image made from that disc works too |
 | **For the launcher** | [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). Windows 11 has it |
 
-You do not need a PlayStation 2 BIOS or an emulator.
+You do not need a PlayStation 2 BIOS, an emulator or an HD texture pack. A pack is an optional extra
+([how to add one](PLAYING.md#texture-packs)).
 
 ## Install
 

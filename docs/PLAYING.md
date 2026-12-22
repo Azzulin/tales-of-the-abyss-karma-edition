@@ -140,6 +140,9 @@ All but the last are also in the launcher's Settings page.
 
 ## Texture packs
 
+**Optional**: the game does not need one. After importing a pack, the switch **Use the texture pack** in the same place turns it on
+and off (`TexturePack = 0` under `[Display]` in `toa.ini` is off).
+
 Settings > Textures and text > Import Texture Pack copies a pack in PCSX2's format (a `.zip` or a folder) into
 `textures/SLUS-21386/replacements/` next to the game; packs made for PCSX2 can also be copied there by hand. The
 Native renderer (Windows, Linux) and Renderer `pcsx2` (Windows) show them; the Native renderer shows a pack at most

@@ -126,6 +126,11 @@ renderers you can choose is PCSX2's.
 The USA release, SLUS-21386. An undubbed image made from the USA disc works too. European and Japanese discs do not work
 with the released package.
 
+**Do I need an HD texture pack?**
+No. The game is complete with only your disc image, and no pack is included. If you have one in PCSX2's format, you can add
+it in the launcher under **Settings > Textures and text > Import Texture Pack**, and switch it on or off there at any time
+([details](docs/PLAYING.md#texture-packs)).
+
 **Can I use my PCSX2 saves?**
 Yes, from an 8 MB memory card: [docs/INSTALL.md](docs/INSTALL.md#bring-your-pcsx2-saves).
 

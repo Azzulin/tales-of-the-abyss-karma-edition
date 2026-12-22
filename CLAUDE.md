@@ -11,8 +11,9 @@ how new things are made), then upstream's
 ## Rules
 
 - Talk to the owner in **Brazilian Portuguese**. Code, file names, commits and documents are in English.
-- Never push to `upstream` (its push URL is disabled). Commits and pushes to the private `origin` are authorized.
+- Never push to `upstream` (its push URL is disabled). Commits and pushes to `origin` are authorized, also now that it is public (the owner, 2026-12-22).
 - **`origin` is public since 2026-12-22**: whatever is pushed is published. No pictures in the repository (the owner's rule), nothing personal.
+- The HD texture pack stays optional: nothing may need it to play (the owner, 2026-12-22).
 - **No game data in the repository**: no disc image, executable, overlay, IRX, save, texture, screenshot, save state or C++ generated from
   the game (`disc/`, `generated/`, `build/`, `states/` are ignored). Look at `git diff --cached --stat` before each commit.
 - Never change the ISO (`../Tales of the Abyss (USA) [Partial Undub - JP Skits].iso`), the owner's PCSX2 (`Downloads/PCSX2`) or their memory cards.
