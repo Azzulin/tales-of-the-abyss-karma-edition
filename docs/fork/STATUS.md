@@ -1,12 +1,20 @@
 # Fork status
 
-Updated 2026-12-22, seventh session in this fork. Upstream base: `f7b111c` (v0.5.0). The map of the documents, features, buttons, switches and tools: [README.md](README.md).
+Updated 2026-12-22, eighth session in this fork. Upstream base: `f7b111c` (v0.5.0). The map of the documents, features, buttons, switches and tools: [README.md](README.md).
 
 ## Resume here
 
 `build/clang/bin/toa.exe` is the newest build (all commits included). **Nothing is half done.** Everything below waits for the owner to play it; what they find comes first, then "Next".
+**Eighth session (2026-12-22): published as *Tales of the Abyss Karma Edition***, asked for by the owner: the repository is public under its new name
+(`Azzulin/tales-of-the-abyss-karma-edition`, before: `toa-rebirth`, which GitHub redirects), with the release `v0.5.0-karma.1`. The name is in the launcher, the windows' titles, the program's
+properties, the shortcuts and the package (`TalesOfTheAbyssKarmaEdition-<version>-win.zip`); the Linux and macOS hosts keep the old one (not built here). New documents: [INSTALL.md](../INSTALL.md),
+the steps at the top of [BUILDING.md](../BUILDING.md), [CREDITS.md](../CREDITS.md) (Real-ESRGAN, PCSX2's libraries and others were missing), the licences of every library in the package.
+**The owner's rule: no pictures in the repository**; `docs/images` is gone and `.gitignore` keeps them out (upstream's are still in the history from before). In the documents "fork" and `fork.1` mean Karma Edition.
+Checked: the LLVM download and `tar` of BUILDING.md's step 3 as a plain user, the winget names, every link between the documents, the package unzipped in a new folder (launcher, title, a save loaded at 120 fps, walking).
+Not run again: the whole build from a clean clone (done in the seventh session; since then only names and documents changed). The next version: a section in `CHANGELOG.md`, `package_release.ps1`, a tag `v<version>`, a release with the zip and `SHA256SUMS.txt`.
+
 **Seventh session (2026-12-22): ready for other people to test**, asked for by the owner. `dist/TalesOfTheAbyss-0.5.0-fork.1-win.zip` (85 MB, `tools/package_release.ps1`,
-[BUILDING.md](../BUILDING.md#with-clang-cl-on-windows)) is what a tester gets; it is not published: the repository is private and has no releases, which is the owner's to decide.
+[BUILDING.md](../BUILDING.md#with-clang-cl-on-windows)) is what a tester gets; published in the eighth session under the new name.
 Fixed for it: the launcher offered upstream's signed releases, whose install would have replaced the fork's `toa.exe` (`launcher/release_key.inc` is the placeholder now: no
 updates); the Visual C++ runtime was needed and not said (it is in the package); the package script asked for `toa_jp.exe` and upstream's key; `tools/clang_build_windows.bat`
 had this PC's folders in it (it looks for Visual Studio, Ninja and LLVM now); the d-pad had no keys, so nobody could choose a reserve without a pad (I J K L now).

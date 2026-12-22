@@ -56,3 +56,12 @@ __pycache__/
 
 # game art: the icon built from the user's own disc (cmake/toa_icon.cmake); never committed or published
 /assets-private/
+
+# no pictures in the repository (the program's own icon is part of the source)
+*.png
+*.jpg
+*.jpeg
+*.gif
+*.webp
+*.bmp
+!/launcher/macos/icon/AppIcon-1024.png

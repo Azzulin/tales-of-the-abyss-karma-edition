@@ -11,7 +11,7 @@ namespace toa::quiver
 {
     constexpr const char *kVersionFile = ".quiver-version";
     // update::releasePage() on Windows; the hosts without the updater need it too (the unit test keeps them equal).
-    constexpr const char *kReleasePage = "https://github.com/Azzulin/toa-rebirth/releases/latest";
+    constexpr const char *kReleasePage = "https://github.com/Azzulin/tales-of-the-abyss-karma-edition/releases/latest";
 
     // installDir: the folder that holds toa_launcher(.exe), or the macOS app. A folder of that name is not the file.
     inline bool manages(const std::filesystem::path &installDir)

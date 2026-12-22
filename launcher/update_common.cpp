@@ -4,7 +4,7 @@
 // downloads the release's SHA256SUMS.txt and its signature SHA256SUMS.txt.sig first, and goes on only when the
 // signature is good for the public key compiled in (release_key.inc; tools/release_key.ps1, tools/sign_release.ps1).
 // Then, in this order: update-manifest.txt (every file of the release and its SHA-256) must be the signed one;
-// TalesOfTheAbyss-<version>-win.zip is hashed as it arrives and must be the signed one; its entry list (tar -tf)
+// TalesOfTheAbyssKarmaEdition-<version>-win.zip is hashed as it arrives and must be the signed one; its entry list (tar -tf)
 // may hold only the manifest's files, which must all be files a release has (allowed()); only then is it unpacked,
 // into update\files\, where every file must be a plain file with the manifest's SHA-256 and nothing else may be;
 // and its CHANGELOG.md must be the version the tag names (an old signed release under a newer tag is refused).
@@ -26,7 +26,7 @@
 namespace update
 {
     // This fork's own repository: upstream's releases would replace toa.exe by a game without the fork's additions.
-    const char *const kRepo = "Azzulin/toa-rebirth";
+    const char *const kRepo = "Azzulin/tales-of-the-abyss-karma-edition";
 
     namespace
     {
@@ -1251,7 +1251,7 @@ namespace update
         {
             const std::string version = withoutV(tag);
             const fs::path staging = work / "files";
-            const std::string zipName = "TalesOfTheAbyss-" + version + "-win.zip"; // validTag: plain ASCII
+            const std::string zipName = "TalesOfTheAbyssKarmaEdition-" + version + "-win.zip"; // validTag: plain ASCII
             const fs::path zip = work / zipName;
             std::error_code ec;
             const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(limit("TOA_UPDATE_TEST_INSTALL_MS", 30 * 60000));

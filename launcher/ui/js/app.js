@@ -394,7 +394,7 @@ function renderPlay(section) {
           h('div', { class: 'hero__overline' },
             h('span', { class: 'serial' }, state.disc?.release?.serial ?? 'SLUS-21386'),
             h('span', {}, `PlayStation 2 · ${state.disc?.release?.id === 'jp' ? 'NTSC-J' : 'NTSC-U'} · PC port`)),
-          h('h1', { id: 'play-title' }, 'Tales of the Abyss'),
+          h('h1', { id: 'play-title' }, 'Tales of the Abyss ', h('span', { class: 'hero__edition' }, 'Karma Edition')),
           primaryAction(),
           h('div', { class: 'summary', 'aria-label': 'Current settings' },
             settingsSummary().map(([key, text]) => h('button', {

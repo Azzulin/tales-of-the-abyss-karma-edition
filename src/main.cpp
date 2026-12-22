@@ -1093,7 +1093,7 @@ int main(int argc, char *argv[])
         if (!discGiven)
         {
             MessageBoxW(nullptr, L"The game's files are missing: run toa_launcher.exe once and choose your disc image.",
-                        L"Tales of the Abyss", MB_OK | MB_ICONERROR);
+                        L"Tales of the Abyss Karma Edition", MB_OK | MB_ICONERROR);
         }
 #endif
         return 2;
@@ -1166,7 +1166,7 @@ int main(int argc, char *argv[])
         // Before initialize: its IOP reset reads the card paths, and the runtime's default is the cwd (mac-mcdirs).
         // loadELF resets them to the ELF folder; set again below.
         PS2Runtime::setIoPaths(paths);
-        if (!runtime.initialize("Tales of the Abyss"))
+        if (!runtime.initialize("Tales of the Abyss Karma Edition"))
         {
             std::cerr << "error: runtime initialization failed\n";
             return 1;

@@ -35,7 +35,7 @@ namespace
         // PS2X_CPU_CHECK_TEST=no-avx-box (the box itself under test).
         const char *test = std::getenv("PS2X_CPU_CHECK_TEST");
         if (!test || std::strcmp(test, "no-avx-box") == 0)
-            MessageBoxA(nullptr, text, "Tales of the Abyss", MB_OK | MB_ICONERROR | MB_SETFOREGROUND);
+            MessageBoxA(nullptr, text, "Tales of the Abyss Karma Edition", MB_OK | MB_ICONERROR | MB_SETFOREGROUND);
 #endif
         std::_Exit(toa::cpu::kExitCode);
     }

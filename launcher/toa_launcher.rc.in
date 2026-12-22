@@ -16,11 +16,11 @@ BEGIN
     BEGIN
         BLOCK "040904B0"
         BEGIN
-            VALUE "FileDescription", "Tales of the Abyss PC port launcher"
+            VALUE "FileDescription", "Tales of the Abyss Karma Edition launcher"
             VALUE "FileVersion", "@CMAKE_PROJECT_VERSION@"
             VALUE "InternalName", "toa_launcher"
             VALUE "OriginalFilename", "toa_launcher.exe"
-            VALUE "ProductName", "Tales of the Abyss PC port"
+            VALUE "ProductName", "Tales of the Abyss Karma Edition"
             VALUE "ProductVersion", "@CMAKE_PROJECT_VERSION@"
         END
     END

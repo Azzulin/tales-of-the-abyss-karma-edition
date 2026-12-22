@@ -32,7 +32,7 @@ namespace toa::setup
     {
         constexpr const char *kDiscImage = TOA_S("Tales of the Abyss (USA).iso"); // the default name toa.exe and the launcher use
         constexpr size_t kMaxScan = 256u;                                    // folder entries looked at for *.iso
-        constexpr const char *kTitle = "Tales of the Abyss";
+        constexpr const char *kTitle = "Tales of the Abyss Karma Edition";
 
         std::string lower(std::string text)
         {

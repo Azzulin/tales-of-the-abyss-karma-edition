@@ -1,13 +1,158 @@
-# Building
+# Build your own copy
 
-Building needs your own disc image of *Tales of the Abyss* (USA, SLUS-21386, version 1.00): the recompiler
-reads the game's program from it. The Japanese disc builds too ([below](#the-japanese-release)). Nothing from the
-game is in this repository.
+You can build the same program as the release from this repository and your own disc image. Nothing from the game is in
+the repository: the recompiler reads the game's program from your disc.
 
-Requirements: Windows 10/11 64-bit, Visual Studio 2022 (Desktop development with C++, Windows SDK), CMake 3.28
-or newer, Python 3.10 or newer.
+**The short version is the seven steps below.** The rest of this page is reference: [how the build works](#how-the-build-works),
+[Visual Studio's compiler alone](#build), [Linux machines](#on-a-linux-machine) and [test switches](#runtime-switches).
 
-## Disc
+## Step by step on Windows
+
+You need Windows 10 or 11 (64-bit), 16 GB of memory, about 10 GB of free disk space besides Visual Studio, and a disc
+image (`.iso`) of the USA release (SLUS-21386), from your own disc. An undubbed image made from it works too.
+
+On a 6-core laptop (Intel i5-11400H) steps 5 and 6 took 11 and 33 minutes.
+
+### 1. Install the tools
+
+Open **Command Prompt** and run these lines, one at a time. Leave out what you already have.
+
+```bat
+winget install -e --id Git.Git
+winget install -e --id Python.Python.3.12
+winget install -e --id Kitware.CMake
+winget install -e --id Ninja-build.Ninja
+winget install -e --id Microsoft.VisualStudio.2022.Community --override "--passive --wait --add Microsoft.VisualStudio.Workload.NativeDesktop --includeRecommended"
+```
+
+The last one is Visual Studio 2022 with "Desktop development with C++". It is a download of several GB. It must be
+version **2022**.
+
+**Close Command Prompt and open it again**, so that it finds the new programs. Then check them:
+
+```bat
+git --version
+python --version
+cmake --version
+ninja --version
+```
+
+Python must be 3.10 or newer, CMake 3.28 or newer. If `python` opens the Microsoft Store, turn off its entries under
+Windows Settings > Apps > Advanced app settings > App execution aliases.
+
+### 2. Get the source
+
+Use a short path without special characters:
+
+```bat
+git clone https://github.com/Azzulin/tales-of-the-abyss-karma-edition.git C:\karma
+cd /d C:\karma
+```
+
+All the next steps are run in this folder.
+
+### 3. Get the compiler
+
+The release is compiled with LLVM 23.1.3 (900 MB to download, 4 GB unpacked):
+
+```bat
+mkdir build\toolchain
+curl -L -o build\llvm.tar.xz https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.3/clang%2Bllvm-23.1.3-x86_64-pc-windows-msvc.tar.xz
+tar -xf build\llvm.tar.xz -C build\toolchain
+dir build\toolchain\clang+llvm-23.1.3-x86_64-pc-windows-msvc\bin\clang-cl.exe
+```
+
+The last line must list `clang-cl.exe`. If `tar` cannot open the file (older Windows 10), unpack it with
+[7-Zip](https://www.7-zip.org/), twice: first the `.xz`, then the `.tar`. You can delete `build\llvm.tar.xz` afterwards.
+If LLVM is somewhere else, `set TOA_LLVM_ROOT=D:\path\to\that\folder` before step 6.
+
+### 4. Point to your disc image
+
+```bat
+set DISC=D:\path\to\your\Tales of the Abyss (USA).iso
+```
+
+No quotation marks, also when the path has spaces. This lasts until you close the window.
+
+Optional: `python tools\disc.py check "%DISC%"` compares the whole image with the known good dump. An undubbed image does not match it, which is fine; the next step checks the files that matter.
+
+### 5. Recompile the game
+
+```bat
+build.bat generate
+```
+
+This takes the program out of your disc image, builds the recompiler and turns the game's program into C++ in
+`generated\`. The first run also downloads the libraries. It ends with `Done: generated\`.
+
+### 6. Compile
+
+```bat
+set JOBS=8
+tools\clang_build_windows.bat
+```
+
+`JOBS` is how many files are compiled at a time. Use 4 if the PC runs out of memory. If it stops, or you stop it, run the same line again:
+it goes on from where it was. It ends with `Done: build\clang\bin\toa.exe and toa_launcher.exe`.
+
+### 7. Play
+
+```bat
+build\clang\bin\toa_launcher.exe
+```
+
+Your settings and saves are kept in `build\clang\bin`.
+
+### After you change something, or to update
+
+```bat
+git pull
+tools\clang_build_windows.bat
+```
+
+Only what changed is compiled, usually in a minute or two. Run step 5 again first if something under `recomp\`, `runtime\ps2xRecomp\` or
+`build.bat` changed.
+
+### Make a zip like the release
+
+```bat
+powershell -ExecutionPolicy Bypass -File tools\package_release.ps1 -Version 0.5.0-karma.1 -Bin build\clang\bin -SourceUrl https://github.com/you/your-fork
+```
+
+It writes `dist\TalesOfTheAbyssKarmaEdition-<version>-win.zip` and `dist\SHA256SUMS.txt`. The version needs its own section
+in `CHANGELOG.md`. `-SourceUrl` must be where **your** source is: the licence (GPL-3.0) asks that whoever gets the
+program can get its source. Never publish `disc\`, `generated\` or `build\`: they hold the game's code.
+
+### Optional: the "Karma Edition" logo on the title
+
+The title scene works in every build, with the game's own logo over it. The "Karma Edition" logo is made from the
+game's art, so neither the repository nor the release has it. `tools\karma_logo.py` makes it on your PC from an HD texture
+pack in PCSX2's format that replaces the title's logo (`9af4a7dec519f701-55189ba74c9dac15-00006653.dds`), and a font such as
+[Rokkitt](https://fonts.google.com/specimen/Rokkitt). The script was written for one particular pack; with another the words may land in the wrong place.
+
+```bat
+python -m pip install pillow
+python tools\karma_logo.py Rokkitt.ttf "D:\path\to\the\pack"
+```
+
+### If the build fails
+
+| Message | What to do |
+|---|---|
+| `Disc image not found` | `DISC` is not set in this window, or it has quotation marks. Do step 4 again |
+| `extract` says that the files are not the retail disc's | The image is another release or is damaged. It must be SLUS-21386 |
+| `Visual Studio 2022 has no C++ tools` | Open Visual Studio Installer, **Modify**, and tick **Desktop development with C++** |
+| `clang-cl not found` | Step 3: the folder must be `build\toolchain\clang+llvm-23.1.3-x86_64-pc-windows-msvc` |
+| `generated\ is empty` | Step 5 has not finished |
+| The compiler stops with "out of memory" | `set JOBS=4` and run step 6 again |
+| A download fails | Run the same step again. The archives are kept in `.deps\` |
+| Paths that are too long | Move the repository to a short path, such as `C:\karma` |
+
+## How the build works
+
+From here on, most of this page is Rebirth PC's own documentation.
+
+### The disc image
 
 ```
 python tools\disc.py check   "..\Tales of the Abyss (USA).iso"
@@ -59,24 +204,11 @@ build.bat
 
 ### With clang-cl on Windows
 
-How this fork is built and packaged: about 32 minutes for the whole build on an 8-thread laptop, against hours with MSVC, and the game
-runs faster. Besides the requirements above it needs Ninja (Visual Studio's component "C++ CMake tools for Windows"
-has it, or `winget install Ninja-build.Ninja`) and LLVM 23.1.3 for Windows
-([clang+llvm-23.1.3-x86_64-pc-windows-msvc.tar.xz](https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.3/clang%2Bllvm-23.1.3-x86_64-pc-windows-msvc.tar.xz),
-900 MB) unpacked in `build\toolchain\`, or anywhere with `TOA_LLVM_ROOT` set to its folder. Keep the path to the
-repository short.
-
-```
-set DISC=D:\path\to\image.iso
-build.bat generate                      :: disc files and recompile (about 9 minutes)
-set JOBS=8
-tools\clang_build_windows.bat           :: build\clang\bin\toa.exe and toa_launcher.exe
-```
-
-`powershell -ExecutionPolicy Bypass -File tools\package_release.ps1 -Version <x.y.z-fork.n> -Bin build\clang\bin -SourceUrl <url>`
-then writes the package for players, `dist\TalesOfTheAbyss-<version>-win.zip`; the version needs its section in `CHANGELOG.md`.
+[The steps above](#step-by-step-on-windows). Against MSVC it takes minutes, not hours, and the game runs faster.
 
 ### The Japanese release
+
+This part is Rebirth PC's; Karma Edition's features are for the USA disc, and this build was not tried with them.
 
 The Japanese disc (SLPS-25586) builds to its own program, `toa_jp`, in its own folders: `disc-jp`, `build-jp` and
 `generated-jp`. You need your own image of that disc.

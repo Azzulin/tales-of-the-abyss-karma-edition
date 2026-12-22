@@ -1,6 +1,7 @@
-# This fork: what it adds, and where it is written
+# Karma Edition for developers: what it adds, and where it is written
 
-The owner's private copy of *Tales of the Abyss: Rebirth PC*. **Start with [STATUS.md](STATUS.md)**: what was asked for, what is checked and what is not, what comes next, what
+*Tales of the Abyss Karma Edition* is a fork of *Tales of the Abyss: Rebirth PC*. These are its working notes; "the owner" is Azzulin, who directs it. Players: see the [README](../../README.md).
+**Start with [STATUS.md](STATUS.md)**: what was asked for, what is checked and what is not, what comes next, what
 failed. This page is the map. Updated 2026-12-21.
 
 ## What it adds
@@ -64,7 +65,7 @@ Ideas put aside: [fof-design.md](fof-design.md) (elements for the melee fighters
 States for tests are in `states/` (not in the repository): `quick.state`, the ruins, which `!load` takes; `world.state`, on foot outside Choral Castle: copy it over `quick.state`
 for a run and put that one back. Text and data out of the disc never go into the repository.
 
-The promotional panels and the pictures for Reddit are made by `../Referencias/Promocional/gerador/` in the owner's workspace (outside the repository: it holds pictures of the game).
+The promotional panels and the pictures for Reddit are made by `../Referencias/Promocional/gerador/` in the owner's workspace (outside the repository: no pictures here).
 
 ## How new things are made here
 

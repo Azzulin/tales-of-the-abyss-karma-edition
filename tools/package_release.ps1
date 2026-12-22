@@ -18,7 +18,7 @@ param(
 $ErrorActionPreference = "Stop"
 $root = Split-Path $PSScriptRoot
 $dist = Join-Path $root "dist"
-$name = "TalesOfTheAbyss-$Version-win"
+$name = "TalesOfTheAbyssKarmaEdition-$Version-win"
 $stage = Join-Path $dist $name
 
 $binFiles = @("toa.exe", "toa_launcher.exe", "SDL3.dll", "pcsx2gs.dll")
@@ -63,6 +63,8 @@ $map["CHANGELOG.md"] = Join-Path $root "CHANGELOG.md"
 $map["launcher-ui\CHANGELOG.md"] = Join-Path $root "CHANGELOG.md"
 $map["LICENSE"] = Join-Path $root "LICENSE"
 $map["PLAYING.md"] = Join-Path $root "docs\PLAYING.md"
+$map["INSTALL.md"] = Join-Path $root "docs\INSTALL.md"
+$map["CREDITS.md"] = Join-Path $root "docs\CREDITS.md"
 if ($QuiverHint) { $map["recomplauncher.json"] = Join-Path $root "recomplauncher.json" }
 $trees = @(@("launcher-ui", "launcher\ui"), @("resources", "thirdparty\pcsx2-gs\resources"),
     @("shadercache", "thirdparty\pcsx2-gs\shadercache"), @("licenses", "licenses"), @("models", "models"))

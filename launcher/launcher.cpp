@@ -65,7 +65,7 @@ namespace
 
     constexpr const char *kVersion = TOA_VERSION; // project(VERSION) in the top CMakeLists.txt
     constexpr wchar_t kWindowClass[] = L"ToaLauncherWindow";
-    constexpr wchar_t kTitle[] = L"Tales of the Abyss";
+    constexpr wchar_t kTitle[] = L"Tales of the Abyss Karma Edition";
     constexpr wchar_t kAppHost[] = L"app.toa-launcher.example"; // .example: a name no real site can have
     constexpr wchar_t kArtHost[] = L"art.toa-launcher.example";
     constexpr wchar_t kAppOrigin[] = L"https://app.toa-launcher.example/";
@@ -1638,9 +1638,9 @@ namespace
         link->SetArguments(play ? L"--play" : L"");
         link->SetWorkingDirectory(g.exeDir.c_str());
         link->SetIconLocation(self, 0);
-        link->SetDescription(play ? L"Tales of the Abyss: start the game with the launcher's settings"
-                                  : L"Tales of the Abyss: settings, controls and saves");
-        const fs::path target = desktop / (play ? L"Tales of the Abyss.lnk" : L"Tales of the Abyss Launcher.lnk");
+        link->SetDescription(play ? L"Tales of the Abyss Karma Edition: start the game with the launcher's settings"
+                                  : L"Tales of the Abyss Karma Edition: settings, controls and saves");
+        const fs::path target = desktop / (play ? L"Tales of the Abyss Karma Edition.lnk" : L"Tales of the Abyss Karma Edition Launcher.lnk");
         const auto file = link.as<IPersistFile>();
         if (!file || FAILED(file->Save(target.c_str(), TRUE)))
         {

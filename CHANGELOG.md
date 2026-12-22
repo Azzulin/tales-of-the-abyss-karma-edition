@@ -1,8 +1,11 @@
 # Changelog
 
-## 0.5.0-fork.1 - 2026-12-22
+The versions named `karma` are Karma Edition's; the others are those of Tales of the Abyss: Rebirth PC, which it is based on.
 
-The first test version of this fork, on upstream's 0.5.0. For the USA disc (undubbed images too), on Windows.
+## 0.5.0-karma.1 - 2026-12-22
+
+The first public version of Tales of the Abyss Karma Edition, on Rebirth PC 0.5.0. For the USA disc (undubbed images
+too), on Windows.
 
 ### Added
 - The whole party in every battle: L2 stops the fight, left, down or right brings a reserve in, up picks who leaves.
@@ -11,10 +14,13 @@ The first test version of this fork, on upstream's 0.5.0. For the USA disc (undu
 - Two side stories played as other characters: "The Sword at the Radiation Gate" and "A Bullet for Vandesdelca".
 - Markers for the story's next place and for side quests, and a journal (L3) with what is open, done or missed.
 - Your own choice of music, from the game's tracks and your own MP3, Ogg, FLAC and WAV files.
-- The Karma Edition title screen, only in a build of your own: its picture is made from the game's art, so it is not in the package.
+- The Karma Edition title screen: Luke and Asch by night in Tataroo Valley. The "Karma Edition" logo is made from the
+  game's art, so it is not in the download, which shows the game's own logo.
+- Credits and the licences of all libraries in the package (CREDITS.md, licenses).
 
 ### Changed
-- The launcher does not look for updates: the original project's releases would replace this fork's game.
+- The name: Tales of the Abyss Karma Edition, in the launcher, the windows and the download.
+- The launcher does not look for updates: Rebirth PC's releases would replace Karma Edition.
 - The Visual C++ runtime comes with the package.
 - With graphics that are part of the processor, the automatic settings are 1x and 60 fps, whatever the monitor. Choose more in
   Settings if your PC is fast enough.

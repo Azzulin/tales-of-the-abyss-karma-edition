@@ -1,21 +1,60 @@
 # Playing
 
-## This fork
+How to install, update and bring saves over: `INSTALL.md`, next to this file.
+
+## Keys and buttons
+
+These are the defaults. The launcher's **Controls** page changes them.
+
+| PlayStation 2 | Xbox controller | Keyboard | In the game |
+|---|---|---|---|
+| Left stick | Left stick | W A S D | move |
+| Right stick | Right stick | - | |
+| D-pad up, down, left, right | D-pad | I, K, J, L | menus |
+| Cross | A | Down arrow | confirm, talk, attack |
+| Circle | B | Right arrow | cancel, artes |
+| Square | X | Left arrow | guard |
+| Triangle | Y | Up arrow | menu |
+| L1, R1 | LB, RB | Q, E | |
+| L2, R2 | LT, RT | 1, 3 | |
+| L3, R3 (press the stick) | L3, R3 | F, G | |
+| START | Menu | Enter | pause in battle |
+| SELECT | View | Tab | |
+
+| Key | In the game window |
+|---|---|
+| F1, or SELECT + START held for a second | settings over the game |
+| F3 | frame rate |
+| F5, F9 | save and load a save state. Do not load one during a battle: the picture freezes |
+| F11 | full screen |
+
+## What Karma Edition adds
 
 | | Pad | Keyboard | |
 |---|---|---|---|
-| Free run in battle | left stick | W A S D | the d-pad keeps the line and jumps; `[Game] FreeRun = original` for the game's way |
+| Free run in battle | left stick | W A S D | the character must be on Manual or Semi-Auto. The d-pad keeps the line and jumps |
 | Bring in a reserve | L2, then the d-pad | 1, then J K L or I | the fight stands still: left (J), down (K) or right (L) brings one in, up (I) picks who leaves |
-| Mirror Resonance | R3 | G | in battle, once Luke has learned it: the side quest starts at the sword in his room |
-| Journal, markers, music | L3 | F, then the arrow keys, Enter and Esc | where you can walk; `[Game] Guide = 0` turns markers and journal off |
+| Mirror Resonance | R3 | G | in battle, once Luke has learned it: 40 TP, 30 seconds. Press again to call Luke back |
+| Journal, markers, music | L3 | F | where you can walk. On the keyboard: arrow keys, Enter and Esc |
 
-- Your own music: put MP3, Ogg, FLAC or WAV files in `music\` next to the game, then choose them on the journal's page Music.
-- The side stories open late in the game: the flight log in Sheridan's engineers' hall (Asch), Tear in Yulia City's
-  garden after Legretta's letter (Legretta).
-- The first start reads the game's scripts from the disc once, for the markers (some seconds); the result is `guide.idx`.
-- **Updates are by hand.** The launcher of this fork does not look for them, and the original project's releases must not
-  be unzipped over it: they replace the fork's `toa.exe`. The sections on updating below are the original project's.
-- `logs\last_run.log` is what to attach to a report.
+- **The other half of the note**, the side quest that teaches Mirror Resonance, starts at the sword in Luke's room.
+- **The Sword at the Radiation Gate** (Asch) opens late in the story: the flight log on the upper floor of the engineers'
+  hall in Sheridan.
+- **A Bullet for Vandesdelca** (Legretta) opens late in the story, once you have read Legretta's letter: speak with Tear in
+  Yulia City's garden.
+- After a side story the game is as it was before it. Save before you start one.
+- **Your own music**: put MP3, Ogg, FLAC or WAV files in `music\` next to the game, then choose them on the journal's
+  page Music.
+
+### Turning the new features off
+
+In `toa.ini`, next to the game, with the game closed. Add the lines under `[Game]`:
+
+| Line | What it does |
+|---|---|
+| `FreeRun = original` | free run needs L2 and its skill again |
+| `Guide = 0` | no markers and no journal |
+| `KarmaTitle = 0` | the game's own title screen (also in the F1 panel) |
 
 ## Launcher
 
@@ -34,7 +73,12 @@ folder, else it asks for the file. It copies the 11 files the game starts from i
 path into `toa.ini` (`[Game] Iso`). `toa.exe --iso <image.iso>` picks the image yourself. For the Japanese disc, start
 `toa_jp.exe` the same way.
 
-## Japanese disc (Windows and Linux, experimental)
+## Other discs and systems
+
+The next three sections describe Rebirth PC. **Karma Edition is released for Windows and the USA disc only.** They matter only if you build
+the game for them yourself, which was not tried with Karma Edition.
+
+### Japanese disc (Windows and Linux, experimental)
 
 Choose a disc image of the Japanese release (SLPS-25586) in the launcher: it starts `toa_jp` in place of `toa`. The
 texts and voices are those of your disc. Both discs can share one game folder:
@@ -43,7 +87,7 @@ texts and voices are those of your disc. Both discs can share one game folder:
 - 11 of the built-in cheats work. Your own `.pnach` files must be made for this disc (AA5EC3A3).
 - Widescreen has 16:9 only for now.
 
-## Linux (experimental)
+### Linux (experimental)
 
 `toa_launcher` is the launcher, with the same pages as on Windows; `toa` next to it is the game, which also starts
 alone with the same `toa.ini` (`toa_jp` for the Japanese disc).
@@ -69,7 +113,7 @@ new archive and copy `toa.ini` and `savedata/` into the new folder.
 So far Linux has been tested only in software rendering, not yet on Linux graphics cards or with sound: please
 report what you find.
 
-## macOS
+### macOS
 
 `Tales of the Abyss.app` is the launcher, with the same pages as on Windows; `toa` next to it is the game, which
 also starts alone with the same `toa.ini`. Keep the .app, `toa`, `libSDL3.0.dylib` and `libMoltenVK.dylib`
@@ -105,25 +149,3 @@ at the chosen resolution. HD packs cost GPU time. The macOS launcher has no impo
 
 Saves are written next to the game (`savedata\`, or a memory card file with `SaveFormat = card`). The launcher's
 Saves page backs them up.
-
-## Updating to 0.5.0 on Windows
-
-The launchers of 0.4.0 and older cannot install 0.5.0 themselves. Once, by hand:
-
-1. Close the game and the launcher.
-2. Download the 0.5.0 zip and unzip it over your game folder. Let it replace the files.
-
-Your saves, settings and texture packs stay. Later updates work from the launcher again.
-
-## Updating from 0.1.0
-
-The 0.1.0 launcher cannot update itself, so move to a newer version by hand once:
-
-1. Unzip the new version into a new folder.
-2. Copy `toa.ini` and `savedata\` from the old folder into the new one.
-3. Copy `disc\` as well, or let the new launcher set up the game's files again from your disc image.
-4. Keep the old folder until the new version starts and your saves load.
-
-From 0.2.0 on, the launcher on Windows checks for new versions and installs them itself (Tools > Updates).
-Only the step to 0.5.0 is done by hand, see above. On Linux and macOS, download the new archive and move your
-files the same way.
