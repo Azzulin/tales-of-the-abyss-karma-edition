@@ -1,6 +1,7 @@
 #include "side_quests.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
@@ -12,6 +13,7 @@
 #include <thread>
 #include <tuple>
 #include <unordered_map>
+#include <unordered_set>
 
 #include "asch_story.h"
 #include "feature_switch.h"
@@ -59,38 +61,161 @@ struct Outcome
     bool placed = false; // the wanted character or area was put on the map
 };
 
+// What a script can read: the game's state, with what is assumed instead of it.
+struct Facts
+{
+    enum Kind : uint32_t { Flag = 0u, Variable = 0x10000u, Title = 0x20000u, Recipe = 0x30000u, Step = 0x40000u };
+    const State &state;
+    const Assumed &assumed;
+    uint32_t step;
+    size_t place; // of the step among those the event names: between two of them nothing changes
+
+    int64_t operator()(uint32_t what) const
+    {
+        const uint32_t i = what & 0xFFFFu;
+        switch (what & ~0xFFFFu)
+        {
+        case Flag:
+            if (const auto it = assumed.find(static_cast<uint16_t>(i)); i != kVariables && it != assumed.end())
+                return it->second == Either ? kUnknown : it->second;
+            return i / 8u < state.flags.size() ? (state.flags[i / 8u] >> (i % 8u)) & 1 : 0;
+        case Variable: return i < state.variables.size() && !assumed.contains(kVariables) ? state.variables[i] : kUnknown;
+        case Title: return (state.titles[i / 32u] >> (i % 32u)) & 1u;
+        case Recipe: return (state.recipes >> i) & 1u;
+        default: return static_cast<int64_t>(place);
+        }
+    }
+};
+
+// What comes of an event, with all that was read to find it: where that is the same, so is the outcome.
+struct Result
+{
+    std::vector<std::pair<uint32_t, int64_t>> read; // in the order it was read
+    Outcome outcome;
+    bool holds(const Facts &facts) const
+    {
+        return std::all_of(read.begin(), read.end(), [&](const auto &r) { return facts(r.first) == r.second; });
+    }
+};
+using Known = std::map<size_t, std::vector<Result>>; // by event; kept from one state of the game to the next
+
 // Follows one function as story_index's walker does, with the game's state: what that cannot tell (an answer, money, who is in
-// the party) is followed both ways.
+// the party) is followed both ways. Millions of operations for one list: what the script changed is kept once for each different
+// content and named by a number, and a place in the script is a flat piece of memory.
 class Run
 {
 public:
     // only: no other function is followed (none given: all); wanted: see Outcome::placed.
-    Run(const std::map<uint32_t, Function> &code, const State &state, uint32_t step, const Assumed &assumed, const std::vector<uint32_t> *only = nullptr,
+    Run(const std::map<uint32_t, Function> &code, const Facts &facts, std::vector<std::pair<uint32_t, int64_t>> &read, const std::vector<uint32_t> *only = nullptr,
         int64_t wanted = kUnknown)
-        : m_code(code), m_state(state), m_step(step), m_assumed(assumed), m_only(only), m_wanted(wanted)
+        : m_code(code), m_facts(facts), m_read(read), m_only(only), m_wanted(wanted)
     {
     }
     Outcome outcome;
-    void start(uint32_t f) { call(f, {}, {}, 0u); }
+    void start(uint32_t f) { call(f, {}, 0u, 0u); }
 
 private:
-    using Local = std::map<uint32_t, int64_t>; // what the script itself changed: variables, flags (+ 0x10000)
-    using Key = std::tuple<uint32_t, std::vector<int64_t>, Local>;
+    using Local = std::vector<std::pair<uint32_t, int64_t>>; // what the script itself changed, in order: variables, flags (+ 0x10000)
+    static constexpr size_t kStack = 12u;                    // values kept between two operations
 
-    int64_t flag(uint32_t f, const Local &local) const
+    static uint64_t mix(uint64_t h, uint64_t v)
     {
-        if (const auto it = local.find(f + 0x10000u); it != local.end())
-            return it->second;
-        if (f == kEventsOn)
-            return 1;
-        if (const auto it = m_assumed.find(static_cast<uint16_t>(f)); f != kVariables && it != m_assumed.end())
-            return it->second == Either ? kUnknown : it->second;
-        return f / 8u < m_state.flags.size() && ((m_state.flags[f / 8u] >> (f % 8u)) & 1u) != 0u;
+        h = (h ^ v) * 0x9E3779B97F4A7C15ull;
+        return h ^ (h >> 29);
+    }
+    struct Key // a call: the function, the number of the local content, the arguments
+    {
+        uint32_t function, local;
+        std::vector<int64_t> arguments;
+        bool operator==(const Key &) const = default;
+    };
+    struct Change // from one content to another
+    {
+        uint32_t local, what;
+        int64_t value;
+        bool operator==(const Change &) const = default;
+    };
+    struct At
+    {
+        uint32_t pc = 0u, local = 0u, size = 0u;
+        int64_t subject = kUnknown;
+        std::array<int64_t, kStack + 4u> stack;
+        void push(int64_t v)
+        {
+            if (size == stack.size())
+                std::copy(stack.begin() + 1, stack.end(), stack.begin()), --size;
+            stack[size++] = v;
+        }
+        int64_t pop() { return size == 0u ? kUnknown : stack[--size]; }
+        bool operator==(const At &o) const
+        {
+            return pc == o.pc && local == o.local && size == o.size && subject == o.subject && std::equal(stack.begin(), stack.begin() + size, o.stack.begin());
+        }
+    };
+    struct Hash
+    {
+        size_t operator()(const Key &k) const
+        {
+            uint64_t h = mix(k.function, k.local);
+            for (int64_t v : k.arguments)
+                h = mix(h, static_cast<uint64_t>(v));
+            return h;
+        }
+        size_t operator()(const Change &x) const { return mix(mix(x.local, x.what), static_cast<uint64_t>(x.value)); }
+        size_t operator()(const At &a) const
+        {
+            uint64_t h = mix(mix(a.pc, a.local), static_cast<uint64_t>(a.subject));
+            for (uint32_t i = 0; i < a.size; ++i)
+                h = mix(h, static_cast<uint64_t>(a.stack[i]));
+            return h;
+        }
+    };
+
+    const int64_t *find(uint32_t local, uint32_t what) const
+    {
+        const Local &l = *m_locals[local];
+        const auto it = std::lower_bound(l.begin(), l.end(), what, [](const auto &e, uint32_t w) { return e.first < w; });
+        return it != l.end() && it->first == what ? &it->second : nullptr;
+    }
+    uint32_t with(uint32_t local, uint32_t what, int64_t value) // the number of the content after the change
+    {
+        const auto [known, first] = m_changes.try_emplace({local, what, value}, 0u);
+        if (first)
+        {
+            Local l = *m_locals[local];
+            const auto it = std::lower_bound(l.begin(), l.end(), what, [](const auto &e, uint32_t w) { return e.first < w; });
+            if (it != l.end() && it->first == what)
+                it->second = value;
+            else
+                l.insert(it, {what, value});
+            const auto [at, made] = m_numbers.try_emplace(std::move(l), static_cast<uint32_t>(m_locals.size()));
+            if (made)
+                m_locals.push_back(&at->first);
+            known->second = at->second;
+        }
+        return known->second;
     }
 
-    std::set<Local> call(uint32_t f, const std::vector<int64_t> &arguments, const Local &before, uint32_t depth)
+    int64_t flag(uint32_t f, uint32_t local)
     {
-        const Key key{f, arguments, before};
+        if (const int64_t *v = find(local, f + 0x10000u))
+            return *v;
+        if (f == kEventsOn)
+            return 1;
+        return f < 0x10000u ? read(Facts::Flag + f) : 0;
+    }
+    int64_t read(uint32_t what)
+    {
+        const auto [it, first] = m_values.try_emplace(what, 0);
+        if (first)
+            m_read.emplace_back(what, it->second = m_facts(what));
+        return it->second;
+    }
+
+    // The contents it can end with, in their order (as many as a caller goes on with: 8).
+    std::vector<uint32_t> call(uint32_t f, const std::vector<int64_t> &arguments, uint32_t before, uint32_t depth)
+    {
+        const Key key{f, before, arguments};
         if (const auto it = m_done.find(key); it != m_done.end())
             return it->second;
         const auto found = m_code.find(f);
@@ -98,31 +223,16 @@ private:
             return {before};
         m_done[key] = {before}; // a call back into itself sees this
         const std::vector<Op> &code = found->second.code;
-        struct At
-        {
-            uint32_t pc;
-            std::vector<int64_t> stack;
-            Local local;
-            int64_t subject;
-            auto operator<=>(const At &) const = default;
-        };
-        std::set<Local> ends;
-        std::set<At> seen;
-        std::vector<At> open{{0u, {}, before, kUnknown}};
+        std::unordered_set<uint32_t> ends;
+        std::unordered_set<At, Hash> seen;
+        std::vector<At> open{At{.local = before}};
         auto known = [](int64_t v) { return v >= kKnown; };
         while (!open.empty() && seen.size() < 40000u)
         {
-            At s = std::move(open.back());
+            At s = open.back();
             open.pop_back();
             if (!seen.insert(s).second)
                 continue;
-            auto pop = [&]() -> int64_t {
-                if (s.stack.empty())
-                    return kUnknown;
-                const int64_t v = s.stack.back();
-                s.stack.pop_back();
-                return v;
-            };
             while (true)
             {
                 if (s.pc >= code.size() || ++m_steps > kBudget)
@@ -138,36 +248,36 @@ private:
                     {
                         if (x.a < arguments.size())
                             v = arguments[x.a];
-                        else if (const auto it = s.local.find(x.a); it != s.local.end())
-                            v = it->second;
+                        else if (const int64_t *own = find(s.local, x.a))
+                            v = *own;
                         else if (x.a == kStory)
-                            v = m_step;
-                        else if (x.a >= 8u && x.a < m_state.variables.size() && !m_assumed.contains(kVariables))
-                            v = m_state.variables[x.a];
+                            read(Facts::Step), v = m_facts.step;
+                        else if (x.a >= 8u && x.a < 0x10000u)
+                            v = read(Facts::Variable + x.a);
                     }
-                    s.stack.push_back(v);
+                    s.push(v);
                 }
                 else if (x.op == 1u)
-                    s.stack.push_back(x.b == 1u && x.c == 0x22u ? kAddress + x.a : kUnknown);
+                    s.push(x.b == 1u && x.c == 0x22u ? kAddress + x.a : kUnknown);
                 else if (x.op == 2u)
-                    s.stack.push_back(x.a == 1u ? static_cast<int32_t>(x.b) : kUnknown);
+                    s.push(x.a == 1u ? static_cast<int32_t>(x.b) : kUnknown);
                 else if (x.op == 3u)
-                    s.stack.clear();
+                    s.size = 0u;
                 else if (x.op >= 4u && x.op <= 9u) // assignments
                 {
-                    const int64_t v = pop(), where = pop(), result = x.op == 4u && known(v) ? v : kUnknown;
+                    const int64_t v = s.pop(), where = s.pop(), result = x.op == 4u && known(v) ? v : kUnknown;
                     if (where >= kAddress && where < kKnown)
-                        s.local[static_cast<uint32_t>(where - kAddress)] = result;
-                    s.stack.push_back(result);
+                        s.local = with(s.local, static_cast<uint32_t>(where - kAddress), result);
+                    s.push(result);
                 }
                 else if (x.op == 0xAu)
                 {
-                    const int64_t v = pop();
-                    s.stack.push_back(known(v) ? -v : kUnknown);
+                    const int64_t v = s.pop();
+                    s.push(known(v) ? -v : kUnknown);
                 }
                 else if (x.op == 0xBu)
                 {
-                    const int64_t b = pop(), a = pop();
+                    const int64_t b = s.pop(), a = s.pop();
                     int64_t r = kUnknown;
                     if (known(a) && known(b))
                         switch (x.a)
@@ -180,7 +290,7 @@ private:
                         case 0x29u: r = a >= b; break;
                         default: break;
                         }
-                    s.stack.push_back(r);
+                    s.push(r);
                 }
                 else if (x.op == 0xCu)
                 {
@@ -195,17 +305,17 @@ private:
                 }
                 else if (x.op == 0xEu || x.op == 0xFu)
                 {
-                    const int64_t v = pop();
+                    const int64_t v = s.pop();
                     auto jump = [&](At &to) {
                         to.pc = x.c / 16u;
                         if (x.b == 1u)
-                            to.stack.push_back(x.op == 0xFu);
+                            to.push(x.op == 0xFu);
                     };
                     if (!known(v))
                     {
                         At other = s;
                         jump(other);
-                        open.push_back(std::move(other));
+                        open.push_back(other);
                     }
                     else if ((v != 0) == (x.op == 0xFu))
                         jump(s);
@@ -216,9 +326,9 @@ private:
                     const auto callee = m_code.find(to);
                     std::vector<int64_t> given(callee != m_code.end() ? callee->second.arguments : 0u, kUnknown);
                     for (size_t i = given.size(); i-- > 0u;)
-                        if (const int64_t v = pop(); known(v))
+                        if (const int64_t v = s.pop(); known(v))
                             given[i] = v;
-                    s.stack.push_back(kUnknown);
+                    s.push(kUnknown);
                     if (std::find(std::begin(kGiving), std::end(kGiving), to) != std::end(kGiving))
                     {
                         const std::vector<Text> &rows = table();
@@ -227,42 +337,42 @@ private:
                                 outcome.rewards.insert(static_cast<uint16_t>(r));
                         continue;
                     }
-                    const std::set<Local> after = call(to, given, s.local, depth + 1u);
+                    const std::vector<uint32_t> after = call(to, given, s.local, depth + 1u);
                     size_t n = 0u;
                     for (auto it = after.begin(); it != after.end() && n < 8u; ++it, ++n)
                         if (it != after.begin())
                         {
                             At other = s;
                             other.local = *it;
-                            open.push_back(std::move(other));
+                            open.push_back(other);
                         }
                     if (!after.empty())
                         s.local = *after.begin();
                 }
                 else if (x.op == 0x12u)
-                    s.subject = pop();
+                    s.subject = s.pop();
                 else if (x.op == 0x13u)
                     s.subject = kUnknown;
                 else if (x.op == 0x14u)
                 {
-                    const int64_t v = pop();
-                    s.stack.push_back(known(v) && known(s.subject) ? int64_t{v == s.subject} : kUnknown);
+                    const int64_t v = s.pop();
+                    s.push(known(v) && known(s.subject) ? int64_t{v == s.subject} : kUnknown);
                 }
                 else if (x.op == 0x15u)
                 {
-                    const int64_t b = pop(), a = pop();
-                    s.stack.push_back(known(a) && known(b) && known(s.subject) ? int64_t{a <= s.subject && s.subject <= b} : kUnknown);
+                    const int64_t b = s.pop(), a = s.pop();
+                    s.push(known(a) && known(b) && known(s.subject) ? int64_t{a <= s.subject && s.subject <= b} : kUnknown);
                 }
                 else if (x.op == 0x21u)
                 {
-                    const int64_t v = pop();
-                    s.stack.push_back(known(v) ? int64_t{v == 0} : kUnknown);
+                    const int64_t v = s.pop();
+                    s.push(known(v) ? int64_t{v == 0} : kUnknown);
                 }
                 else if (x.op >= 0x3EDu)
                 {
                     std::vector<int64_t> given(std::min<uint32_t>(x.a, 32u), kUnknown);
                     for (size_t i = given.size(); i-- > 0u;)
-                        given[i] = pop();
+                        given[i] = s.pop();
                     int64_t r = kUnknown;
                     if (!given.empty() && known(given[0]))
                     {
@@ -275,40 +385,47 @@ private:
                         {
                             if (x.op == kSetFlag && f < 0x10000u && flag(f, s.local) != 1)
                                 outcome.sets.insert(static_cast<uint16_t>(f));
-                            s.local[f + 0x10000u] = x.op == kSetFlag;
+                            s.local = with(s.local, f + 0x10000u, x.op == kSetFlag);
                         }
-                        else if (x.op == kTitleGiven && given.size() > 1u && known(given[1]) && f >= 1u && f <= m_state.titles.size() && given[1] < 32)
-                            r = (m_state.titles[f - 1u] >> given[1]) & 1u;
+                        else if (x.op == kTitleGiven && given.size() > 1u && known(given[1]) && f >= 1u && f <= m_facts.state.titles.size() && given[1] >= 0 && given[1] < 32)
+                            r = read(Facts::Title + (f - 1u) * 32u + static_cast<uint32_t>(given[1]));
                         else if (x.op == kRecipeKnown && f < 32u)
-                            r = (m_state.recipes >> f) & 1u;
+                            r = read(Facts::Recipe + f);
                     }
-                    s.stack.push_back(r);
+                    s.push(r);
                 }
                 else if (x.op != 0x16u && x.op != 0x11u)
-                    s.stack.push_back(kUnknown);
-                if (s.stack.size() > 12u)
-                    s.stack.erase(s.stack.begin(), s.stack.end() - 12);
+                    s.push(kUnknown);
+                if (s.size > kStack)
+                    std::copy(s.stack.begin() + (s.size - kStack), s.stack.begin() + s.size, s.stack.begin()), s.size = kStack;
             }
         }
         if (ends.empty())
             ends.insert(before);
-        return m_done[key] = ends;
+        std::vector<uint32_t> first(ends.begin(), ends.end());
+        const auto middle = first.begin() + std::min<size_t>(first.size(), 8u);
+        std::partial_sort(first.begin(), middle, first.end(), [&](uint32_t a, uint32_t b) { return *m_locals[a] < *m_locals[b]; });
+        first.erase(middle, first.end());
+        return m_done[key] = std::move(first);
     }
 
     const std::map<uint32_t, Function> &m_code;
-    const State &m_state;
-    const uint32_t m_step;
-    const Assumed &m_assumed;
+    const Facts &m_facts;
+    std::vector<std::pair<uint32_t, int64_t>> &m_read;
+    std::unordered_map<uint32_t, int64_t> m_values; // of what was read
     const std::vector<uint32_t> *const m_only;
     const int64_t m_wanted;
-    std::map<Key, std::set<Local>> m_done;
+    std::map<Local, uint32_t> m_numbers{{Local{}, 0u}};
+    std::vector<const Local *> m_locals{&m_numbers.begin()->first}; // by number
+    std::unordered_map<Change, uint32_t, Hash> m_changes;
+    std::unordered_map<Key, std::vector<uint32_t>, Hash> m_done;
     uint32_t m_steps = 0u;
 };
 
 class Finder
 {
 public:
-    Finder(const Index &index, const State &state) : m_index(index), m_state(state)
+    Finder(const Index &index, const State &state, Known &known) : m_index(index), m_state(state), m_known(known)
     {
         for (size_t i = 0; i < index.events.size(); ++i)
             for (uint16_t f : index.events[i].sets)
@@ -451,23 +568,30 @@ private:
             if (const std::vector<uint16_t> &a = m_index.events[event].asks, &s = m_index.events[event].sets;
                 f == kVariables || std::binary_search(a.begin(), a.end(), f) || std::binary_search(s.begin(), s.end(), f))
                 own[f] = v;
-        const auto [it, made] = m_known.try_emplace({event, step, own});
-        if (made)
-            if (const auto code = m_index.code.find(m_index.events[event].map); code != m_index.code.end())
-            {
-                const Event &e = m_index.events[event];
-                if (!e.placers.empty())
-                {
-                    Run place(code->second, m_state, step, own, &e.placers, e.id);
-                    place.start(e.main);
-                    if (!place.outcome.placed)
-                        return it->second; // not there: nothing comes of it
-                }
-                Run run(code->second, m_state, step, own);
-                run.start(e.function);
-                it->second = std::move(run.outcome);
-            }
-        return it->second;
+        const Event &e = m_index.events[event];
+        const size_t at = std::lower_bound(e.steps.begin(), e.steps.end(), step) - e.steps.begin();
+        const Facts facts{m_state, own, step, 2u * at + (at < e.steps.size() && e.steps[at] == step)};
+        std::vector<Result> &results = m_known[event];
+        for (const Result &r : results)
+            if (r.holds(facts))
+                return r.outcome;
+        if (results.size() >= 512u)
+            results.erase(results.begin(), results.begin() + 256);
+        Result &result = results.emplace_back();
+        const auto code = m_index.code.find(e.map);
+        if (code == m_index.code.end())
+            return result.outcome;
+        if (!e.placers.empty())
+        {
+            Run place(code->second, facts, result.read, &e.placers, e.id);
+            place.start(e.main);
+            if (!place.outcome.placed)
+                return result.outcome; // not there: nothing comes of it
+        }
+        Run run(code->second, facts, result.read);
+        run.start(e.function);
+        result.outcome = std::move(run.outcome);
+        return result.outcome;
     }
     std::vector<size_t> giving(uint16_t row, const std::vector<size_t> &events, uint32_t step, const Assumed &assumed)
     {
@@ -640,7 +764,7 @@ private:
     const State &m_state;
     std::map<uint16_t, std::vector<size_t>> m_setters;
     std::set<int32_t> m_hidden; // maps
-    std::map<std::tuple<size_t, uint32_t, Assumed>, Outcome> m_known;
+    Known &m_known;
 };
 
 std::mutex g_mutex;
@@ -656,13 +780,23 @@ void work()
 #if defined(_WIN32)
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST); // a few seconds of work now and then: never in the game's way
 #endif
+    Known known;
+    static const double again = [] { const char *v = std::getenv("TOA_GUIDE_RECOUNT"); return v ? std::atof(v) : 0.0; }();
     while (true)
     {
         State state;
         uint32_t game = 0u;
         {
             std::unique_lock<std::mutex> lock(g_mutex);
-            g_wake.wait(lock, [] { return g_next.has_value(); });
+            const auto asked = [] { return g_next.has_value(); };
+            if (again > 0.0 && g_made.step != 0u) // tests: everything from the start, over and over
+            {
+                if (!g_wake.wait_for(lock, std::chrono::duration<double>(again), asked))
+                    g_next = g_made;
+                known.clear();
+            }
+            else
+                g_wake.wait(lock, asked);
         }
         // The game may stand still by now (the journal is open) and not ask again: wait for the index here.
         const Index *index = nullptr;
@@ -675,7 +809,7 @@ void work()
             game = g_game;
         }
         const auto begin = std::chrono::steady_clock::now();
-        auto list = std::make_shared<List>(Finder(*index, state).all());
+        auto list = std::make_shared<List>(Finder(*index, state, known).all());
         static const bool log = [] { const char *v = std::getenv("TOA_GUIDE_LOG"); return v && *v == '1'; }();
         if (log)
         {

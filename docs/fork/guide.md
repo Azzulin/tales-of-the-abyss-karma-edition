@@ -72,7 +72,10 @@ a call that can be recognised: a title (75: character, title), an arte (85), a r
 where, when and whether come from the scripts.
 
 The index keeps the scripts of the 216 events that give such a reward or set a flag another of them asks for. A thread at the lowest priority
-follows them with the running game's own state (about 7 s each time it changes; the flags are looked at twice a second):
+follows them with the running game's own state (1.2 to 1.4 s after loading the
+owner's save, 7.7 to 8.6 s before 2026-12-22, and most often under 0.5 s when a flag changes: what an event did with the same flags is kept; the flags are
+looked at twice a second). The lists are the same as the slow count's in 71 states of the story. It costs no picture: counting again and again while walking, 60.0 a second, the longest
+17.5 ms, none over 20 (without it 60.0 and 16.9; the monitor's own 60 Hz was the limit):
 
 | What | Where |
 |---|---|
