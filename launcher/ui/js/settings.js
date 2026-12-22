@@ -52,7 +52,7 @@ const OVERRIDES = {
   'Display.NativePresentSharp': 'PS2X_NATIVE_PRESENT_SHARP',
   'Display.TexturePack': 'PS2X_PCSX2_TEXTURES', 'Display.TexturePrecache': 'PS2X_PCSX2_TEXTURE_PRECACHE', 'Display.TextureDump': 'PS2X_PCSX2_TEXTURE_DUMP',
   'Display.Renderer': 'PS2X_GS_RENDERER', 'Audio.Mute': 'PS2X_AUDIO_MUTE',
-  'Game.SkipIntro': 'PS2X_SKIP_INTRO', 'Input.ButtonIcons': 'PS2X_BUTTON_ICONS', 'Audio.Interp': 'PS2X_SPU2_INTERP', 'Audio.AdxResample': 'PS2X_ADX_RESAMPLE',
+  'Game.KarmaEdition': 'TOA_KARMA', 'Game.SkipIntro': 'PS2X_SKIP_INTRO', 'Input.ButtonIcons': 'PS2X_BUTTON_ICONS', 'Audio.Interp': 'PS2X_SPU2_INTERP', 'Audio.AdxResample': 'PS2X_ADX_RESAMPLE',
 };
 
 // "Auto (monitor)": what the launcher window's monitor gives (launcher.cpp displayJson, src/display_auto.h: the same formulas as
@@ -217,6 +217,36 @@ function toggle(key, disabled = false) {
   });
 }
 
+// What Karma Edition adds: each part can be left out, and the first switch leaves out all of it (src/feature_switch.h). They keep
+// their own setting meanwhile.
+const KARMA = [
+  ['In battle'],
+  ['Game.Party', 'The whole party in battle', 'L2 stops the fight and brings a reserve in. Off: the four who started the battle finish it.'],
+  ['Game.FreeRun', 'Free run on the left stick', 'Off: free run needs its button and its skill, as in the original game.'],
+  ['Stories and quests'],
+  ['Game.MirrorQuest', 'The other half of the note', 'A side quest, and Mirror Resonance (R3), the arte Luke learns in it.'],
+  ['Game.AschStory', 'The Sword at the Radiation Gate', 'A side story played as Asch.'],
+  ['Game.LegrettaStory', 'A Bullet for Vandesdelca', 'A side story played as Legretta.'],
+  ['Around the game'],
+  ['Game.Markers', 'Markers', 'Shows where the story and side quests go on, in the world and on the small map.'],
+  ['Game.Journal', 'Journal', 'L3 opens it where you can walk: what is next, side quests, the Synopsis and music.'],
+  ['Game.Music', 'Your own music', 'Plays the tracks you chose on the journal\'s Music page. Off: the game\'s own music everywhere.'],
+  ['Game.KarmaTitle', 'Title screen', 'Luke and Asch by night. Off: the game\'s own title screen.'],
+];
+function karmaRows() {
+  const off = jpDisc() || state.settings['Game.KarmaEdition'] === '0';
+  const whole = toggle('Game.KarmaEdition', jpDisc());
+  whole.addEventListener('change', () => {
+    rerender('settings');
+    document.querySelector('#page-settings [aria-labelledby="label-Game.KarmaEdition"]')?.focus({ preventScroll: true });
+  });
+  return [
+    row('Game.KarmaEdition', 'Use what Karma Edition adds', jpDisc() ? 'USA disc only.'
+      : off ? 'Everything below is left out: the game plays as in the original.' : 'Turn this off to leave out everything below at once.', whole, { disabled: jpDisc() }),
+    ...KARMA.map(([key, title, text]) => (title ? row(key, title, text, toggle(key, off), { disabled: off }) : h('div', { class: 'list__subheader' }, key))),
+  ];
+}
+
 function group(key, options, disabled = false, shown = state.settings[key]) {
   const current = shown;
   return h('div', { class: 'group', role: 'radiogroup', 'aria-labelledby': `label-${key}` },
@@ -379,7 +409,7 @@ function previewPanel() {
   return root;
 }
 
-const SECTIONS = [['screen', 'Screen'], ['upscaling', 'Upscaling'], ['smoothing', 'Smoothing'], ['game', 'Game'], ['sound', 'Sound'], ['advanced', 'Advanced']];
+const SECTIONS = [['screen', 'Screen'], ['upscaling', 'Upscaling'], ['smoothing', 'Smoothing'], ['game', 'Game'], ['karma', 'Karma Edition'], ['sound', 'Sound'], ['advanced', 'Advanced']];
 // One Settings card: a header (title + one supporting line) and its rows; none when it has no rows (Advanced on macOS).
 function card(id, title, line, ...rows) {
   const items = rows.flat().filter(Boolean);
@@ -895,6 +925,7 @@ export function renderSettings(section) {
       row('Game.SkipIntro', 'Skip intro', 'Skips the company logos at start-up. Once you have a save, the opening movie is skipped too.',
         toggle('Game.SkipIntro')),
       buttonIconsRow()),
+    card('karma', 'Karma Edition', 'All of it is optional. Your saves work either way.', karmaRows()),
     card('sound', 'Sound', '',
       row('Audio.Mute', 'Mute', 'Turns all game sound off.', toggle('Audio.Mute'))),
     advanced);

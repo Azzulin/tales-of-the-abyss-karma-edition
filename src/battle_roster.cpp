@@ -166,6 +166,7 @@ bool g_newBlock = false;  // the block was just made: its added part is still to
 uint32_t g_button = 0x0001u; // L2
 uint32_t g_interval = 480u;  // battle frames between swaps
 bool g_log = false;
+bool g_choice = true; // the player may swap; off (TOA_PARTY=0) while the resonance or Legretta's battles still need the rest
 bool g_resonance = true;
 bool g_resonanceLearned = false; // TOA_RESONANCE=1: without its side quest (tests)
 uint32_t g_resonanceButton = 0x0400u; // R3
@@ -569,7 +570,7 @@ void begin(uint32_t B)
             for (uint32_t s = 0; s < 4u; ++s)
                 here = here || r8(G + kLineUp + s) == id;
             std::string why;
-            if (here)
+            if (here || (!g_choice && !(id == kAsch && resonanceLearned()))) // without the choice: only who the resonance needs
                 continue;
             if (!buildReserve(B, found, id, why))
             {
@@ -1326,7 +1327,8 @@ void frame(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         if (phase == Ready && state == kFight)
         {
             resonance(B);
-            controls(B);
+            if (g_choice)
+                controls(B);
             if (g_controls.refused > 0u)
                 --g_controls.refused;
             if (r32(B + kPaused) == 0u)
@@ -1418,7 +1420,7 @@ void unload(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     {
         const uint32_t G = game(), id = getRegU32(ctx, 19); // s3
         for (uint32_t i = 4u; G != 0u && i < 8u; ++i)
-            if (id != 0u && (r8(G + kLineUp + i) == id || (resonanceLearned() && id == kAsch && inLineUp(kLuke))))
+            if (id != 0u && ((g_choice && r8(G + kLineUp + i) == id) || (resonanceLearned() && id == kAsch && inLineUp(kLuke))))
             {
                 setReturnU32(ctx, 0u);
                 ctx->pc = kUnloadReturn;
@@ -1513,6 +1515,8 @@ void install(PS2Runtime &runtime)
         if (const auto it = names.find(button); it != names.end())
             g_button = it->second;
     }
+    if (const char *v = std::getenv("TOA_PARTY"); v && *v == '0')
+        g_choice = false;
     if (const char *v = std::getenv("TOA_RESONANCE"); v && *v)
         g_resonance = *v != '0', g_resonanceLearned = *v == '1';
     if (const char *v = std::getenv("TOA_RESONANCE_SECONDS"); v && *v)
@@ -1533,7 +1537,10 @@ void install(PS2Runtime &runtime)
     ok = ok && runtime.replaceFunction(kMalloc, &allocate) && runtime.replaceFunction(kUnload, &unload);
     ok = ok && bind(kFrame, &frame, g_frame) && bind(kTeardown, &teardown, g_teardown) && bind(kFind, &find, g_find) && bind(kPauseList, &pauseList, g_pauseList) && bind(kPauseSign, &pauseSign, g_pauseSign) && bind(kDecide, &decide, g_decide);
     g_on = ok;
-    std::fprintf(stderr, ok ? "[roster] on: the whole party in every battle; a swap every %.1f s\n" : "[roster] functions missing: off\n", g_interval / 60.0);
+    if (ok && !g_choice)
+        std::fprintf(stderr, "[roster] on for the resonance and the side stories only: no swaps\n");
+    else
+        std::fprintf(stderr, ok ? "[roster] on: the whole party in every battle; a swap every %.1f s\n" : "[roster] functions missing: off\n", g_interval / 60.0);
 }
 #else
 } // namespace toa::battle_roster

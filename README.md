@@ -37,6 +37,11 @@ saves and what to do when something fails: [docs/INSTALL.md](docs/INSTALL.md).
 
 ## What Karma Edition adds
 
+**All of it is optional.** Everything in the three tables below, except the fixes for 16:9, has its own switch in the
+launcher under **Settings > Karma Edition**. One more switch there, also in the settings over the game (F1), turns
+everything off at once: then the game plays as in Rebirth PC. Your saves work either way
+([details](docs/PLAYING.md#turning-the-new-features-off)).
+
 ### In battle
 
 | | |
@@ -125,6 +130,10 @@ renderers you can choose is PCSX2's.
 **Which disc do I need?**
 The USA release, SLUS-21386. An undubbed image made from the USA disc works too. European and Japanese discs do not work
 with the released package.
+
+**Do I have to use the new features?**
+No. Turn off the ones you do not want, or all of them, in the launcher under **Settings > Karma Edition**. What is off
+follows the original game's rules, and its buttons do what they did there.
 
 **Do I need an HD texture pack?**
 No. The game is complete with only your disc image, and no pack is included. If you have one in PCSX2's format, you can add

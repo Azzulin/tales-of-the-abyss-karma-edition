@@ -63,7 +63,7 @@ The game stands still behind it (`ps2_hold.h`, as behind the settings panel, who
 there and the newest part of the Synopsis; then come the side quests (open, not ready, done and missed), the music ([music-player.md](music-player.md)) and the Synopsis' chapters, the
 newest first, only as far as the story has come. Up and down choose, left and right turn the page, circle closes; on Music right goes in and circle comes back.
 
-`[Game] Guide = 0` (`TOA_GUIDE=0`) turns all of it off. `TOA_GUIDE_LOG=1` logs each plan.
+`[Game] Markers = 0` and `Journal = 0` (`TOA_MARKERS=0`, `TOA_JOURNAL=0`) turn one of the two off, `Guide = 0` (`TOA_GUIDE=0`) both. `TOA_GUIDE_LOG=1` logs each plan.
 
 ## Side quests (`src/side_quests.*`)
 

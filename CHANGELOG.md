@@ -2,6 +2,18 @@
 
 The versions named `karma` are Karma Edition's; the others are those of Tales of the Abyss: Rebirth PC, which it is based on.
 
+## 0.5.0-karma.2 - 2026-12-22
+
+### Added
+- Everything Karma Edition adds is optional now. The launcher has Settings > Karma Edition, with one switch for each part
+  (the whole party in battle, free run, the side quest with Mirror Resonance, each side story, markers, journal, your own
+  music, title screen) and one that turns all of it off. That one is also in the settings over the game (F1). Everything is on
+  until you change it, and saves work either way.
+
+### Changed
+- `Guide = 0` and `FreeRun = original` in `toa.ini` still work. The new lines are in docs/PLAYING.md.
+- With the markers off, the journal no longer speaks of marked places.
+
 ## 0.5.0-karma.1 - 2026-12-22
 
 The first public version of Tales of the Abyss Karma Edition, on Rebirth PC 0.5.0. For the USA disc (undubbed images

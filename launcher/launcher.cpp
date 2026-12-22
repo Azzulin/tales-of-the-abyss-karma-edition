@@ -103,7 +103,7 @@ namespace
                                           "PS2X_NATIVE_HD_TEXT", "PS2X_NATIVE_TEX_FILTER",
                                           "PS2X_NATIVE_TEX_UPSCALE", "PS2X_NATIVE_HD_ICONS", "PS2X_PCSX2_TEXTURES",
                                           "PS2X_PCSX2_TEXTURE_PRECACHE", "PS2X_PCSX2_TEXTURE_DUMP",
-                                          "PS2X_NATIVE_TEXTURE_PACK", "PS2X_WIDESCREEN"};
+                                          "PS2X_NATIVE_TEXTURE_PACK", "PS2X_WIDESCREEN", "TOA_KARMA"};
 
     // The page's surface and on-surface colours (launcher/ui/css/tokens.css), for the title bar and the first frame.
     constexpr COLORREF kSurfaceLight = RGB(0xFC, 0xF9, 0xF3);
@@ -697,6 +697,11 @@ namespace
         if (!ini.values.count("Display") || !ini.values.at("Display").count("Mode"))
             if (settingValue(ini, "Display", "Fullscreen", "0") == "1")
                 settings.set("Display.Mode", std::string("borderless"));
+        // [Game] Guide=0, the older key for both: off here too until each has its own (toa.exe does the same).
+        if (settingValue(ini, "Game", "Guide", "1") == "0")
+            for (const char *key : {"Markers", "Journal"})
+                if (!ini.values.at("Game").count(key))
+                    settings.set(std::string("Game.") + key, std::string("0"));
         return settings;
     }
 

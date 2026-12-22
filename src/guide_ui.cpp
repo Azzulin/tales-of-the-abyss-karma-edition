@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "feature_switch.h"
 #include "guide.h"
 #include "host_ui.h"
 #include "imgui.h"
@@ -79,7 +80,13 @@ Picture picture(float width, float height)
 }
 
 // ---- The journal: the game stands still behind it (ps2_hold.h), as behind the settings panel.
-constexpr size_t kPages = 5u, kMusicPage = 4u; // before the chapters
+bool withMusic() // the page is not there when the player's own music is left out (feature_switch.h)
+{
+    static const bool on = switchedOn("TOA_MUSIC");
+    return on;
+}
+size_t pageCount() { return withMusic() ? 5u : 4u; } // before the chapters
+size_t musicPage() { return withMusic() ? 4u : ~size_t(0); }
 struct Journal
 {
     bool open = false;
@@ -128,7 +135,7 @@ void leaveMusic()
 bool musicTick(const hb::PanelInput &in)
 {
     using namespace music_player;
-    if (g_journal.row != kMusicPage)
+    if (g_journal.row != musicPage())
         return false;
     if (!g_music.inside)
     {
@@ -197,7 +204,7 @@ hb::PanelResult tick(const hb::PanelInput &in, bool fpsVisible)
     }
     else
     {
-        const size_t rows = [] { const View v = view(); return kPages + (v.story ? v.story->chapters.size() : 0u); }();
+        const size_t rows = [] { const View v = view(); return pageCount() + (v.story ? v.story->chapters.size() : 0u); }();
         const hb::PanelInput none{};
         const bool onPage = musicTick(in);
         const hb::PanelInput &rest = onPage ? none : in;
@@ -262,7 +269,8 @@ std::vector<Block> sidePage(size_t page, const side_quests::List *sides)
             else if (q.status == Status::Open)
             {
                 const uint8_t how = q.where.empty() ? 0u : q.where.front().trigger;
-                out.push_back({"First: " + where + (how == 1u ? ".  Speak with the one marked there." : how == 2u ? ".  Examine what is marked there." : how == 3u ? ".  Go to the marked spot." : ".  Go there."),
+                static const bool markers = switchedOn("TOA_MARKERS"); // else nothing is marked
+                out.push_back({"First: " + where + (!markers ? (how == 1u ? ".  Speak with someone there." : how == 2u ? ".  Examine something there." : ".  Go there.") : how == 1u ? ".  Speak with the one marked there." : how == 2u ? ".  Examine what is marked there." : how == 3u ? ".  Go to the marked spot." : ".  Go there."),
                                23.0f, kGreen, 18.0f, 2.0f});
             }
             else
@@ -418,15 +426,15 @@ void drawJournal(ImDrawList &list, const Picture &p, const Story &story, const s
 
     // Left: what is next and the chapters, the newest first.
     const float top = y + 108.0f * u, bottom = hi.y - 70.0f * u, split = x + w * 0.345f, rowH = 46.0f * u;
-    const size_t rows = kPages + story.chapters.size(), visible = static_cast<size_t>((bottom - top) / rowH);
+    const size_t rows = pageCount() + story.chapters.size(), visible = static_cast<size_t>((bottom - top) / rowH);
     const size_t row = std::min(g_journal.row, rows - 1u);
     const size_t first = row < visible / 2u || rows <= visible ? 0u : std::min(row - visible / 2u, rows - visible);
     for (size_t i = first; i < rows && i < first + visible; ++i)
     {
         const float ry = top + static_cast<float>(i - first) * rowH;
         const bool on = i == row;
-        const bool special = i < kPages;
-        const ImU32 tint = i == 0u ? kGreen : i == kMusicPage ? kGoldDark : kTealDark;
+        const bool special = i < pageCount();
+        const ImU32 tint = i == 0u ? kGreen : i == musicPage() ? kGoldDark : kTealDark;
         if (on)
             list.AddRectFilled(ImVec2(x + 30.0f * u, ry), ImVec2(split - 14.0f * u, ry + rowH - 4.0f * u), fade(special ? tint : kFrame, a), 5.0f * u);
         using side_quests::Status;
@@ -434,15 +442,15 @@ void drawJournal(ImDrawList &list, const Picture &p, const Story &story, const s
                            : i == 1u ? "Side quests: open  (" + std::to_string(countOf(sides, Status::Open)) + ")"
                            : i == 2u ? "Side quests: not ready  (" + std::to_string(countOf(sides, Status::Unready)) + ")"
                            : i == 3u ? "Side quests: done, missed  (" + std::to_string(countOf(sides, Status::Done)) + ", " + std::to_string(countOf(sides, Status::Missed)) + ")"
-                           : i == kMusicPage ? "Music"
-                                     : story.chapters[story.chapters.size() + kPages - 1u - i].title;
+                           : i == musicPage() ? "Music"
+                                     : story.chapters[story.chapters.size() + pageCount() - 1u - i].title;
         float size = 27.0f * u;
         while (size > 18.0f * u && sizeOf(name, size).x > split - x - 92.0f * u)
             size -= 1.0f * u;
         if (special)
-            list.AddNgonFilled(ImVec2(x + 48.0f * u, ry + rowH * 0.46f), 8.0f * u, fade(i == 0u || i == kMusicPage ? (on ? kGold : kGoldDark) : on ? kTeal : kTealDark, a), 4);
+            list.AddNgonFilled(ImVec2(x + 48.0f * u, ry + rowH * 0.46f), 8.0f * u, fade(i == 0u || i == musicPage() ? (on ? kGold : kGoldDark) : on ? kTeal : kTealDark, a), 4);
         text(list, size, ImVec2(x + (special ? 66.0f : 46.0f) * u, ry + (rowH - 4.0f * u - size) * 0.5f), fade(on ? kCream : special ? tint : kInk, a), name, false);
-        if (i + 1u == kPages)
+        if (i + 1u == pageCount())
             list.AddLine(ImVec2(x + 34.0f * u, ry + rowH - 2.0f * u), ImVec2(split - 18.0f * u, ry + rowH - 2.0f * u), fade(kPaperDark, a), 2.0f * u);
     }
     if (rows > visible) // where in the list
@@ -477,13 +485,13 @@ void drawJournal(ImDrawList &list, const Picture &p, const Story &story, const s
         if (!story.chapters.empty())
             page = {{story.chapters.back().title, 32.0f, kInk, 0.0f, 12.0f}, {story.chapters.back().parts.back(), 25.0f, kInk}};
     }
-    else if (row == kMusicPage)
+    else if (row == musicPage())
         drawMusic(list, tx, ty, tw, bottom, u, a);
-    else if (row < kPages)
+    else if (row < pageCount())
         page = sidePage(row, sides);
     else
     {
-        const Chapter &c = story.chapters[story.chapters.size() + kPages - 1u - row];
+        const Chapter &c = story.chapters[story.chapters.size() + pageCount() - 1u - row];
         page.push_back({c.title, 32.0f, kInk, 0.0f, 12.0f});
         for (const std::string &part : c.parts)
             page.push_back({part, 25.0f, kInk, 0.0f, 22.0f});
@@ -505,7 +513,7 @@ void drawJournal(ImDrawList &list, const Picture &p, const Story &story, const s
         list.AddTriangleFilled(ImVec2(hi.x - 34.0f * u, bottom - 16.0f * u), ImVec2(hi.x - 18.0f * u, bottom - 16.0f * u), ImVec2(hi.x - 26.0f * u, bottom - 4.0f * u),
                                fade(kGoldDark, a));
     text(list, 22.0f * u, ImVec2(x + 40.0f * u, hi.y - 50.0f * u), fade(kInkSoft, a),
-         row != kMusicPage  ? "Up / Down: choose     Left / Right: turn the page     Circle / Esc: close"
+         row != musicPage()  ? "Up / Down: choose     Left / Right: turn the page     Circle / Esc: close"
          : g_music.inside ? "Up / Down: choose     Cross: put in the list, take out, change     Left / Right: exploring, world map, battles     Circle: back"
                           : "Up / Down: choose     Right: to the music     Circle / Esc: close",
          false);
@@ -747,24 +755,26 @@ bool shows()
 void draw(ImDrawList &list, float width, float height)
 {
     const Picture p = picture(width, height);
+    static const bool markers = switchedOn("TOA_MARKERS");
     const float by = std::min(0.1f, ImGui::GetIO().DeltaTime) / 0.15f;
     g_shown = std::clamp(g_shown + (g_journal.open ? by : -by), 0.0f, 1.0f);
     static View last; // what the marker shows while it fades
-    const bool marked = g_now.roaming && g_now.mark != Mark::None && !g_journal.open;
+    const bool marked = markers && g_now.roaming && g_now.mark != Mark::None && !g_journal.open;
     if (marked)
         last = g_now;
     g_markShown = std::clamp(g_markShown + (marked ? by * 0.6f : -by), 0.0f, 1.0f);
     static float sidesShown = 0.0f;
-    const bool sides = g_now.roaming && g_now.sides && !g_journal.open;
+    const bool sides = markers && g_now.roaming && g_now.sides && !g_journal.open;
     sidesShown = std::clamp(sidesShown + (sides ? by * 0.6f : -by), 0.0f, 1.0f);
     if (sides)
         drawSides(list, p, g_now, sidesShown);
-    if (g_now.world && !g_journal.open)
+    if (markers && g_now.world && !g_journal.open)
         drawMap(list, p, g_now, g_now.round, true, 1.0f), drawMap(list, p, g_now, g_now.whole, false, 1.0f);
-    warn(g_now);
+    if (markers)
+        warn(g_now);
     if (g_markShown > 0.0f)
         drawMark(list, p, last);
-    if (!g_journal.open)
+    if (markers && !g_journal.open)
         drawTold(list, p, *g_now.story, g_now.roaming);
     if (g_shown > 0.0f)
         drawJournal(list, p, *g_now.story, g_now.sides.get());

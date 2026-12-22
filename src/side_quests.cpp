@@ -14,6 +14,7 @@
 #include <unordered_map>
 
 #include "asch_story.h"
+#include "feature_switch.h"
 #include "legretta_story.h"
 #include "mirror_quest.h"
 #include "story_index.h"
@@ -345,11 +346,19 @@ public:
     {
         List list;
         const std::vector<Text> &rows = table();
-        constexpr size_t kOwn = 3u; // the port's own quests come first
-        for (size_t r = 0; r < rows.size() + kOwn; ++r)
+        // The port's own quests come first, those that are not left out (feature_switch.h).
+        static const bool withMirror = switchedOn("TOA_MIRROR"), withAsch = switchedOn("TOA_ASCH"), withLegretta = switchedOn("TOA_LEGRETTA");
+        if (withMirror)
+            list.push_back(mirror());
+        if (withAsch)
+            list.push_back(asch());
+        if (withLegretta)
+            list.push_back(legretta());
+        for (size_t r = 0; r < rows.size(); ++r)
+            list.push_back(one(static_cast<uint16_t>(r), rows[r]));
+        for (Quest &q : list)
         {
-            list.push_back(r == 0u ? mirror() : r == 1u ? asch() : r == 2u ? legretta() : one(static_cast<uint16_t>(r - kOwn), rows[r - kOwn]));
-            if (Quest &q = list.back(); q.until != 0u)
+            if (q.until != 0u)
             {
                 for (uint32_t s = m_state.step; s < q.until && q.left < 999u; ++q.left)
                     if (const auto it = m_index.goals.find(s); it != m_index.goals.end() && !it->second.empty())

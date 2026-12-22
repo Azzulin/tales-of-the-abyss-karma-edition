@@ -48,13 +48,29 @@ These are the defaults. The launcher's **Controls** page changes them.
 
 ### Turning the new features off
 
-In `toa.ini`, next to the game, with the game closed. Add the lines under `[Game]`:
+Nothing here is required. In the launcher, open **Settings > Karma Edition**: the first switch turns everything off at
+once, the others turn off one part each. A change counts from the next start of the game. The first switch is also in the
+settings over the game (F1).
+
+Without the launcher, add the lines you want to `toa.ini`, next to the game, under `[Game]`, with the game closed:
 
 | Line | What it does |
 |---|---|
-| `FreeRun = original` | free run needs L2 and its skill again |
-| `Guide = 0` | no markers and no journal |
+| `KarmaEdition = 0` | everything below is off, whatever the other lines say |
+| `Party = 0` | the four who start a battle finish it; L2 is the game's own button |
+| `FreeRun = 0` | free run needs L2 and its skill again |
+| `MirrorQuest = 0` | no side quest "The other half of the note", and no Mirror Resonance on R3, even if Luke has learned it |
+| `AschStory = 0` | no side story "The Sword at the Radiation Gate" |
+| `LegrettaStory = 0` | no side story "A Bullet for Vandesdelca" |
+| `Markers = 0` | no markers in the world or on the small map |
+| `Journal = 0` | no journal; L3 is the game's own button |
+| `Music = 0` | the game's own music everywhere, and no Music page in the journal. Your lists are kept |
 | `KarmaTitle = 0` | the game's own title screen (also in the F1 panel) |
+
+- **Saves work either way.** A quest you began is where you left it when you turn it on again.
+- **Save states** (F5) are different: do not load one made inside a side story after you turned that story off.
+- With the journal off and the music on, the lists you made keep playing.
+- Fixes stay on: they correct errors of the picture and sound, and change no rule of the game.
 
 ## Launcher
 

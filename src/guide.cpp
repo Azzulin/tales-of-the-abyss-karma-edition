@@ -12,6 +12,7 @@
 #include <queue>
 #include <set>
 
+#include "feature_switch.h"
 #include "ps2_runtime.h"
 #include "ps2_runtime_macros.h"
 #include "story_index.h"
@@ -268,14 +269,15 @@ void plan(uint32_t step, int32_t map)
             const story_index::Place *place = world ? placeOf(*index, goal->id) : nullptr;
             const std::string where = place ? place->name : mapName(goal->map);
             const bool arrived = !g_plan.here.empty();
+            static const bool markers = switchedOn("TOA_MARKERS"); // else nothing is marked
             if (place)
                 story->objective = "Go to " + where;
             else if (world)
                 story->objective = "Travel on across the world map";
             else if (goal->trigger == story_index::Talk)
-                story->objective = arrived ? story->here + ": speak with the marked person" : "Go to " + where + " and speak with the marked person";
+                story->objective = (arrived ? story->here + ": speak with " : "Go to " + where + " and speak with ") + (markers ? "the marked person" : arrived ? "someone here" : "someone there");
             else if (arrived && goal->trigger != story_index::Arrival)
-                story->objective = story->here + ": go to the marked place";
+                story->objective = story->here + (markers ? ": go to the marked place" : ": the story goes on somewhere here");
             else
                 story->objective = arrived ? story->here + ": the story goes on here" : "Go to " + where;
             for (int32_t m : way.maps)
@@ -514,7 +516,8 @@ void update()
         if (world)
             towns(v), maps(v, x, z);
         const uint32_t pads = r32(kPadsPtr);
-        if (pointer(pads) && (r32(pads + 0x40u) & g_button) != 0u)
+        static const bool journal = switchedOn("TOA_JOURNAL"); // off: the button is the game's
+        if (journal && pointer(pads) && (r32(pads + 0x40u) & g_button) != 0u)
             g_openJournal.store(true, std::memory_order_release);
     }
     v.story = told ? g_story : nullptr;
@@ -560,7 +563,7 @@ void install(PS2Runtime &runtime, std::filesystem::path dataDir)
     const bool ok = g_frame && g_player && slot && *slot && runtime.replaceFunction(kFrame, &frame) && runtime.replaceFunction(kPlayer, &player);
     if (ok)
         g_worldParty = *slot, *slot = &worldParty;
-    std::fprintf(stderr, ok ? "[guide] on: the story's next place is marked, L3 opens the journal\n" : "[guide] functions missing: off\n");
+    std::fprintf(stderr, ok ? "[guide] on: markers %s, journal %s\n" : "[guide] functions missing: off\n", switchedOn("TOA_MARKERS") ? "on" : "off", switchedOn("TOA_JOURNAL") ? "on (L3)" : "off");
 }
 #else
 void install(PS2Runtime &, std::filesystem::path) {}

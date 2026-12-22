@@ -173,6 +173,18 @@ namespace toa::config
             {"Game", "Iso", ""},
             {"Game", "FastLoad", "1"}, // on by default since 2026-11-14 (no row in the page: toa.ini still takes a hand-written 0)
             {"Game", "SkipIntro", "0"}, // 1: skip the boot logos, and the opening movie when the card holds a save
+            // What Karma Edition adds, all on by default; KarmaEdition = 0 leaves everything out (src/feature_switch.h).
+            {"Game", "KarmaEdition", "1"},
+            {"Game", "Party", "1"},
+            {"Game", "FreeRun", "1"}, // toa.ini may also say original, the older way to write 0
+            {"Game", "MirrorQuest", "1"},
+            {"Game", "AschStory", "1"},
+            {"Game", "LegrettaStory", "1"},
+            {"Game", "Markers", "1"},
+            {"Game", "Journal", "1"},
+            {"Game", "Music", "1"},
+            {"Game", "KarmaTitle", "1"},
+            {"Game", "Guide", "1"}, // the older key for Markers and Journal together; only read
             {"Game", "SaveFormat", "toasave"}, // toasave (default since 2026-11-17): one file per save in savedata/SLUS-21386 (+ json); card: memcards/Mcd001.ps2. No row in the page: toa.ini still takes a hand-written card
             {"Display", "Scale", "auto"}, // auto = from the monitor (default since disp-auto); an explicit 1-8 in toa.ini stays
             {"Display", "FrameRate", "auto"}, // default auto since 0.5.0: 60 | 120 (in-between frames on any monitor) | auto (from the monitor: 60 / 120 / 144 / 240)
@@ -304,6 +316,11 @@ namespace toa::config
         if (section == "Game" && key == "Iso")
             return value.empty() || validIsoPath(value);
         if (section == "Game" && (key == "FastLoad" || key == "SkipIntro"))
+            return oneOf(value, {"0", "1"});
+        if (section == "Game" && key == "FreeRun")
+            return oneOf(value, {"0", "1", "original"});
+        if (section == "Game" && (key == "KarmaEdition" || key == "Party" || key == "MirrorQuest" || key == "AschStory" || key == "LegrettaStory" ||
+                                  key == "Markers" || key == "Journal" || key == "Music" || key == "KarmaTitle" || key == "Guide"))
             return oneOf(value, {"0", "1"});
         if (section == "Game" && key == "SaveFormat")
             return oneOf(value, {"card", "toasave"});

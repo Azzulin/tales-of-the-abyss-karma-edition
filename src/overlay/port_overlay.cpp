@@ -1,4 +1,5 @@
 #include "port_overlay.h"
+#include "../feature_switch.h"
 
 #include "panel_raster.h"
 
@@ -49,10 +50,11 @@ namespace toa::overlay
             RowScale,
             RowWidescreen,
             RowRenderer,
-            RowTitle, // the Karma Edition title screen (title_scene.h)
+            RowKarma, // everything Karma Edition adds (feature_switch.h)
+            RowTitle, // its title screen (title_scene.h)
             RowCount
         };
-        bool isToggle(int r) { return r == RowSharp || r == RowFps || r == RowTitle; }
+        bool isToggle(int r) { return r == RowSharp || r == RowFps || r == RowKarma || r == RowTitle; }
 
         struct Choice
         {
@@ -168,6 +170,9 @@ namespace toa::overlay
             g.choices[RowFps] = {{"Off", "0"}, {"On", "1"}};
             g.value[RowFps] = g.fps ? 1 : 0;
 
+            g.choices[RowKarma] = {{"Off", "0"}, {"On", "1"}};
+            g.value[RowKarma] = std::strcmp(valueOr(g.ini, "Game", "KarmaEdition", "1"), "0") == 0 ? 0 : 1;
+
             g.choices[RowTitle] = {{"Off", "0"}, {"On", "1"}};
             g.value[RowTitle] = title_scene::karma() ? 1 : 0; // this run's choice (toa.ini, the environment or a pick)
 
@@ -231,6 +236,7 @@ namespace toa::overlay
             fill(RowScale, "Internal resolution", "", false);
             fill(RowWidescreen, "Widescreen", "Wider view to the sides", false);
             fill(RowRenderer, "Renderer", "", false);
+            fill(RowKarma, "Karma Edition", "All it adds; each part: launcher or toa.ini", true);
             fill(RowTitle, "Karma Edition title", "Luke and Asch by night; next time the title opens", true);
             // Frame rate: live above 60; across 60 <-> above 60 the start-time group changes, so it waits for the next start.
             const uint32_t picked = rateOf(g.choices[RowFrameRate][static_cast<size_t>(g.value[RowFrameRate])].value);
@@ -239,6 +245,20 @@ namespace toa::overlay
             m.rows[RowScale].nextStart = true;
             m.rows[RowWidescreen].nextStart = true;
             m.rows[RowRenderer].nextStart = true;
+            m.rows[RowKarma].nextStart = true;
+#if defined(TOA_REGION_JP) && TOA_REGION_JP
+            for (int r : {RowKarma, RowTitle})
+            {
+                m.rows[r].disabled = true;
+                m.rows[r].note = "USA disc only";
+            }
+#else
+            if (!switchedOn("TOA_KARMA")) // left out of this run
+            {
+                m.rows[RowTitle].disabled = true;
+                m.rows[RowTitle].note = "Karma Edition is off";
+            }
+#endif
             if (g.pcsx2)
             {
                 // PCSX2 GS: its own texture filtering and present pass (the launcher's PCSX2 options)
@@ -405,11 +425,11 @@ namespace toa::overlay
             }
             // toa.ini: only the keys the panel changed (the rest of the file, hand-written lines included, stays)
             static const char *const kKeys[RowCount] = {"FrameRate", "NativeTexUpscale", "NativePresentSharp", "FpsCounter", "Scale",
-                                                        "Widescreen", "Renderer", "KarmaTitle"};
+                                                        "Widescreen", "Renderer", "KarmaEdition", "KarmaTitle"};
             std::vector<config::Update> updates;
             for (int r = 0; r < RowCount; ++r)
                 if (g.value[r] != g.loaded[r])
-                    updates.push_back({r == RowTitle ? "Game" : "Display", kKeys[r], g.choices[r][static_cast<size_t>(g.value[r])].value});
+                    updates.push_back({r == RowTitle || r == RowKarma ? "Game" : "Display", kKeys[r], g.choices[r][static_cast<size_t>(g.value[r])].value});
             if (!updates.empty())
             {
                 std::string error;

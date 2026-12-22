@@ -39,6 +39,7 @@
 #include "runtime/gs/gs_pcsx2_backend.h"
 #if defined(TOA_HOST_UI)
 #include "battle_roster_ui.h"
+#include "feature_switch.h"
 #include "host_ui.h"
 #endif
 #endif
@@ -696,9 +697,32 @@ namespace
         setDefault("PS2X_BUTTON_ICONS", get("Input", "ButtonIcons"));
         setDefault("PS2X_FAST_LOAD", get("Game", "FastLoad"));      // 0 off, log: with diagnostics; empty: on (since 2026-11-14)
         setDefault("PS2X_SKIP_INTRO", get("Game", "SkipIntro"));    // 1: logos, and the movie when a save exists
-        setDefault("TOA_TITLE_KARMA", get("Game", "KarmaTitle"));
-        setDefault("TOA_GUIDE", get("Game", "Guide"));            // 0: no marker and no journal
-        setDefault("TOA_FREE_RUN", get("Game", "FreeRun"));        // original: free run needs its button and skill; empty: the left stick runs  // 0: the game's own title screen; empty: Karma Edition
+        // What Karma Edition adds (feature_switch.h): all on unless toa.ini says 0. KarmaEdition = 0 leaves everything out, whatever the others say.
+        {
+            const char *whole = environment("TOA_KARMA");
+            const bool karma = whole && *whole ? *whole != '0' : get("Game", "KarmaEdition") != "0";
+            setDefault("TOA_KARMA", karma ? "1" : "0");
+            const auto on = [&](const char *key) { const std::string v = get("Game", key); return karma && v != "0" && v != "original"; };
+            const auto leaveOut = [&](const char *variable, bool wanted) { if (!wanted) setDefault(variable, "0"); };
+            const bool party = on("Party"), mirror = on("MirrorQuest"), asch = on("AschStory"), legretta = on("LegrettaStory");
+            const bool guide = get("Game", "Guide") != "0"; // the older key for the two below, when they are not there
+            const bool markers = on("Markers") && (guide || !get("Game", "Markers").empty()), journal = on("Journal") && (guide || !get("Game", "Journal").empty());
+            leaveOut("TOA_TITLE_KARMA", on("KarmaTitle"));
+            if (!on("FreeRun"))
+                setDefault("TOA_FREE_RUN", "original");
+            leaveOut("TOA_PARTY", party);
+            leaveOut("TOA_MIRROR", mirror);
+            leaveOut("TOA_RESONANCE", mirror);
+            leaveOut("TOA_ASCH", asch);
+            leaveOut("TOA_LEGRETTA", legretta);
+            leaveOut("TOA_ROSTER", party || mirror || legretta); // Asch in Luke's place and Legretta's battles rest on it
+            leaveOut("TOA_MARKERS", markers);
+            leaveOut("TOA_JOURNAL", journal);
+            leaveOut("TOA_GUIDE", markers || journal);
+            leaveOut("TOA_MUSIC", on("Music"));
+            if (!karma)
+                std::fprintf(stderr, "[karma] off: the game as Rebirth PC plays it\n");
+        }
         // Save format: one file per save (savedata/SLUS-21386, with save-NN.json) is the default since 2026-11-17.
         // [Game] SaveFormat = card keeps the card file memcards/Mcd001.ps2 (hidden option: no row in the launcher);
         // toasave is the same as no key. Anything else is the default. The environment still wins.
@@ -1196,7 +1220,8 @@ int main(int argc, char *argv[])
         toa::battle_free_run::install(runtime); // battle: the left stick runs freely, the d-pad keeps the line
         toa::battle_general::install(runtime);    // study: the player holds an enemy fighter (docs/fork/god-generals.md)
         toa::battle_roster::install(runtime);   // battle: the whole party present, reserves swapped in at once (docs/fork/battle-roster.md)
-        toa::battle_guest::install(runtime);     // battle: a God-General in the player's hands, for the side stories (docs/fork/god-generals.md)
+        if (toa::switchedOn("TOA_LEGRETTA") || std::getenv("TOA_GUEST"))
+            toa::battle_guest::install(runtime);     // battle: a God-General in the player's hands, for the side stories (docs/fork/god-generals.md)
         toa::title_scene::install(runtime); // the Karma Edition title screen; after fast_load, whose map load it wraps
         toa::undub_talk::install(runtime); // undubbed image: the skits' talk keeps its voice
         toa::state_image::install(runtime); // a save state of another disc image is refused, not loaded
@@ -1212,9 +1237,12 @@ int main(int argc, char *argv[])
         toa::battle_panels::install(runtime, toa::widescreen::detail::g_k); // battle panels off the side bands
         // Cheats (cheats-1211): toa.ini [Cheats] (the launcher's Cheats page) or PS2X_PNACH; nothing when neither is set.
         const auto cheatsSection = settings.find("Cheats");
-        toa::asch_story::install();            // the side story of Asch at the Radiation Gate (docs/fork/asch-story.md)
-        toa::legretta_story::install();        // the side story of Legretta, "A Bullet for Vandesdelca" (docs/fork/legretta-story.md)
-        toa::mirror_quest::install(runtime);  // Luke's side quest for "Mirror Resonance" (docs/fork/mirror-quest.md)
+        if (toa::switchedOn("TOA_ASCH"))
+            toa::asch_story::install();            // the side story of Asch at the Radiation Gate (docs/fork/asch-story.md)
+        if (toa::switchedOn("TOA_LEGRETTA"))
+            toa::legretta_story::install();        // the side story of Legretta, "A Bullet for Vandesdelca" (docs/fork/legretta-story.md)
+        if (toa::switchedOn("TOA_MIRROR"))
+            toa::mirror_quest::install(runtime);  // Luke's side quest for "Mirror Resonance" (docs/fork/mirror-quest.md)
         toa::story_memory::install(runtime);  // the port's side of the side stories lived as memories (docs/fork/asch-story.md)
         toa::script_events::install(runtime); // new events in the game's maps (docs/fork/script-events.md)
         toa::guide::install(runtime, dataDir); // the story's next place and the journal; after field60, whose frame hook it wraps

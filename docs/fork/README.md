@@ -28,7 +28,7 @@ Ideas put aside: [fof-design.md](fof-design.md) (elements for the melee fighters
 
 | File | What |
 |---|---|
-| `toa.ini` | the settings; `[Game]`: `KarmaTitle`, `Guide`, `FreeRun` (0, 0, `original` turn these off) |
+| `toa.ini` | the settings; `[Game]`: `KarmaEdition` (0: nothing of the fork), `Party`, `FreeRun`, `MirrorQuest`, `AschStory`, `LegrettaStory`, `Markers`, `Journal`, `Music`, `KarmaTitle` (0 turns one off; [PLAYING.md](../PLAYING.md#turning-the-new-features-off)). `Guide = 0` is the older key for markers and journal, `FreeRun = original` for `FreeRun = 0` |
 | `music/`, `music.ini`, `music-loudness.txt` | one's own files, the lists, what was measured (may be deleted) |
 | `guide.idx` | the index of the story's scripts, made from the disc in about 7 s (may be deleted) |
 | `savedata/`, `memcards/` | the saves. The quest's and the arte's flags are in the game's own save |
@@ -37,6 +37,8 @@ Ideas put aside: [fof-design.md](fof-design.md) (elements for the melee fighters
 
 | Variable | What |
 |---|---|
+| `TOA_KARMA=0` | everything below off, as `[Game] KarmaEdition = 0`. `main.cpp` turns the `[Game]` keys into these variables, one set by hand wins; a part asks `switchedOn` (`src/feature_switch.h`) when it is installed |
+| `TOA_PARTY=0`, `TOA_MIRROR=0`, `TOA_ASCH=0`, `TOA_LEGRETTA=0`, `TOA_MARKERS=0`, `TOA_JOURNAL=0`, `TOA_FREE_RUN=original`, `TOA_TITLE_KARMA=0` | one part off. `TOA_PARTY=0` takes only the choice away: the resonance and Legretta's battles still use the roster |
 | `TOA_ROSTER=0`, `TOA_ROSTER_LOG=1`, `TOA_SWAP_INTERVAL=s`, `TOA_SWAP_BUTTON=l2` | the roster: off, log, seconds between swaps, button |
 | `TOA_RESONANCE=0` or `1`, `TOA_RESONANCE_SECONDS=s` | the arte: off, there without the quest; how long Asch stays |
 | `TOA_GUIDE=0`, `TOA_GUIDE_LOG=1` | markers and journal |

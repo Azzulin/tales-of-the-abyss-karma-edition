@@ -1,10 +1,19 @@
 # Fork status
 
-Updated 2026-12-22, eighth session in this fork. Upstream base: `f7b111c` (v0.5.0). The map of the documents, features, buttons, switches and tools: [README.md](README.md).
+Updated 2026-12-22, ninth session in this fork. Upstream base: `f7b111c` (v0.5.0). The map of the documents, features, buttons, switches and tools: [README.md](README.md).
 
 ## Resume here
 
 `build/clang/bin/toa.exe` is the newest build (all commits included). **Nothing is half done.** Everything below waits for the owner to play it; what they find comes first, then "Next".
+**Ninth session (2026-12-22): everything the fork adds can be turned off**, asked for by the owner ("nobody must be forced to use it"). `[Game] KarmaEdition = 0` for all, one key for each part
+([PLAYING.md](../PLAYING.md#turning-the-new-features-off)), the launcher's Settings > Karma Edition, one row in the F1 panel. Release `v0.5.0-karma.2`. All on by default.
+Checked with `play_plan.py` in a copy: all off (the log has nothing of the fork installed, L3 and L2 do nothing of ours, a battle, a save loaded and walked in); all on (journal, the choice on L2); `Party = 0` with the resonance (no choice, Asch comes) and with Legretta's
+fight at stage 4 (fought, won, the story goes on); `Music = 0` (the journal has no Music page); the launcher's switches driven in its page, `toa.ini` read after each; the panel's row writes the key.
+both stories, the quest and the title off together (`TOA_ASCH_TEST=6` starts nothing).
+Not checked: each story off alone, the Linux launcher. The extended memory (96 MB) and the picture and sound fixes have no switch: invisible, and save states carry the memory.
+Misled: a pad FIFO command cannot close the journal, because the game stands still behind it. The journal opened within seconds of a load shows 0 side quests
+(they are counted on a thread; `karma.1` does it too): small, still to be fixed.
+
 **Eighth session (2026-12-22): published as *Tales of the Abyss Karma Edition***, asked for by the owner: the repository is public under its new name
 (`Azzulin/tales-of-the-abyss-karma-edition`, before: `toa-rebirth`, which GitHub redirects), with the release `v0.5.0-karma.1`. The name is in the launcher, the windows' titles, the program's
 properties, the shortcuts and the package (`TalesOfTheAbyssKarmaEdition-<version>-win.zip`); the Linux and macOS hosts keep the old one (not built here). New documents: [INSTALL.md](../INSTALL.md),
@@ -175,7 +184,7 @@ Elsewhere (USA build):
 | The native renderer on Windows hosts: DXC's Windows build of the same release (upstream only built it from Linux) | `cmake/deps.cmake`, `src/render/CMakeLists.txt` |
 | **Karma Edition title screen** (from toa-recomp): Tataroo Valley by night, Luke and Asch, "meaning of birth", the logo with "Karma Edition". On by default; `[Game] KarmaTitle = 0` or the panel's switch for the game's own title | `src/title_scene.*`, `src/render/title_logo.h`, the override in `src/render/gs_tex_pack.h`, `tools/karma_logo.py`; the logo picture goes in `<exe>/textures/karma` |
 | **field60 no longer falls back to 30 when the sound queue drains an excess**: such a time-stretch is counted apart (`drainStarts`), the guard still reacts to a shortfall (speed, queue, late), underruns and pitch dips | `runtime/ps2xRuntime/src/lib/ps2_audio_queue.h`, comment in `src/field60.cpp` |
-| **Battle free run on the left stick**, without holding L2 and without the Free Run skill; the d-pad keeps the line and jumps; attack, arte or guard go through the game's code. `[Game] FreeRun = original` turns it off | `src/battle_free_run.*` |
+| **Battle free run on the left stick**, without holding L2 and without the Free Run skill; the d-pad keeps the line and jumps; attack, arte or guard go through the game's code. `[Game] FreeRun = 0` turns it off | `src/battle_free_run.*` |
 | **HUD pieces out of place for one frame**: the checkpoints wait while a hook's 2D call runs | `runtime/.../runtime/ee_hold.h`, `ps2_runtime.cpp`, `src/widescreen.h`, `src/battle_panels.cpp` |
 | Pad FIFO `!shots N`: pictures of the next N fields | `ps2_host_input.cpp`, `src/render/gs_native_backend.cpp` |
 | `TOA_RAM_GUARD`: names who writes in given ranges of EE RAM (diagnosis, Windows) | `src/ram_guard.*` |
