@@ -129,12 +129,18 @@ struct Tale : Scene // what this story's scenes share
 };
 
 // ---- The present: the garden, and the sheet behind the lid.
-constexpr Spot kLukeHere{235, 0, -106, -70}, kTearHere{60, 0, -190, 60}, kSheetAt{104, 0, -99, 0};
+constexpr Spot kLukeHere{235, 0, -106, -70}, kTearHere{60, 0, -190, 60}, kSheetAt{104, 0, -99, -18};
 
+// Tear stands among the flowers, to be spoken with: until the sheet is read she is there.
+void waits(Function &f)
+{
+    f.command(0x419u, {static_cast<int32_t>(kSheet), kSheetAt.x, kSheetAt.y, kSheetAt.z, kSheetAt.facing, se::variable(kPupilModel), 0, 0});
+}
 Function sheet()
 {
     Tale s;
     s.begin();
+    s.command(0x41Cu, {static_cast<int32_t>(kSheet)});
     s.put(kLuke, kLukeHere, s.party(kLuke));
     s.put(kTear, kTearHere, s.party(kTear));
     s.nearest(50);
@@ -173,6 +179,7 @@ Function sheet()
             s.say(kTear, "...You're right.\nIt can wait. It has waited this long.");
             s.fadeOut(15);
             s.release();
+            waits(s);
             s.end(kLukeHere.x, kLukeHere.y, kLukeHere.z, static_cast<int32_t>(kLukeHere.facing));
         });
     return s;
@@ -509,11 +516,13 @@ Function rivals()
             shot(s, from(130, 0, 400, 195, 170));
             s.inside("(He isn't even looking at them.\nHe's looking at me.)\f(...No. No!)");
             s.walk(kHer, kHerNave.x, 0, kHerNave.z, 4);
-            s.wait(25);
+            s.wait(30);
+            s.command(0x424u, {kHer, kHerNave.x, 0, kHerNave.z}); // there, behind the cut
             s.turn(kHer, 180);
         },
         [&] { s.inside("(...No.)"); });
     s.guns();
+    shot(s, at(kHerNave, 20, 190));
     s.her("Get away from him.");
     shot(s, from(0, 0, 60, 35, 440, 190, 120));
     s.sayAs(kMan1, "Assassin", "What? You of all people--");
@@ -721,7 +730,12 @@ Function dawn()
     shot(s, from(0, 0, 1500, 200, 180));
     s.her("...Yes.\nFor them.");
     s.command(0x3EDu, {static_cast<int32_t>(kAltarLine), -900, 0, kHerShot.z + 60, 900, 0, kHerShot.z + 60, 200});
-    s.walkOn({0, 0, 1500, 180});
+    s.fadeOut(10);
+    s.release();
+    s.set(kPupilModel, se::command(0x42Cu, {"van00_h.npc"})); // he is there to be walked to
+    s.command(0x419u, {kVan, kVanAltar.x, kVanAltar.y, kVanAltar.z, kVanAltar.facing, se::variable(kPupilModel), 0, 0});
+    s.command(0x412u, {kPlayer});
+    s.end(0, 0, 1500, 180);
     return s;
 }
 Function theShot()
@@ -729,6 +743,8 @@ Function theShot()
     Tale s;
     s.command(0x3F1u, {static_cast<int32_t>(kAltarLine)});
     s.begin();
+    s.command(0x41Cu, {kVan});
+    s.command(0x430u, {se::variable(kPupilModel)});
     const uint32_t her = s.herself(), van = s.model("van00_h.npc"), man = s.model("hum110.npc");
     s.put(kHer, kHerShot, her);
     s.put(kVan, kVanAltar, van);
@@ -750,10 +766,9 @@ Function theShot()
     s.sayAs(kMan1, "Reformist", "Now, Giselle!\nThis is for the ones who\nnever came home!");
     shot(s, at(kHerShot, 8, 130, 155, 148));
     s.inside("(One bullet. I have carried it so long\nthat it's warm.)\f(This one is for...)");
-    s.choice("For Van\nFor Giselle");
-    s.set(kThought, se::command(0x42Au, {0}));
-    s.when(se::same(se::variable(kThought), 0), [&] { s.set(kThought, 1); });
-    s.when(script_scene::differs(se::variable(kThought), 1), [&] { s.set(kThought, 2); });
+    s.ask("For Van\nFor Giselle");
+    s.set(kThought, 1);
+    s.when(script_scene::differs(se::variable(kAnswer), 0), [&] { s.set(kThought, 2); });
     s.wait(20);
     s.black();
     s.sound(330);
@@ -910,7 +925,7 @@ void write()
             f.when(lived(7u), [&] { f.include(back); });
             f.when(lived(2u), [&] { f.when(stage(4u), [&] { thing(f, kFlowers, kPupil), f.set(kPupilModel, se::command(0x46Eu, {kTear})), f.command(0x419u, {kMan1, kPupil.x, kPupil.y, kPupil.z, kPupil.facing, se::variable(kPupilModel), 0, 0}); }); });
         });
-        f.when(se::same(flag(kLetterRead), 1), [&] { f.when(se::same(flag(kSeen), 0), [&] { f.when(lived(0u), [&] { thing(f, kSheet, kSheetAt); }); }); });
+        f.when(se::same(flag(kLetterRead), 1), [&] { f.when(se::same(flag(kSeen), 0), [&] { f.when(lived(0u), [&] { f.set(kPupilModel, se::command(0x46Eu, {kTear})), waits(f); }); }); });
         goesOn(garden, Arrived, gardenIn(), 4); // each with its stage: the map one leaves still runs its loop once after the leap
     }
     closed(garden);

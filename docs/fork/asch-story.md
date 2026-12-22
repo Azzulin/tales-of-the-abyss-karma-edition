@@ -43,7 +43,9 @@ monsters of level 57 and 58; nothing of this story happens there. The exits of t
 **Losing or fleeing** a battle is no game over: Luke thinks "That isn't how it went" and chooses between living that fight again (HP and TP
 full) and letting the memory go, which puts the game back with nothing lived; the log can be read again.
 
-## A contained memory (`asch_story.cpp`, host side)
+## A contained memory (`src/story_memory.*`, host side)
+
+Since 2026-12-22 in a file of its own, shared with [legretta-story.md](legretta-story.md): a story registers its steps, maps, battles and tests (`story_memory::Story`). Its log lines begin with `[memory]`.
 
 Script variables 0xF10 (state), 0xF11 (stage), 0xF12 (a battle), 0xF13 (the light), 0xF14, 0xF15 (what goes on after a battle: 40+n while it is
   fought, then n if won, 20+n if lost or fled; the port writes it when the field is back).
@@ -59,7 +61,7 @@ Script variables 0xF10 (state), 0xF11 (stage), 0xF12 (a battle), 0xF13 (the ligh
   what Luke wears), HP and TP full: he grows with the player, as the resonance's Asch does. His control mode is the player's for slot 0.
 - **The story's step** is 3033990 while it is lived (the day of the descent). *3033999 was tried first: in a new game plus the game's own silent scene
   of the tower then ran and changed the map to Luke's room (found with `TOA_RAM_GUARD` on the next map, G+0x3C4).* The guide shows nothing then
-  (`asch_story::active()` in `guide.cpp`); the world-map exit of the landing is taken away.
+  (`story_memory::active()` in `guide.cpp`); the world-map exit of the landing is taken away.
 - **Battles**: a scene asks with 0xF12; it ends and gives the party back, and half a second later the port writes the battle request
   (`*(0x5D780C)`: stage, formation, track) and the mode, as an enemy on the field would (the game's own scenes never start one inside themselves either). No map is entered again after a battle: what follows runs from the map's loop (`Events::looped`, a new hook of script_events).
 - **Balance**: the enemies were made for four at their own level. At the fight's start the port brings each to Asch's level (ratio

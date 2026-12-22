@@ -1,11 +1,16 @@
 # Fork status
 
-Updated 2026-12-21, fifth session in this fork. Upstream base: `f7b111c` (v0.5.0). The map of the documents, features, buttons, switches and tools: [README.md](README.md).
+Updated 2026-12-22, sixth session in this fork. Upstream base: `f7b111c` (v0.5.0). The map of the documents, features, buttons, switches and tools: [README.md](README.md).
 
 ## Resume here
 
 `build/clang/bin/toa.exe` is the newest build (all commits included). **Nothing is half done.** Everything below waits for the owner to play it; what they find comes first, then "Next".
-This session (2026-12-21): Asch's side story at the Radiation Gate (8, finished in the fifth session), the side quest that teaches the resonance and the new events it rests on (6), the resonance's fighter held still (5), the music (7), the concept for
+**Sixth session (2026-12-22): Legretta's side story, "A Bullet for Vandesdelca"** ([legretta-story.md](legretta-story.md)): seven chapters, four battles, two ways to end, played as her; the owner approved the outline and has not
+played it yet. With it: a God-General on the party's side in the player's hands (`battle_guest`, [god-generals.md](god-generals.md)), the memory's host side shared by both stories (`story_memory`), its entry in the journal. What was checked and what
+was not is in legretta-story.md. Failed on the way: her shots went backwards and hit nothing; after an arte joined to a blow she could not attack; the shot's second answer gave the first one's lines (index 1 read as the first thought); the garden took the
+library's scene; the scenes showed Asch's body. The PC goes to sleep after 45 minutes without use: about six hours of that night were lost to it.
+
+Fifth session (2026-12-21): Asch's side story at the Radiation Gate (8, finished in the fifth session), the side quest that teaches the resonance and the new events it rests on (6), the resonance's fighter held still (5), the music (7), the concept for
 elements (Next 0), and the test tools in `tools/` ([README.md](README.md)).
 
 **Study, not a feature: the God-Generals as playable fighters** ([god-generals.md](god-generals.md), 2026-12-21). They have whole movesets and the pad drives them in a prototype that is off by default

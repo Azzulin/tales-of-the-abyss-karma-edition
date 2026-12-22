@@ -14,6 +14,7 @@
 #include <unordered_map>
 
 #include "asch_story.h"
+#include "legretta_story.h"
 #include "mirror_quest.h"
 #include "story_index.h"
 
@@ -344,10 +345,10 @@ public:
     {
         List list;
         const std::vector<Text> &rows = table();
-        constexpr size_t kOwn = 2u; // the port's own quests come first
+        constexpr size_t kOwn = 3u; // the port's own quests come first
         for (size_t r = 0; r < rows.size() + kOwn; ++r)
         {
-            list.push_back(r == 0u ? mirror() : r == 1u ? asch() : one(static_cast<uint16_t>(r - kOwn), rows[r - kOwn]));
+            list.push_back(r == 0u ? mirror() : r == 1u ? asch() : r == 2u ? legretta() : one(static_cast<uint16_t>(r - kOwn), rows[r - kOwn]));
             if (Quest &q = list.back(); q.until != 0u)
             {
                 for (uint32_t s = m_state.step; s < q.until && q.left < 999u; ++q.left)
@@ -407,6 +408,28 @@ private:
             q.status = Status::Open;
             q.last = true;
             q.where.push_back(Where{asch_story::kSheridanMap, story_index::Talk, static_cast<uint16_t>(asch_story::kLog)});
+        }
+        return q;
+    }
+
+    // And of Legretta, before the game (legretta_story.cpp): the same.
+    Quest legretta() const
+    {
+        static constexpr const char *kAbout = "Behind the lid of Tear's pendant is another sheet in Legretta's hand, addressed to no one. It tells how "
+                                              "Giselle Oslo came to Van Grants to kill him, and what became of the bullet.";
+        static const Text sheet = {0u, 0u, 0u, "A Bullet for Vandesdelca", "A memory of Legretta's (played as Legretta)",
+                                   "Speak with Tear among the selenias, in Yulia City's garden.", kAbout};
+        Quest q;
+        q.text = &sheet;
+        if (isSet(legretta_story::kSeen))
+            q.status = Status::Done;
+        else if (m_state.step < legretta_story::kFirstStep || !isSet(legretta_story::kLetterRead)) // the letter itself comes first
+            q.status = Status::Later;
+        else
+        {
+            q.status = Status::Open;
+            q.last = true;
+            q.where.push_back(Where{legretta_story::kGardenMap, story_index::Talk, static_cast<uint16_t>(legretta_story::kSheet)});
         }
         return q;
     }

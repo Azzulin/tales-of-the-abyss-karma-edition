@@ -92,3 +92,19 @@ every move by itself; `TOA_PLAY_ALLY=1` the trial on the party's side. Attack an
 
 Recommended order: solve 1 with **Sync** (the best moveset), then his series of blows and his numbers, play it by hand, and only then the other generals and the arena around them.
 A is a by-product that can ship first. D fits well after B: the memories of each general, as in "The Sword at the Radiation Gate".
+
+## On the party's side: done for Legretta (2026-12-22, `src/battle_guest.*`)
+
+Used by [legretta-story.md](legretta-story.md). "What is missing" 1 to 4 above are solved for her; the others need their own table of moves.
+
+- The battle is loaded with her as an enemy (a formation of the port's, at most 4 kinds and 8 fighters). As it opens she leaves the enemies' order (B+0x229A) for the party's (B+0x2292), takes the side, record, id, place and strength of the member who
+  leads, who is parked as the roster parks its reserves. At the end everything goes back, for the game frees by those lists.
+- **Her shots hit nothing** at first: for the party's side the game takes a shot's data from the actor's +0x29B4 and +0x29B0, which an enemy's move leaves at 0 (0x690A28, 0x69CCB8). They are filled from her own file (`ownShots`).
+- **She fired backwards**: an enemy's move expects its AI to have turned it. `face` does it at each move.
+- The party's code took circle up in the middle of a blow and made Luke's arte of it: the attack and arte masks (B+0x22B0) are 0 while she fights, the port reads the pad.
+- **Joining blows**: an arte cuts an attack short once it has hit, and any move cuts the long rest after another. *0x658340 leaves the actor in the blow's state (+4 = 7) with nothing under way: no move started again until someone hit her. The state is set to 1 after it.*
+- Artes cost 16 TP (spells their own), each blow that lands gives 2; casting runs three times as fast as an enemy's.
+- **Portraits**: her file has a face of 32x32 for the announcement of artes (offset at word 248). It is enlarged into the HUD's sheet as the game unpacks it (hook on 0x335100). The HUD goes by the actor's id: hers is Asch's (Luke's pictures), an ally's 3 (Jade's).
+  The announcement itself still shows the face of that id.
+- An ally (Van, 281) keeps his enemy's AI, HP and artes.
+- Not checked: overlimit, chaining in the air, items on her, two players.
