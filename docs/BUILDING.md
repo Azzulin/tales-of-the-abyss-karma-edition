@@ -57,6 +57,25 @@ cmake -S . -B build -DTOA_OPTIMIZE_MAX_KB=0
 build.bat
 ```
 
+### With clang-cl on Windows
+
+How this fork is built and packaged: about 32 minutes for the whole build on an 8-thread laptop, against hours with MSVC, and the game
+runs faster. Besides the requirements above it needs Ninja (Visual Studio's component "C++ CMake tools for Windows"
+has it, or `winget install Ninja-build.Ninja`) and LLVM 23.1.3 for Windows
+([clang+llvm-23.1.3-x86_64-pc-windows-msvc.tar.xz](https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.3/clang%2Bllvm-23.1.3-x86_64-pc-windows-msvc.tar.xz),
+900 MB) unpacked in `build\toolchain\`, or anywhere with `TOA_LLVM_ROOT` set to its folder. Keep the path to the
+repository short.
+
+```
+set DISC=D:\path\to\image.iso
+build.bat generate                      :: disc files and recompile (about 9 minutes)
+set JOBS=8
+tools\clang_build_windows.bat           :: build\clang\bin\toa.exe and toa_launcher.exe
+```
+
+`powershell -ExecutionPolicy Bypass -File tools\package_release.ps1 -Version <x.y.z-fork.n> -Bin build\clang\bin -SourceUrl <url>`
+then writes the package for players, `dist\TalesOfTheAbyss-<version>-win.zip`; the version needs its section in `CHANGELOG.md`.
+
 ### The Japanese release
 
 The Japanese disc (SLPS-25586) builds to its own program, `toa_jp`, in its own folders: `disc-jp`, `build-jp` and

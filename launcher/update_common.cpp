@@ -25,7 +25,8 @@
 
 namespace update
 {
-    const char *const kRepo = "LostTheCodeInside/tales-of-the-abyss-rebirth-pc";
+    // This fork's own repository: upstream's releases would replace toa.exe by a game without the fork's additions.
+    const char *const kRepo = "Azzulin/toa-rebirth";
 
     namespace
     {

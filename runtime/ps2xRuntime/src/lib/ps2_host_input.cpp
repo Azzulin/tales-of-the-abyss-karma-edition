@@ -1400,7 +1400,8 @@ namespace ps2_host_input
             {"SmallMotorScale", "1"},
         };
         const std::string sdl = "SDL-" + std::to_string(pad) + "/";
-        // Player 1 also has the keyboard: face buttons on the arrow keys, left stick on WASD (2026-10-12 defaults).
+        // Player 1 also has the keyboard: face buttons on the arrow keys, left stick on WASD (2026-10-12 defaults),
+        // d-pad on IJKL (this fork: the reserve is chosen with it in battle).
         const bool keyboard = pad == 0u;
         auto add = [&](const char *key, const char *keyboardBinding, const char *padElement)
         {
@@ -1408,10 +1409,10 @@ namespace ps2_host_input
                 settings.emplace_back(key, keyboardBinding);
             settings.emplace_back(key, sdl + padElement);
         };
-        add("Up", nullptr, "DPadUp");
-        add("Right", nullptr, "DPadRight");
-        add("Down", nullptr, "DPadDown");
-        add("Left", nullptr, "DPadLeft");
+        add("Up", "Keyboard/I", "DPadUp");
+        add("Right", "Keyboard/L", "DPadRight");
+        add("Down", "Keyboard/K", "DPadDown");
+        add("Left", "Keyboard/J", "DPadLeft");
         add("Triangle", "Keyboard/Up", "FaceNorth");
         add("Circle", "Keyboard/Right", "FaceEast");
         add("Cross", "Keyboard/Down", "FaceSouth");

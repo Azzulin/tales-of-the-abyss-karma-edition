@@ -231,10 +231,10 @@ namespace toa::config
         {
             // runtime/ps2xRuntime/src/lib/ps2_host_input.cpp defaultPadSettings(0): the keyboard and SDL pad 0.
             std::vector<std::pair<std::string, std::string>> list{
-                {"Up", "SDL-0/DPadUp"},
-                {"Right", "SDL-0/DPadRight"},
-                {"Down", "SDL-0/DPadDown"},
-                {"Left", "SDL-0/DPadLeft"},
+                {"Up", "Keyboard/I;SDL-0/DPadUp"},
+                {"Right", "Keyboard/L;SDL-0/DPadRight"},
+                {"Down", "Keyboard/K;SDL-0/DPadDown"},
+                {"Left", "Keyboard/J;SDL-0/DPadLeft"},
                 {"Triangle", "Keyboard/Up;SDL-0/FaceNorth"},
                 {"Circle", "Keyboard/Right;SDL-0/FaceEast"},
                 {"Cross", "Keyboard/Down;SDL-0/FaceSouth"},

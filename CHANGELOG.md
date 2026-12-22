@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.5.0-fork.1 - 2026-12-22
+
+The first test version of this fork, on upstream's 0.5.0. For the USA disc (undubbed images too), on Windows.
+
+### Added
+- The whole party in every battle: L2 stops the fight, left, down or right brings a reserve in, up picks who leaves.
+- Free run in battle on the left stick, without holding L2 and without the Free Run skill.
+- Mirror Resonance, an arte of Luke's (R3 in battle), and the side quest that teaches it, "The other half of the note".
+- Two side stories played as other characters: "The Sword at the Radiation Gate" and "A Bullet for Vandesdelca".
+- Markers for the story's next place and for side quests, and a journal (L3) with what is open, done or missed.
+- Your own choice of music, from the game's tracks and your own MP3, Ogg, FLAC and WAV files.
+- The Karma Edition title screen (F1 or [Game] KarmaTitle = 0 for the game's own).
+
+### Changed
+- The launcher does not look for updates: the original project's releases would replace this fork's game.
+- The Visual C++ runtime comes with the package.
+
 ## 0.5.0 - 2026-12-15
 
 ### Added

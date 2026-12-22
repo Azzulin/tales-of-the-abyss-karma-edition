@@ -136,10 +136,18 @@ Everything else is in the [changelog](CHANGELOG.md).
 
 ## Getting started
 
-This fork has no releases: it is built from source, from your own disc image ([Building](#building)). Then:
+**From a test package** (`TalesOfTheAbyss-<version>-win.zip`, made with `tools/package_release.ps1`):
 
-1. Run the launcher (`toa_launcher.exe`) and choose your disc image.
-2. Press **Play**.
+1. Unzip it into a new folder you can write to (not Program Files, not over upstream's version).
+2. Run `toa_launcher.exe` and choose your disc image of the USA release (undubbed images work too).
+3. Press **Play**. Buttons and what is new: [docs/PLAYING.md](docs/PLAYING.md).
+
+It needs Windows 10/11 64-bit, a Vulkan graphics card and the Microsoft Edge WebView2 Runtime (part of Windows 11). The
+Visual C++ runtime is in the package. There is no package for Linux or macOS.
+
+**From source**, with your own disc image: [Building](#building). Then the same launcher, `build\clang\bin\toa_launcher.exe`.
+
+The launcher of this fork does not update itself: upstream's releases would replace the fork's game.
 
 Upstream's [releases](https://github.com/LostTheCodeInside/tales-of-the-abyss-rebirth-pc/releases) are the way to play
 the port without this fork's additions. What they need:
@@ -175,8 +183,8 @@ Next to the game, in `savedata`. The launcher's Saves page backs them up.
 
 The build recompiles the game from your own disc image, so nothing builds without it. Visual Studio 2022, CMake and
 Python 3: [docs/BUILDING.md](docs/BUILDING.md).
-This fork also builds from an undubbed image of the USA disc, and with clang-cl on Windows
-(`cmake/toolchain-clang-cl-windows.cmake`); how it is built and tested here: [docs/fork/STATUS.md](docs/fork/STATUS.md).
+This fork also builds from an undubbed image of the USA disc, and with clang-cl on Windows, which is much quicker and
+is how its packages are made ([With clang-cl on Windows](docs/BUILDING.md#with-clang-cl-on-windows)).
 
 ## Legal notice
 

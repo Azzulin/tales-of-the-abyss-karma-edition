@@ -21,19 +21,21 @@ $dist = Join-Path $root "dist"
 $name = "TalesOfTheAbyss-$Version-win"
 $stage = Join-Path $dist $name
 
-$binFiles = "toa.exe", "toa_jp.exe", "toa_launcher.exe", "SDL3.dll", "pcsx2gs.dll" # toa_jp.exe: the Japanese release
+$binFiles = @("toa.exe", "toa_launcher.exe", "SDL3.dll", "pcsx2gs.dll")
+if (Test-Path (Join-Path $Bin "toa_jp.exe") -PathType Leaf) { $binFiles += "toa_jp.exe" } # the Japanese release, when it was built
 foreach ($b in $binFiles) { if (-not (Test-Path (Join-Path $Bin $b) -PathType Leaf)) { throw "missing $Bin\$b" } }
 # The launcher's updater refuses a package whose CHANGELOG.md does not name the release's version first.
 if (-not (Select-String -Path (Join-Path $root "CHANGELOG.md") -Pattern "^## $([regex]::Escape($Version))\b" -Quiet)) {
     throw "CHANGELOG.md has no '## $Version' section (rename '## Unreleased')"
 }
 
-# the launcher must carry the real public key (not the placeholder), and the packaged toa_launcher.exe must be the
-# one built with it: a release whose launcher can't check later updates is refused here, before anything is written
+# the packaged toa_launcher.exe must be the one built with launcher\release_key.inc. This fork's is the placeholder (all
+# zero): its launcher does not update itself, and the package is neither signed nor given an update manifest. With a real
+# key (tools\release_key.ps1) both are made.
 $inc = Join-Path (Split-Path $PSScriptRoot) "launcher\release_key.inc"
 $pub = [byte[]]([regex]::Matches(((Get-Content $inc -Raw) -replace '(?m)//.*$', ''), "0x([0-9A-Fa-f]{2})") | ForEach-Object { [Convert]::ToByte($_.Groups[1].Value, 16) })
 if ($pub.Length -ne 72 -or [Text.Encoding]::ASCII.GetString($pub, 0, 4) -ne "ECS1") { throw "launcher\release_key.inc does not hold a 72-byte public key" }
-if (-not ($pub[8..71] | Where-Object { $_ -ne 0 })) { throw "launcher\release_key.inc is the placeholder: run tools\release_key.ps1 and rebuild the launcher" }
+$signed = [bool]($pub[8..71] | Where-Object { $_ -ne 0 })
 $exeHex = [BitConverter]::ToString([IO.File]::ReadAllBytes((Join-Path $Bin "toa_launcher.exe")))
 if ($exeHex.IndexOf([BitConverter]::ToString($pub), [StringComparison]::Ordinal) -lt 0) {
     throw "$Bin\toa_launcher.exe was not built with the key in launcher\release_key.inc: rebuild it"
@@ -46,9 +48,17 @@ foreach ($b in $binFiles) {
     if ($leak.Success) { throw "$b holds a build machine path: $($leak.Value)" }
 }
 
+# The Visual C++ runtime next to the programs, so a PC without the Redistributable starts them too (Microsoft allows
+# shipping these files with a program). From the newest installed Visual Studio 2022.
+$vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
+$vs = & $vswhere -products * -version "[17.0,18.0)" -latest -property installationPath
+$crt = Get-ChildItem (Join-Path $vs "VC\Redist\MSVC\*\x64\Microsoft.VC143.CRT") -Directory | Sort-Object { [version]$_.Parent.Parent.Name } | Select-Object -Last 1
+if (-not $crt) { throw "no Visual C++ runtime under $vs\VC\Redist" }
+
 # stage: published path -> source
 $map = [ordered]@{}
 foreach ($b in $binFiles) { $map[$b] = Join-Path $Bin $b }
+foreach ($b in "msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll") { $map[$b] = Join-Path $crt.FullName $b }
 $map["CHANGELOG.md"] = Join-Path $root "CHANGELOG.md"
 $map["launcher-ui\CHANGELOG.md"] = Join-Path $root "CHANGELOG.md"
 $map["LICENSE"] = Join-Path $root "LICENSE"
@@ -66,7 +76,7 @@ foreach ($rel in $map.Keys) {
     New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null
     Copy-Item -LiteralPath $map[$rel] $dst
 }
-$readme = (Get-Content (Join-Path $PSScriptRoot "release\README.txt") -Raw).Replace("{VERSION}", $Version).Replace("{SOURCE}", $SourceUrl)
+$readme = (Get-Content (Join-Path $PSScriptRoot "release\README-fork.txt") -Raw).Replace("{VERSION}", $Version).Replace("{SOURCE}", $SourceUrl)
 [IO.File]::WriteAllText((Join-Path $stage "README.txt"), ($readme -replace "\r?\n", "`r`n"), (New-Object Text.UTF8Encoding $false))
 
 # exactly these files, nothing else; never a debug file, setting, save or disc file
@@ -90,6 +100,15 @@ try {
     }
 } finally { $archive.Dispose() }
 Move-Item $tmp $zip -Force
+
+if (-not $signed) {
+    Remove-Item $stage -Recurse -Force
+    $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+    [IO.File]::WriteAllText((Join-Path $dist "SHA256SUMS.txt"), "$hash  $name.zip`n", (New-Object Text.UTF8Encoding $false))
+    "{0}  {1:N1} MB, {2} files, not signed (no release key: installed by hand)" -f $zip, ((Get-Item $zip).Length / 1MB), $actual.Count
+    "SHA-256  $hash"
+    return
+}
 
 # update-manifest.txt: "<sha256>  <path>" for every file but the shader cache (an update keeps the player's), '/' paths
 $manifest = Join-Path $dist "update-manifest.txt"
