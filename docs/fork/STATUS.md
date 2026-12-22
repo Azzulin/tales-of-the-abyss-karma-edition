@@ -10,9 +10,9 @@ Updated 2026-12-22, seventh session in this fork. Upstream base: `f7b111c` (v0.5
 Fixed for it: the launcher offered upstream's signed releases, whose install would have replaced the fork's `toa.exe` (`launcher/release_key.inc` is the placeholder now: no
 updates); the Visual C++ runtime was needed and not said (it is in the package); the package script asked for `toa_jp.exe` and upstream's key; `tools/clang_build_windows.bat`
 had this PC's folders in it (it looks for Visual Studio, Ninja and LLVM now); the d-pad had no keys, so nobody could choose a reserve without a pad (I J K L now).
-**A crash fixed**: the game closed by itself (0xC0000409, 5 of 5 starts) when the markers were first drawn after a save was loaded at 120 fps. The first overlay makes the swapchain again in the
+**A crash fixed**: the game closed by itself (0xC0000409, 4 of 4 starts) when the markers were first drawn after a save was loaded at 120 fps. The first overlay makes the swapchain again in the
 middle of a frame's shows, which stops the show thread and empties `warpShowPredict()`; `gs_native_frame_rate.cpp` then called it (`std::bad_function_call` on the GS thread, no message in the log). Upstream's issue 14
-(alt-tab, a new window size), fixed later there; the same check is here now. After it: the same start 4 times, and 14 sizes, minimizes and restores of the window in one run.
+(alt-tab, a new window size), fixed later there; the same check is here now. After it: the same start 3 times, and 14 sizes, minimizes and restores of the window in one run.
 Scale and FrameRate `auto` are 1x and 60 on a graphics card that is part of the processor (`Device::integrated`); the launcher's Settings still name the monitor's values.
 Measured with the PC idle, 14 s of walking in the save's room, defaults: RTX 3050 laptop, 3x, 119.9 pictures a second, 8.33 ms apart (p99 8.43, longest 9.1, from `PS2X_WARP_SHOW_STAMPS`);
 Intel UHD (i5-11400H), 60.1 a second, none over 20 ms. Before the change the Intel card made 5 a second of the title at 3x. No battle was measured on it. `PS2X_FRAME_TIMES` rows above 60 fps are the posts to the show
