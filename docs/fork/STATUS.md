@@ -11,8 +11,10 @@ Checked with `play_plan.py` in a copy: all off (the log has nothing of the fork 
 fight at stage 4 (fought, won, the story goes on); `Music = 0` (the journal has no Music page); the launcher's switches driven in its page, `toa.ini` read after each; the panel's row writes the key.
 both stories, the quest and the title off together (`TOA_ASCH_TEST=6` starts nothing).
 Not checked: each story off alone, the Linux launcher. The extended memory (96 MB) and the picture and sound fixes have no switch: invisible, and save states carry the memory.
-Misled: a pad FIFO command cannot close the journal, because the game stands still behind it. The journal opened within seconds of a load shows 0 side quests
-(they are counted on a thread; `karma.1` does it too): small, still to be fixed.
+Misled: a pad FIFO command cannot close the journal, because the game stands still behind it.
+**Then the journal's "0 side quests"** (`v0.5.0-karma.3`): the counting takes 7.7 s at step 3031080 and 12.0 s at 3000040, on a thread; the journal drew the view of the frame it was opened in, and the game, which
+renews the view, stands still behind it. It asks `side_quests::get()` itself now and shows "..." until there is a list; the thread waits for the index (a first start), and a game with an earlier step
+drops the list of the one before. Checked: the old build at 0 after 14 s, the new one at 21, 28, 15, 7; without `guide.idx`; after a step back ("...", then the count in the log). Not done: a faster count.
 
 **Eighth session (2026-12-22): published as *Tales of the Abyss Karma Edition***, asked for by the owner: the repository is public under its new name
 (`Azzulin/tales-of-the-abyss-karma-edition`, before: `toa-rebirth`, which GitHub redirects), with the release `v0.5.0-karma.1`. The name is in the launcher, the windows' titles, the program's

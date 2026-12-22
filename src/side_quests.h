@@ -64,7 +64,8 @@ struct Quest
 };
 using List = std::vector<Quest>;
 
-// Any thread. The list for this state is made on a thread of its own; get() has the newest one.
+// Any thread. The list for this state is made on a thread of its own; get() has the newest one, null until the first
+// of this game is made (some seconds).
 void update(const State &state);
 std::shared_ptr<const List> get();
 } // namespace toa::side_quests

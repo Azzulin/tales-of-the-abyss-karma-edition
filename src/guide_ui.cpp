@@ -302,9 +302,11 @@ std::vector<Block> sidePage(size_t page, const side_quests::List *sides)
     return out;
 }
 
-size_t countOf(const side_quests::List *sides, side_quests::Status status)
+std::string countOf(const side_quests::List *sides, side_quests::Status status)
 {
-    return sides ? static_cast<size_t>(std::count_if(sides->begin(), sides->end(), [&](const side_quests::Quest &q) { return q.status == status; })) : 0u;
+    if (!sides) // still being counted
+        return "...";
+    return std::to_string(std::count_if(sides->begin(), sides->end(), [&](const side_quests::Quest &q) { return q.status == status; }));
 }
 
 // Cut at a letter's end, with dots, to fit.
@@ -439,9 +441,9 @@ void drawJournal(ImDrawList &list, const Picture &p, const Story &story, const s
             list.AddRectFilled(ImVec2(x + 30.0f * u, ry), ImVec2(split - 14.0f * u, ry + rowH - 4.0f * u), fade(special ? tint : kFrame, a), 5.0f * u);
         using side_quests::Status;
         std::string name = i == 0u   ? "What is next"
-                           : i == 1u ? "Side quests: open  (" + std::to_string(countOf(sides, Status::Open)) + ")"
-                           : i == 2u ? "Side quests: not ready  (" + std::to_string(countOf(sides, Status::Unready)) + ")"
-                           : i == 3u ? "Side quests: done, missed  (" + std::to_string(countOf(sides, Status::Done)) + ", " + std::to_string(countOf(sides, Status::Missed)) + ")"
+                           : i == 1u ? "Side quests: open  (" + countOf(sides, Status::Open) + ")"
+                           : i == 2u ? "Side quests: not ready  (" + countOf(sides, Status::Unready) + ")"
+                           : i == 3u ? "Side quests: done, missed  (" + countOf(sides, Status::Done) + ", " + countOf(sides, Status::Missed) + ")"
                            : i == musicPage() ? "Music"
                                      : story.chapters[story.chapters.size() + pageCount() - 1u - i].title;
         float size = 27.0f * u;
@@ -466,7 +468,7 @@ void drawJournal(ImDrawList &list, const Picture &p, const Story &story, const s
     std::vector<Block> page;
     if (row == 0u)
     {
-        const std::string objective = !story.objective.empty() ? story.objective : story.known ? "The story goes on by itself" : "Reading the story's scripts...";
+        const std::string objective = !story.objective.empty() ? story.objective : story.known ? "The story goes on by itself" : "Reading the story's scripts. Close the journal and open it again in a few seconds.";
         const ImVec2 s = sizeOf(objective, 38.0f * u, tw);
         text(list, 38.0f * u, ImVec2(tx, ty), fade(kGreen, a), objective, false, tw);
         ty += s.y + 14.0f * u;
@@ -777,7 +779,10 @@ void draw(ImDrawList &list, float width, float height)
     if (markers && !g_journal.open)
         drawTold(list, p, *g_now.story, g_now.roaming);
     if (g_shown > 0.0f)
-        drawJournal(list, p, *g_now.story, g_now.sides.get());
+    {
+        const std::shared_ptr<const side_quests::List> newest = side_quests::get(); // the view stands still with the game: not its own
+        drawJournal(list, p, *g_now.story, newest.get());
+    }
 }
 } // namespace
 

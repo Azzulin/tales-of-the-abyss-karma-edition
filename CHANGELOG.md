@@ -2,6 +2,12 @@
 
 The versions named `karma` are Karma Edition's; the others are those of Tales of the Abyss: Rebirth PC, which it is based on.
 
+## 0.5.0-karma.3 - 2026-12-22
+
+### Fixed
+- The journal, opened soon after loading a game, said there were 0 side quests for as long as it stayed open. It shows "..."
+  while they are counted (about 8 to 12 seconds after loading) and then the numbers, without closing it.
+
 ## 0.5.0-karma.2 - 2026-12-22
 
 ### Added

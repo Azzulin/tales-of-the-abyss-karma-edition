@@ -648,6 +648,7 @@ std::condition_variable g_wake;
 std::optional<State> g_next;
 State g_made;
 std::shared_ptr<const List> g_list;
+uint32_t g_game = 0u; // counts the games: a list begun in the one before is not shown in this one
 bool g_running = false;
 
 void work()
@@ -658,15 +659,21 @@ void work()
     while (true)
     {
         State state;
+        uint32_t game = 0u;
         {
             std::unique_lock<std::mutex> lock(g_mutex);
             g_wake.wait(lock, [] { return g_next.has_value(); });
-            state = std::move(*g_next);
-            g_next.reset();
         }
-        const Index *index = story_index::get();
-        if (!index)
-            continue;
+        // The game may stand still by now (the journal is open) and not ask again: wait for the index here.
+        const Index *index = nullptr;
+        while (!(index = story_index::get()))
+            std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        {
+            const std::lock_guard<std::mutex> lock(g_mutex);
+            state = std::move(*g_next); // the newest; only this thread takes it
+            g_next.reset();
+            game = g_game;
+        }
         const auto begin = std::chrono::steady_clock::now();
         auto list = std::make_shared<List>(Finder(*index, state).all());
         static const bool log = [] { const char *v = std::getenv("TOA_GUIDE_LOG"); return v && *v == '1'; }();
@@ -684,7 +691,8 @@ void work()
             }
         }
         const std::lock_guard<std::mutex> lock(g_mutex);
-        g_list = std::move(list);
+        if (game == g_game)
+            g_list = std::move(list);
     }
 }
 } // namespace
@@ -692,8 +700,10 @@ void work()
 void update(const State &state)
 {
     const std::lock_guard<std::mutex> lock(g_mutex);
-    if (!story_index::get() || state.same(g_made))
+    if (state.same(g_made))
         return;
+    if (state.step < g_made.step) // the story only goes on: another game was loaded or begun
+        g_list = nullptr, ++g_game;
     g_made = state;
     g_next = state;
     if (!g_running)
