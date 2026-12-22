@@ -97,7 +97,7 @@ if(NOT EXISTS "${TOA_GENERATED_DIR}/ee_native/ee_native_gen.inc")
     message(FATAL_ERROR "generated/ee_native/ee_native_gen.inc is missing: run build.bat (or tools/generate.sh) "
                         "again; it writes generated/ from your disc")
 endif()
-add_executable(toa main.cpp elf_digest.cpp overlays.cpp hle.cpp status.cpp ee_native.cpp se_bank_guard.cpp save_thumb.cpp se_bank_ready.cpp wm_music.cpp fast_load.cpp title_scene.cpp battle_panels.cpp battle_free_run.cpp battle_general.cpp extended_ram.cpp battle_files.cpp battle_roster.cpp script_events.cpp mirror_quest.cpp asch_story.cpp music_deck.cpp music_source.cpp music_player.cpp story_index.cpp side_quests.cpp guide.cpp ram_guard.cpp undub_talk.cpp state_image.cpp skip_intro.cpp field60.cpp cheats.cpp cpu_check.cpp
+add_executable(toa main.cpp elf_digest.cpp overlays.cpp hle.cpp status.cpp ee_native.cpp se_bank_guard.cpp save_thumb.cpp se_bank_ready.cpp wm_music.cpp fast_load.cpp title_scene.cpp battle_panels.cpp battle_free_run.cpp battle_general.cpp battle_guest.cpp extended_ram.cpp battle_files.cpp battle_roster.cpp script_events.cpp mirror_quest.cpp asch_story.cpp legretta_story.cpp story_memory.cpp music_deck.cpp music_source.cpp music_player.cpp story_index.cpp side_quests.cpp guide.cpp ram_guard.cpp undub_talk.cpp state_image.cpp skip_intro.cpp field60.cpp cheats.cpp cpu_check.cpp
     overlay/port_overlay.cpp overlay/panel_raster.cpp)
 # The in-game settings panel (overlay-1212) writes toa.ini with the launcher's allowlist: the same source in both.
 target_sources(toa PRIVATE "${CMAKE_SOURCE_DIR}/launcher/config.cpp")

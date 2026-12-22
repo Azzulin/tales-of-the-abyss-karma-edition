@@ -1487,7 +1487,13 @@ bool bind(uint32_t address, PS2Runtime::RecompiledFunction fn, PS2Runtime::Recom
     g_ps2RecompiledFunctionTable_btl[(address - base) >> 2] = fn;
     return true;
 }
+bool g_on = false;
 } // namespace
+
+bool ready() { return g_on; }
+void parkFighter(uint8_t *rdram, uint32_t index) { g_rdram = rdram, park(battle(), index); }
+void unparkFighter(uint8_t *rdram, uint32_t index) { g_rdram = rdram, unpark(battle(), index); }
+void followFighter(uint8_t *rdram, uint32_t slot, uint32_t from, uint32_t to) { g_rdram = rdram, follow(battle(), slot, from, to); }
 
 void install(PS2Runtime &runtime)
 {
@@ -1526,12 +1532,17 @@ void install(PS2Runtime &runtime)
         ok = ok && btl(a);
     ok = ok && runtime.replaceFunction(kMalloc, &allocate) && runtime.replaceFunction(kUnload, &unload);
     ok = ok && bind(kFrame, &frame, g_frame) && bind(kTeardown, &teardown, g_teardown) && bind(kFind, &find, g_find) && bind(kPauseList, &pauseList, g_pauseList) && bind(kPauseSign, &pauseSign, g_pauseSign) && bind(kDecide, &decide, g_decide);
+    g_on = ok;
     std::fprintf(stderr, ok ? "[roster] on: the whole party in every battle; a swap every %.1f s\n" : "[roster] functions missing: off\n", g_interval / 60.0);
 }
 #else
 } // namespace toa::battle_roster
 namespace toa::battle_roster
 {
+bool ready() { return false; }
+void parkFighter(uint8_t *, uint32_t) {}
+void unparkFighter(uint8_t *, uint32_t) {}
+void followFighter(uint8_t *, uint32_t, uint32_t, uint32_t) {}
 void install(PS2Runtime &) {}
 #endif
 } // namespace toa::battle_roster

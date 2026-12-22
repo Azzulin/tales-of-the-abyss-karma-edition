@@ -1,5 +1,6 @@
 #pragma once
 #include <climits>
+#include <cmath>
 #include <cstdint>
 #include <set>
 
@@ -91,6 +92,7 @@ struct Scene : Function
     static Value name(int32_t who) { return who == kMieu ? se::library(0u, {8003}) : se::library(192u, {who}); }
     void say(int32_t who, const char *text) { command(0x434u, {0, 0, who == kMieu ? 3 : 0, who, name(who), text}), closed(); }
     void sayAs(int32_t who, const char *shown, const char *text) { command(0x434u, {0, 0, 3, who, shown, text}), closed(); } // someone not of the party
+    void thinkAs(const char *shown, const char *text) { command(0x453u, {0, 1, 1, shown, text}), closed(); }
     void think(const char *text, int32_t who = kLuke) { command(0x453u, {0, 1, 1, name(who), text}), closed(); }
     void voice(int32_t who, const char *text) { command(0x453u, {0, 7, 6, name(who), text}), closed(); } // in the other's head
     void lorelei(const char *text) { command(0x453u, {0, 0, 6, "", text}), closed(); }                  // as the game's own
@@ -132,4 +134,17 @@ struct Scene : Function
         command(0x482u, {0, 110, 120});
     }
 };
+
+struct Shot // a camera
+{
+    double x, y, z, down, facing;
+};
+inline void shot(Scene &s, const Shot &c, int32_t frames = 1) { s.camera(c.x, c.y, c.z, c.down, c.facing, frames); }
+// A camera that looks at someone standing at x, y, z: from which side of them (degrees, as a facing), how far, how high over their feet, and
+// the height it looks at (someone is about 170 high; the picture shows about 0.42 of the distance, top to bottom).
+inline Shot from(double x, double y, double z, double side, double far, double high = 150, double look = 130)
+{
+    const double a = side * 3.14159265358979 / 180.0;
+    return {x + far * std::sin(a), y + high, z + far * std::cos(a), std::atan2(high - look, far) * 180.0 / 3.14159265358979, side + 180.0};
+}
 } // namespace toa::script_scene

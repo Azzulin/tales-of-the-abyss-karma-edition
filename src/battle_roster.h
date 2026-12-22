@@ -57,5 +57,12 @@ View view();
 void showLight(const Resonance &light);
 Resonance sceneLight(); // any thread
 
+// For another module's fighters (battle_general.cpp): an actor out of the update lists, and back in them. Only while the roster is on.
+bool ready();
+void parkFighter(uint8_t *rdram, uint32_t index);
+void unparkFighter(uint8_t *rdram, uint32_t index);
+// Whoever points at the fighter in this party slot points at the other one from now on.
+void followFighter(uint8_t *rdram, uint32_t slot, uint32_t from, uint32_t to);
+
 void install(PS2Runtime &runtime);
 } // namespace toa::battle_roster

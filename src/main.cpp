@@ -74,10 +74,13 @@
 #include "battle_panels.h"
 #include "battle_free_run.h"
 #include "battle_general.h"
+#include "battle_guest.h"
 #include "extended_ram.h"
 #include "battle_roster.h"
 #include "guide.h"
 #include "asch_story.h"
+#include "legretta_story.h"
+#include "story_memory.h"
 #include "mirror_quest.h"
 #include "music_player.h"
 #include "script_events.h"
@@ -1178,6 +1181,7 @@ int main(int argc, char *argv[])
         toa::battle_free_run::install(runtime); // battle: the left stick runs freely, the d-pad keeps the line
         toa::battle_general::install(runtime);    // study: the player holds an enemy fighter (docs/fork/god-generals.md)
         toa::battle_roster::install(runtime);   // battle: the whole party present, reserves swapped in at once (docs/fork/battle-roster.md)
+        toa::battle_guest::install(runtime);     // battle: a God-General in the player's hands, for the side stories (docs/fork/god-generals.md)
         toa::title_scene::install(runtime); // the Karma Edition title screen; after fast_load, whose map load it wraps
         toa::undub_talk::install(runtime); // undubbed image: the skits' talk keeps its voice
         toa::state_image::install(runtime); // a save state of another disc image is refused, not loaded
@@ -1193,8 +1197,10 @@ int main(int argc, char *argv[])
         toa::battle_panels::install(runtime, toa::widescreen::detail::g_k); // battle panels off the side bands
         // Cheats (cheats-1211): toa.ini [Cheats] (the launcher's Cheats page) or PS2X_PNACH; nothing when neither is set.
         const auto cheatsSection = settings.find("Cheats");
-        toa::asch_story::install(runtime);    // the side story of Asch at the Radiation Gate (docs/fork/asch-story.md)
+        toa::asch_story::install();            // the side story of Asch at the Radiation Gate (docs/fork/asch-story.md)
+        toa::legretta_story::install();        // the side story of Legretta, "A Bullet for Vandesdelca" (docs/fork/legretta-story.md)
         toa::mirror_quest::install(runtime);  // Luke's side quest for "Mirror Resonance" (docs/fork/mirror-quest.md)
+        toa::story_memory::install(runtime);  // the port's side of the side stories lived as memories (docs/fork/asch-story.md)
         toa::script_events::install(runtime); // new events in the game's maps (docs/fork/script-events.md)
         toa::guide::install(runtime, dataDir); // the story's next place and the journal; after field60, whose frame hook it wraps
         toa::music_player::install(runtime, dataDir); // the player's own choice of music (docs/fork/music-player.md); outermost on the frame: its call may be interrupted

@@ -12,10 +12,10 @@
 #include <queue>
 #include <set>
 
-#include "asch_story.h"
 #include "ps2_runtime.h"
 #include "ps2_runtime_macros.h"
 #include "story_index.h"
+#include "story_memory.h"
 
 extern const uint32_t g_ps2RecompiledFunctionTableBase_field;
 extern const uint32_t g_ps2RecompiledFunctionTableEnd_field;
@@ -458,8 +458,8 @@ void update()
     ++g_sinceWorld;
     const uint32_t G = r32(kGamePtr), mode = pointer(G) ? r32(G + 0x3ACu) & 0xFFu : 0u, step = storyStep();
     View v;
-    // Nothing of the story while Asch's memory is lived: its step is of another day (asch_story.cpp).
-    const bool told = step >= 1001000u && step < 5000000u && (mode == kModeField || mode == kModeWorld || mode == 8u) && !asch_story::active();
+    // Nothing of the story while a side story's memory is lived: its step is of another day (story_memory.cpp).
+    const bool told = step >= 1001000u && step < 5000000u && (mode == kModeField || mode == kModeWorld || mode == 8u) && !story_memory::active();
     if (told && !g_started && pointer(r32(kMapNames)))
     {
         g_started = true;
