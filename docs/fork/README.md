@@ -41,6 +41,7 @@ Ideas put aside: [fof-design.md](fof-design.md) (elements for the melee fighters
 | `TOA_MUSIC=0`, `TOA_MUSIC_LOG=1`, `TOA_MUSIC_FILE=file` | the music; another file than the player's `music.ini` |
 | `TOA_EVENTS_LOG=1` | new events in the maps |
 | `TOA_ASCH_TEST=N`, `TOA_ASCH_FIGHT=win` or `lose`, `TOA_ASCH_LOG=1`, `TOA_ASCH_STRENGTH=0`, `TOA_ASCH_WHERE=FILE` | Asch's side story: start it at stage N (asch-story.md), its battles won or lost quickly, log them, Asch as his record has him, the leader's place for `play_plan.py walk` |
+| `TOA_PLAY_ENEMY=N`, with `TOA_PLAY_QUIET=1`, `TOA_PLAY_AUDIT=FRAMES[:FIRST]`, `TOA_PLAY_ALLY=1` | study of the God-Generals as playable fighters ([god-generals.md](god-generals.md)): the player holds the Nth enemy of each battle |
 | `TOA_FREE_RUN=original`, `TOA_FREE_RUN_LOG=1`, `TOA_TITLE_KARMA=0` | free run, title |
 | `TOA_EXT_RAM=0` or `only` | 32 MB as on the console; everything new above them |
 | `TOA_HUD_CUT=0`, `TOA_HUD_LOG=N`, `TOA_SCREEN_PIECES=squeeze` or `shots`, `TOA_RAM_GUARD=from-to,...` (hex) | the 2D's fixes and diagnosis |

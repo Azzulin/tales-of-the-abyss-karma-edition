@@ -73,6 +73,7 @@
 #include "title_scene.h"
 #include "battle_panels.h"
 #include "battle_free_run.h"
+#include "battle_general.h"
 #include "extended_ram.h"
 #include "battle_roster.h"
 #include "guide.h"
@@ -1175,6 +1176,7 @@ int main(int argc, char *argv[])
         toa::wm_music::install(runtime);      // world map theme, Katsbert ferry .. Akzeriuth (issue 11)
         toa::fast_load::install(runtime); // field map changes without the drive's pace (finding 009)
         toa::battle_free_run::install(runtime); // battle: the left stick runs freely, the d-pad keeps the line
+        toa::battle_general::install(runtime);    // study: the player holds an enemy fighter (docs/fork/god-generals.md)
         toa::battle_roster::install(runtime);   // battle: the whole party present, reserves swapped in at once (docs/fork/battle-roster.md)
         toa::title_scene::install(runtime); // the Karma Edition title screen; after fast_load, whose map load it wraps
         toa::undub_talk::install(runtime); // undubbed image: the skits' talk keeps its voice

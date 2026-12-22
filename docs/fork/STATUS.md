@@ -8,6 +8,10 @@ Updated 2026-12-21, fifth session in this fork. Upstream base: `f7b111c` (v0.5.0
 This session (2026-12-21): Asch's side story at the Radiation Gate (8, finished in the fifth session), the side quest that teaches the resonance and the new events it rests on (6), the resonance's fighter held still (5), the music (7), the concept for
 elements (Next 0), and the test tools in `tools/` ([README.md](README.md)).
 
+**Study, not a feature: the God-Generals as playable fighters** ([god-generals.md](god-generals.md), 2026-12-21). They have whole movesets and the pad drives them in a prototype that is off by default
+(`TOA_PLAY_ENEMY`). To go on: make their physical hits strike enemies when they are on the party's side, starting with Sync. The owner chooses the way (A to D there).
+Failed on the way: formation numbers are the table position plus one (two runs with the wrong battle); moves without an arte kept the last one until +0x2B44 was cleared.
+
 On the pad FIFO: `!dump PATH` (all EE RAM), `!shot` (a picture from the renderer, needs `PS2X_SCREENSHOT_DIR`), `!cmd TEXT` (a line for the hooks). The old run folders were
 deleted in the clean-up of 2026-12-18; `build/runs` keeps r14 (the plain set-up), r44 (the battle stress set-up) and r40 (pictures of the resonance).
 Run numbers in the documents are history. The same clean-up took `build/recomp-out` (a copy of `generated/`, made again by `build.bat generate`)
