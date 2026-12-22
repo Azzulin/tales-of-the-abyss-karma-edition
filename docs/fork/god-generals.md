@@ -11,8 +11,8 @@ In battles started from the quick state on stage 0x61, at 1x, with the prototype
 - **the pad drives them, through the game's own manual control**: all six run right and left and guard; Sync, Legretta and Arietta were also seen to
   jump and step back. The attack and arte buttons start moves of the general's own file.
 - **the moves start and come back to standing**, one after another. Files tried: Sync 271 (26 of 26), Legretta 274 (20 of 20), Asch 268 (11 of 11), all against a party standing still;
-  Largo 277 (13 of 13, but the party was fighting back and cut three of them short); Arietta 280 (11 of 12) and Van 282 (16 of 17): the last move of each was only seen to begin, as the
-  run ended there. Nothing froze or crashed. The other files (Van's last, 283, among them) were read, not played.
+  Largo 277 (13 of 13, but the party was fighting back and cut three of them short); Arietta 280 (11 of 12: the last, a second Big Bang right after
+  the first, was given up after one frame, why is not known) and Van 282 (16 of 17: his last, Celestial Elegy, was only seen to begin, as the run ended there). Nothing froze or crashed. The other files (Van's last, 283, among them) were read, not played.
 - mystic artes play whole, with the cut-in and the camera (Van's Imperial Slaughter; Largo's Brimstone Tempest, Sync's Akashic Torment, Legretta's Prism Ballet
   by hits and log).
 - **on the party's side** (Legretta against Arietta and Largo, her side bits set to 0 and Luke's record lent to her): her spells hit the generals
