@@ -557,6 +557,7 @@ namespace toa::render
 
         // "Vulkan 1.4: llvmpipe (...)" or "Direct3D 12: <adapter>".
         virtual std::string description() const = 0;
+        virtual bool integrated() const { return false; } // a GPU that is part of the processor
 
         // A sampled RGBA8 texture with its texels (rows of width * 4 bytes), uploaded before any GPU work that follows
         // (with that work's submission). `gpuWritten`: copyTargetToTexture writes it too and readback reads it

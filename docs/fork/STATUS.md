@@ -1,10 +1,29 @@
 # Fork status
 
-Updated 2026-12-22, sixth session in this fork. Upstream base: `f7b111c` (v0.5.0). The map of the documents, features, buttons, switches and tools: [README.md](README.md).
+Updated 2026-12-22, seventh session in this fork. Upstream base: `f7b111c` (v0.5.0). The map of the documents, features, buttons, switches and tools: [README.md](README.md).
 
 ## Resume here
 
 `build/clang/bin/toa.exe` is the newest build (all commits included). **Nothing is half done.** Everything below waits for the owner to play it; what they find comes first, then "Next".
+**Seventh session (2026-12-22): ready for other people to test**, asked for by the owner. `dist/TalesOfTheAbyss-0.5.0-fork.1-win.zip` (85 MB, `tools/package_release.ps1`,
+[BUILDING.md](../BUILDING.md#with-clang-cl-on-windows)) is what a tester gets; it is not published: the repository is private and has no releases, which is the owner's to decide.
+Fixed for it: the launcher offered upstream's signed releases, whose install would have replaced the fork's `toa.exe` (`launcher/release_key.inc` is the placeholder now: no
+updates); the Visual C++ runtime was needed and not said (it is in the package); the package script asked for `toa_jp.exe` and upstream's key; `tools/clang_build_windows.bat`
+had this PC's folders in it (it looks for Visual Studio, Ninja and LLVM now); the d-pad had no keys, so nobody could choose a reserve without a pad (I J K L now).
+**A crash fixed**: the game closed by itself (0xC0000409, 5 of 5 starts) when the markers were first drawn after a save was loaded at 120 fps. The first overlay makes the swapchain again in the
+middle of a frame's shows, which stops the show thread and empties `warpShowPredict()`; `gs_native_frame_rate.cpp` then called it (`std::bad_function_call` on the GS thread, no message in the log). Upstream's issue 14
+(alt-tab, a new window size), fixed later there; the same check is here now. After it: the same start 4 times, and 14 sizes, minimizes and restores of the window in one run.
+Scale and FrameRate `auto` are 1x and 60 on a graphics card that is part of the processor (`Device::integrated`); the launcher's Settings still name the monitor's values.
+Measured with the PC idle, 14 s of walking in the save's room, defaults: RTX 3050 laptop, 3x, 119.9 pictures a second, 8.33 ms apart (p99 8.43, longest 9.1, from `PS2X_WARP_SHOW_STAMPS`);
+Intel UHD (i5-11400H), 60.1 a second, none over 20 ms. Before the change the Intel card made 5 a second of the title at 3x. No battle was measured on it. `PS2X_FRAME_TIMES` rows above 60 fps are the posts to the show
+thread, in pairs, not what the screen gets. The build from a clean clone works: `build.bat generate` 11 min, `clang_build_windows.bat` 33 min, and its game starts.
+Not explained: `guide.idx` made after CONTINUE has 3 goals (steps 1001999, 1002000, 1002010) and 2 ways of map 648 that the ones made after loading a state have not, the owner's of 12-18 too.
+Checked with the unzipped package in a new folder with a space and an accent in its name, with only Windows in the PATH: first start without the launcher and with it (disc
+chosen in the dialog, Play, Stop), a new game, saving and loading with the keyboard alone, the move to a new version's folder, the integrated Intel GPU.
+Not checked: another PC, Windows 10, an AMD card, a real pad, the retail (not undubbed) image, Linux and Proton. The title shows the game's own logo in the package: the Karma
+Edition one is made from the game's art and stays out of it.
+Misled: black pictures of the Intel run. The screen had gone off (after 5 minutes without use); keep it on in tests (`SetThreadExecutionState`, 0x80000003).
+
 **Sixth session (2026-12-22): Legretta's side story, "A Bullet for Vandesdelca"** ([legretta-story.md](legretta-story.md)): seven chapters, four battles, two ways to end, played as her; the owner approved the outline and has not
 played it yet. With it: a God-General on the party's side in the player's hands (`battle_guest`, [god-generals.md](god-generals.md)), the memory's host side shared by both stories (`story_memory`), its entry in the journal. What was checked and what
 was not is in legretta-story.md. Failed on the way: her shots went backwards and hit nothing; after an arte joined to a blow she could not attack; the shot's second answer gave the first one's lines (index 1 read as the first thought); the garden took the
@@ -18,7 +37,7 @@ elements (Next 0), and the test tools in `tools/` ([README.md](README.md)).
 Failed on the way: formation numbers are the table position plus one (two runs with the wrong battle); moves without an arte kept the last one until +0x2B44 was cleared.
 
 On the pad FIFO: `!dump PATH` (all EE RAM), `!shot` (a picture from the renderer, needs `PS2X_SCREENSHOT_DIR`), `!cmd TEXT` (a line for the hooks). The old run folders were
-deleted in the clean-up of 2026-12-18; `build/runs` keeps r14 (the plain set-up), r44 (the battle stress set-up) and r40 (pictures of the resonance).
+deleted in the clean-ups of 2026-12-18 and 2026-12-22; `build/runs` keeps r14 (the plain set-up) and r44 (the battle stress set-up).
 Run numbers in the documents are history. The same clean-up took `build/recomp-out` (a copy of `generated/`, made again by `build.bat generate`)
 and the old port's builds, runs and clang. **Do not delete `../toa-recomp/build/toolchain/ninja`**: this build uses it. `../toa-recomp/build` also
 keeps `pcsx2` (with the copied saves; its `textures/SLUS-21386` is a junction to the HD pack), `cards`, `reference`, `rg` and `wsl`.
@@ -130,7 +149,7 @@ Elsewhere (USA build):
    recompile; about 9 minutes).
 2. `set JOBS=8` and `tools\clang_build_windows.bat` (it calls vcvars64, configures `build\clang` with Ninja and
    `cmake/toolchain-clang-cl-windows.cmake`, builds `toa` and `toa_launcher`). clang-cl 23.1.3 is unpacked in `build/toolchain`; Ninja
-   comes from `../toa-recomp/build/toolchain/ninja`. First build 32 minutes, later ones a minute or two.
+   comes from `../toa-recomp/build/toolchain/ninja` when it is there, else from the PATH or Visual Studio. First build 32 minutes, later ones a minute or two.
 3. The game: `build\clang\bin\toa.exe --iso <image>`, or `toa_launcher.exe` next to it. Saves are in `build\clang\bin\savedata`, imported from
    an 8 MB card (`memcards\Mcd001.ps2`, read once). The owner's PCSX2 card is 64 MB, which the import refuses: its saves were copied into
    an 8 MB card with `tools/card_to_8mb.py`.

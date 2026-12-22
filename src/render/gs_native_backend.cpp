@@ -3059,7 +3059,7 @@ namespace toa::render
 
     // The device made here is destroyed again: the back end makes its own after main.cpp has set the knob defaults, because the
     // device reads some of them when it is made (the submit chunks, the show thread). Keeping this one turned both off.
-    bool vulkanDeviceUsable(std::string &error)
+    bool vulkanDeviceUsable(std::string &error, bool *integrated)
     {
         DeviceOptions options = vulkanDeviceOptions(false, false);
         // the native-vk knob group asks for the SDL3 window (the device presents itself) unless the environment names another
@@ -3081,6 +3081,8 @@ namespace toa::render
                                              : "no fragment shader interlock (VK_EXT_fragment_shader_interlock), which its exact mode needs";
                 return false;
             }
+            if (integrated)
+                *integrated = device->integrated();
             return true;
         }
         catch (const std::exception &e)

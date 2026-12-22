@@ -13,5 +13,5 @@ namespace toa::render
     // The back end PS2X_GS_RENDERER asks for, or nullptr: not one of ours (or no GPU device), the runtime chooses.
     std::unique_ptr<GSRasterBackend> makeGsBackend();
     // True when a Vulkan device as makeGsBackend makes it can be made now (it is made and dropped); otherwise the reason.
-    bool vulkanDeviceUsable(std::string &error);
+    bool vulkanDeviceUsable(std::string &error, bool *integrated = nullptr); // integrated: whether the GPU it takes is part of the processor
 }

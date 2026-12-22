@@ -11,11 +11,16 @@ The first test version of this fork, on upstream's 0.5.0. For the USA disc (undu
 - Two side stories played as other characters: "The Sword at the Radiation Gate" and "A Bullet for Vandesdelca".
 - Markers for the story's next place and for side quests, and a journal (L3) with what is open, done or missed.
 - Your own choice of music, from the game's tracks and your own MP3, Ogg, FLAC and WAV files.
-- The Karma Edition title screen (F1 or [Game] KarmaTitle = 0 for the game's own).
+- The Karma Edition title screen, only in a build of your own: its picture is made from the game's art, so it is not in the package.
 
 ### Changed
 - The launcher does not look for updates: the original project's releases would replace this fork's game.
 - The Visual C++ runtime comes with the package.
+- With graphics that are part of the processor, the automatic settings are 1x and 60 fps, whatever the monitor. Choose more in
+  Settings if your PC is fast enough.
+
+### Fixed
+- The game could close by itself when the markers were first drawn after loading a save, and when the window changed size.
 
 ## 0.5.0 - 2026-12-15
 

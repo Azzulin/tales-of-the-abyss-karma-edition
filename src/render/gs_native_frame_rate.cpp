@@ -1396,7 +1396,10 @@ namespace toa::render
                     {
                         // The device moves a post to one spacing after the previous one: compare with the slot it really gets.
                         const double slot = std::max(m_warpPend[i].target, last > 0.0 ? last + gridGap : 0.0);
-                        if (toa::render::warpShowPredict()(gridGap) > slot + queueLimit * gridGap)
+                        // A show of this loop may make the swapchain again (the first overlay, a new window size): the show thread stops and
+                        // this is empty from then on.
+                        const auto &predict = toa::render::warpShowPredict();
+                        if (predict && predict(gridGap) > slot + queueLimit * gridGap)
                         {
                             ++gridQueued;
                             toa::render::warpShowLateSkips().push_back(m_warpPend[i].target);

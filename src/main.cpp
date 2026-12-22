@@ -416,7 +416,8 @@ namespace
         {
             std::string why;
             const auto checkStart = std::chrono::steady_clock::now();
-            const bool usable = toa::render::vulkanDeviceUsable(why);
+            bool integrated = false;
+            const bool usable = toa::render::vulkanDeviceUsable(why, &integrated);
             rendererCheckMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - checkStart).count();
             if (!usable)
             {
@@ -433,6 +434,20 @@ namespace
                 std::fprintf(stderr, "[gs] renderer chosen: native-vk (%s) has no usable Vulkan device (%s); %s\n", rendererSource, why.c_str(), instead);
                 renderer = rendererUse;
                 rendererSource = "fallback";
+            }
+            else if (integrated && (needScale || needFrameRate))
+            {
+                // "auto" looks at the monitor only: an Intel UHD (11th generation) made 5 pictures a second of the title at 3x and 60 at 1x.
+                // A number in toa.ini, the settings or the environment still wins.
+                if (needScale)
+                    setEnvironment("PS2X_GS_SCALE", "1");
+                if (needFrameRate)
+                {
+                    setEnvironment("PS2X_FRAME_RATE", ""); // 60
+                    g_autoFrameRate = 60u;
+                }
+                std::fprintf(stderr, "[display] auto: the graphics card is part of the processor -> Scale %s, FrameRate %s\n",
+                             needScale ? "1" : "as set", needFrameRate ? "60" : "as set");
             }
         }
 #endif

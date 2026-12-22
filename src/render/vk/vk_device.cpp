@@ -515,6 +515,7 @@ namespace toa::render
             bool init(const DeviceOptions &options);
 
             std::string description() const override { return m_description; }
+            bool integrated() const override { return m_integrated; }
             std::unique_ptr<Texture> createTexture(uint32_t width, uint32_t height, const void *rgba, bool gpuWritten) override;
             std::unique_ptr<Texture> createTextureLevels(uint32_t width, uint32_t height, uint32_t count, const void *const *levels) override;
             bool textureLevelsSupported() const override { return true; }
@@ -929,6 +930,7 @@ namespace toa::render
             VkTexture *m_frameColor = nullptr, *m_frameDepth = nullptr;
             bool m_recording = false;
             std::string m_description, m_error;
+            bool m_integrated = false;
 
             // Presenting (DeviceOptions::present): two frame slots (each a command buffer, a fence, an acquire semaphore,
             // a host staging buffer and the frame's RGBA8 image), a render-done semaphore per swapchain image (kept
@@ -1804,6 +1806,7 @@ namespace toa::render
                     bestRank = rank;
                     best = static_cast<int>(i);
                     m_queueFamily = static_cast<uint32_t>(family);
+                    m_integrated = p.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU;
                     m_description = "Vulkan " + std::to_string(VK_API_VERSION_MAJOR(p.apiVersion)) + "." +
                                     std::to_string(VK_API_VERSION_MINOR(p.apiVersion)) + ": " + p.deviceName;
                 }

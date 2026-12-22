@@ -13,6 +13,8 @@ To play
   (part of Windows 11). Nothing else has to be installed.
   No WebView2? Start toa.exe: on its first start the game sets itself up from your disc image.
   "Windows protected your PC": choose More info, then Run anyway (the programs are not code-signed).
+  Slow? Lower the internal resolution and the frame rate in Settings (1x and 60 are the lightest). With graphics that are
+  part of the processor (Intel UHD and the like) the game starts at these by itself.
   The first start takes some seconds longer: the game reads its scripts from the disc once, for the markers.
 
 What this fork adds            Pad            Keyboard
