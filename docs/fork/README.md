@@ -61,6 +61,7 @@ Ideas put aside: [fof-design.md](fof-design.md) (elements for the melee fighters
 
 | Tool | What |
 |---|---|
+| `tools/ra_stand_in.py` | a stand-in for RetroAchievements on this PC (`TOA_RA_HOST`) |
 | `tools/play_plan.py` | plays timed steps in the game (loads, buttons, warps, positions) and takes pictures of the window; `TOA_EXE` names another copy of the game, for tests that write saves |
 | `tools/battle_stress.py` | battles with random swaps and the arte (`TOA_RESONANCE=1`) |
 | `tools/sb7.py` | the maps' scripts as readable text: every scene, trigger and flag of the game |

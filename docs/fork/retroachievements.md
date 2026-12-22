@@ -48,7 +48,7 @@ From the site's [rules for recompilations](https://docs.retroachievements.org/ge
 `TOA_RA_HOST=http://127.0.0.1:PORT` uses a server on this PC; any other place is refused. **A run with test switches** (`PS2X_PAD_FIFO`, a side story's test, a guest) **follows nothing without it, so a test never
 touches the player's account.** `TOA_ACHIEVEMENTS_LOG=1` logs what a field costs.
 
-Checked on 2026-12-22 with a stand-in server and made-up achievements:
+Checked on 2026-12-22 with a stand-in server (`tools/ra_stand_in.py`) and made-up achievements:
 
 | | Result |
 |---|---|
