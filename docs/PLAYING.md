@@ -7,7 +7,7 @@
 | Free run in battle | left stick | W A S D | the d-pad keeps the line and jumps; `[Game] FreeRun = original` for the game's way |
 | Bring in a reserve | L2, then the d-pad | 1, then J K L or I | the fight stands still: left (J), down (K) or right (L) brings one in, up (I) picks who leaves |
 | Mirror Resonance | R3 | G | in battle, once Luke has learned it: the side quest starts at the sword in his room |
-| Journal, markers, music | L3 | F | where you can walk; `[Game] Guide = 0` turns markers and journal off |
+| Journal, markers, music | L3 | F, then the arrow keys, Enter and Esc | where you can walk; `[Game] Guide = 0` turns markers and journal off |
 
 - Your own music: put MP3, Ogg, FLAC or WAV files in `music\` next to the game, then choose them on the journal's page Music.
 - The side stories open late in the game: the flight log in Sheridan's engineers' hall (Asch), Tear in Yulia City's

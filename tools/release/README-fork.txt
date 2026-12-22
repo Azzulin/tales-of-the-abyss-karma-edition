@@ -21,6 +21,7 @@ What this fork adds            Pad            Keyboard
   Journal, markers, music      L3             F      where you can walk
   Mirror Resonance             R3             G      in battle, once Luke has learned it
   Settings over the game       SELECT+START   F1     (hold the two buttons for a second)
+In the journal and the settings, the keyboard uses the arrow keys, Enter and Esc.
 Start of the side quest that teaches Mirror Resonance: the sword in Luke's room. PLAYING.md has the rest.
 
 Reporting a problem: say where it happened and what you did, and attach logs\last_run.log.

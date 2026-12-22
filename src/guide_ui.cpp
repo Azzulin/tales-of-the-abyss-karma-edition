@@ -505,9 +505,9 @@ void drawJournal(ImDrawList &list, const Picture &p, const Story &story, const s
         list.AddTriangleFilled(ImVec2(hi.x - 34.0f * u, bottom - 16.0f * u), ImVec2(hi.x - 18.0f * u, bottom - 16.0f * u), ImVec2(hi.x - 26.0f * u, bottom - 4.0f * u),
                                fade(kGoldDark, a));
     text(list, 22.0f * u, ImVec2(x + 40.0f * u, hi.y - 50.0f * u), fade(kInkSoft, a),
-         row != kMusicPage  ? "Up / Down: choose     Left / Right: turn the page     Circle: close"
+         row != kMusicPage  ? "Up / Down: choose     Left / Right: turn the page     Circle / Esc: close"
          : g_music.inside ? "Up / Down: choose     Cross: put in the list, take out, change     Left / Right: exploring, world map, battles     Circle: back"
-                          : "Up / Down: choose     Right: to the music     Circle: close",
+                          : "Up / Down: choose     Right: to the music     Circle / Esc: close",
          false);
 }
 
