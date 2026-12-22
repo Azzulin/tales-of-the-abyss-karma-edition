@@ -91,13 +91,20 @@ Checked on 2026-12-21 with `tools/play_plan.py`, in pieces that overlap, each wi
 | The guardian won, Lorelei, the Sword, the game put back, Luke in Sheridan | good |
 | A battle lost: the choice; the second fight runs; "Let the memory go" puts the game back | good (the second fight was not played to its end) |
 | Saved at the chamber's save point on a copy with its own card folder, then loaded from the title | Luke where he was before the memory, step, line-up and label of then |
-| Asch's portrait in the battle's HUD | it is Asch's |
+| Asch's portrait in the battle's HUD | his since the portrait fix below (Luke's before; an earlier version of this table was wrong); Luke's is back in a battle after both ends |
 
 **Not checked**: fleeing with the pad (it takes the same way as a loss, by the disassembly); the sounds by ear; the balance
 again (its numbers are unchanged; the fights of these checks were shortened with `TOA_ASCH_FIGHT`); frame times.
 
+**To play it at once**: `Jogar a quest do Asch.bat` in the owner's workspace, outside the repository: `PS2X_STATE_LOAD_AT=600:` with
+`states/asch-quest.state` (a copy of `quick.state`), `TOA_ASCH_TEST=6`, and its own card folder and quick slot in `states/asch-quest/`. At field 30, as the
+launcher does, the load did not take here; at 600 it does.
+
 ## Found on the way
 
+- **The battle's portraits**: the game loads one of `btl_face00/01/02.slz` (`0x22FC80`): 02, with Asch in Luke's place, when flag 2003 is set, 01 when 2005 is.
+  The script command `45C(61, 0)` loads them again; the game's own scripts do both where Asch is played (`cap_i06_00`). The story's battles do the same, and
+  load them once more when the game is put back.
 - The battle request `*(0x5D780C)`: +0x28 is the outcome (0 won, 1 lost, 2 fled); +0x4B bit 0 "may be lost" makes the main loop (0x119390) skip
   the game over, and is cleared after each battle.
 - A character's record: +0x84 bit 0 is "fallen" (`0x28BA60`). A battle begun with it set is lost at once.

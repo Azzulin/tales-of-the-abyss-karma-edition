@@ -187,11 +187,18 @@ Function awake()
 constexpr uint32_t kAfter = 0xF15u; // the scene that goes on after the battle the port starts: kFought + n until it is over, then n (won) or
                                     // kLost + n (lost or fled from), written by the port back on the field
 constexpr uint32_t kLost = 20u, kFought = 40u;
+// The battle's portraits: with flag 2003 the game takes Asch's in Luke's place (btl_face02.slz instead of 01); 45C(61) loads them again
+// (0x22FC80). As its own scripts do where Asch is played (cap_i06_00). The flag goes with the kept game.
+constexpr uint32_t kAschFaces = 2003u;
+void faces(Scene &s) { s.command(0x45Cu, {61, 0}); }
+
 void fight(Scene &s, int32_t formation, uint32_t after, double x, double y, double z, int32_t facing)
 {
     s.musicAway();
     s.fadeOut(10);
     s.release();
+    s.flag(kAschFaces);
+    faces(s);
     s.set(kAfter, static_cast<int32_t>(kFought + after));
     s.set(kFight, formation);
     s.nearest(150);
@@ -229,6 +236,7 @@ Function again(int32_t formation, uint32_t then, double x, double y, double z, d
         s.release();
         s.set(kState, 8);
         s.wait(3);
+        faces(s);
         s.nearest(150);
         s.command(0x46Cu, {1});
         s.command(0x403u, {kSheridanMap, kLukeX, kLukeY, kLukeZ, kLukeFacing});
@@ -477,6 +485,7 @@ Function theKey()
     s.release();
     s.set(kState, 6);
     s.wait(3);
+    faces(s);
     s.command(0x46Cu, {1});
     s.command(0x403u, {kSheridanMap, kLukeX, kLukeY, kLukeZ, kLukeFacing});
     s.library(24u);

@@ -199,6 +199,7 @@ jump on d-pad up, backstep, magic guard, artes by direction while running, semi-
 | Asch's side story: a save made during it, with the kept game swapped in under a plain `EeHold` | the save held the memory: the builder outlives the hold's 1 ms and ended on the live data. `EeHold(cycles)` now, and `ctx->pc` checked after it |
 | Asch's side story: going on after a battle as soon as it was asked for | the scene after it was let go at the request, so a flight counted as a win; the port now writes the outcome when the field is back |
 | Asch's side story: the fight again after a loss | lost at once: his record still said "fallen" (+0x84) |
+| Asch's side story: the HUD's portrait called Asch's from small pictures | it was Luke's; seen when the promotional pictures were made, fixed with flag 2003 and `45C(61, 0)` |
 | Asch's side story: cameras copied from a scene of the game on the same map | empty floor: that scene's people stand elsewhere |
 | Measuring a fight until the field is back | the results screen counts as battle mode and waits for a button: measure the fight state (B+0x68 = 6) |
 | Free run tested with the owner's save as it is | nothing happened: Luke is on auto, where the mover is never called |

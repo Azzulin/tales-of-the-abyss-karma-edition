@@ -43,6 +43,7 @@ Variables 0xE01 to 0xFFF and flags 2034 to 3299 are in no script (all 599 looked
 | `3ED(id, x, y, z, x, y, z, height)`, `3F1(id)` | a line to walk over; takes it away |
 | `40B(flag)`, `40D(flag)` | sets, tests a flag |
 | `412(who)` | who is shown on the map. Library 23 calls `412(1)` (Luke) and 24 undoes it (`412(999999)`): with another leader, call it again before a map change (`403`) or a battle in the scene |
+| `45C(61, 0)` | loads the battle's portraits again (after flag 2003: Asch in Luke's place) |
 | `41B(id)` | not 0 when that character is there |
 | `433(-1, r, g, b)` | the ambient light of the map and its characters (0.2 at the Radiation Gate's landing: people nearly black, 0.45 for a scene) |
 | library `16`, `17`, `215(number, volume, frames)`, `217`, `218`, `219` | fade out, in; music; the map's music steps back, comes back |

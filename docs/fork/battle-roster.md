@@ -127,7 +127,7 @@ Learned in a side quest since 2026-12-21 ([mirror-quest.md](mirror-quest.md)); w
 anyway (tests), `TOA_RESONANCE=0` turns it off, `TOA_RESONANCE_SECONDS=N` sets his time. Pad FIFO: `!cmd resonance`, `!cmd frail` (Asch at 1 HP);
 `tools/battle_stress.py` mixes it into the swaps with `RESONANCE=0..1`.
 
-**Open**: the HUD's box keeps Luke's portrait (Asch's is in `BTL_FACE02.SLZ`, which the game loads only with him in the party; the sheets are
+**Open**: the HUD's box keeps Luke's portrait (Asch's is in `BTL_FACE02.SLZ`, which the game loads instead of 01 with flag 2003, see asch-story.md: not for one fighter in the middle of a battle; the sheets are
 not in RAM as they are on the disc); it has no entry in the artes menu, since an arte number the game does not know would go into the save.
 
 ## Overlay layers (`src/host_ui.h`)
