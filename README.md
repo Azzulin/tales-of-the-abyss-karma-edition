@@ -68,6 +68,8 @@ These are fan-made. The texts are in English, without voice acting.
 | **Markers** | The story's next place in gold and side quests in teal, also on the world map's small map ([details](docs/fork/guide.md)) |
 | **Journal** | **L3** where you can walk: what to do next, 109 side quests with a "Last chance" line before one closes, and the Synopsis ([details](docs/fork/guide.md)) |
 | **Your own music** | Playlists of the game's tracks and your own MP3, Ogg, FLAC and WAV files, for exploring, the world map and ordinary battles ([details](docs/fork/music-player.md)) |
+| **Achievements** | Those of [RetroAchievements](https://retroachievements.org), in casual mode, once you sign in with your free account ([details](docs/fork/retroachievements.md)) |
+| **Quick menu** | **F1**, or SELECT + START held for a second: achievements, journal, music, save state and settings |
 | **Karma Edition title screen** | Luke and Asch by night in Tataroo Valley. The downloadable version shows the game's own logo over it |
 
 ### What comes from Rebirth PC
@@ -84,7 +86,7 @@ launcher, Xbox and PlayStation controllers, one file per save, save states, chea
 | Bring in a reserve | L2, then the d-pad | 1, then J K L (who comes in) or I (who leaves) |
 | Mirror Resonance | R3 | G |
 | Journal, markers, music | L3 | F |
-| Settings over the game | SELECT + START, held for a second | F1 |
+| Quick menu (achievements, journal, music, save state, settings) | SELECT + START, held for a second | F1 |
 
 All keys, and how to turn the new features off: [docs/PLAYING.md](docs/PLAYING.md).
 

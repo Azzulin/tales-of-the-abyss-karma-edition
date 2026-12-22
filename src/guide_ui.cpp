@@ -16,6 +16,7 @@
 #include "imgui.h"
 #include "music_player.h"
 #include "overlay/port_overlay.h"
+#include "ui_kit.h"
 #include <SDL3/SDL.h>
 #include "runtime/ps2_display_options.h"
 #include "runtime/ps2_hold.h"
@@ -25,59 +26,10 @@ namespace toa::guide
 extern std::atomic<bool> g_openJournal;
 namespace
 {
+std::atomic<bool> g_openMusic{false};
 namespace hb = ps2x::hold;
 using Clock = std::chrono::steady_clock;
-constexpr ImU32 kGold = IM_COL32(255, 208, 84, 255), kGoldDark = IM_COL32(150, 92, 20, 255), kInk = IM_COL32(64, 42, 22, 255), kInkSoft = IM_COL32(112, 82, 50, 255);
-constexpr ImU32 kCream = IM_COL32(252, 246, 224, 255), kPaper = IM_COL32(238, 225, 188, 252), kPaperDark = IM_COL32(214, 194, 146, 255),
-                kFrame = IM_COL32(98, 64, 28, 255), kShadow = IM_COL32(24, 14, 6, 200), kGreen = IM_COL32(52, 96, 58, 255);
-constexpr ImU32 kTeal = IM_COL32(96, 206, 198, 255), kTealDark = IM_COL32(18, 84, 92, 255), kRed = IM_COL32(150, 40, 30, 255);
-
-ImU32 fade(ImU32 c, float a) { return (c & ~IM_COL32_A_MASK) | (static_cast<ImU32>(static_cast<float>(c >> IM_COL32_A_SHIFT) * std::clamp(a, 0.0f, 1.0f)) << IM_COL32_A_SHIFT); }
-
-ImFont *font()
-{
-    static ImFont *own = [] { // the port's font, next to the program; ImGui's own without it
-        std::error_code error;
-        const char *base = SDL_GetBasePath();
-        const std::filesystem::path path = std::filesystem::path(base ? base : "") / "resources" / "fonts" / "Roboto-Regular.ttf";
-        ImFontAtlas *atlas = ImGui::GetIO().Fonts;
-        ImFont *made = std::filesystem::exists(path, error) ? atlas->AddFontFromFileTTF(path.string().c_str()) : nullptr;
-#if defined(_WIN32)
-        if (made) // letters Roboto lacks, in the names of the player's music: Windows' own (Japanese, then the rest)
-            for (const char *more : {"C:/Windows/Fonts/YuGothM.ttc", "C:/Windows/Fonts/msgothic.ttc", "C:/Windows/Fonts/segoeui.ttf", "C:/Windows/Fonts/malgun.ttf"})
-                if (std::filesystem::exists(more, error))
-                {
-                    ImFontConfig config;
-                    config.MergeMode = true;
-                    atlas->AddFontFromFileTTF(more, 0.0f, &config);
-                }
-#endif
-        return made;
-    }();
-    return own ? own : ImGui::GetFont();
-}
-ImVec2 sizeOf(const std::string &s, float size, float wrap = 0.0f) { return font()->CalcTextSizeA(size, FLT_MAX, wrap, s.c_str()); }
-void text(ImDrawList &list, float size, ImVec2 at, ImU32 colour, const std::string &s, bool shadow, float wrap = 0.0f)
-{
-    if (shadow)
-    {
-        const float o = std::max(1.0f, size / 14.0f);
-        list.AddText(font(), size, ImVec2(at.x + o, at.y + o), fade(kShadow, static_cast<float>(colour >> IM_COL32_A_SHIFT) / 255.0f), s.c_str(), nullptr, wrap);
-    }
-    list.AddText(font(), size, at, colour, s.c_str(), nullptr, wrap);
-}
-
-// The picture inside the window.
-struct Picture
-{
-    float x, y, w, h;
-};
-Picture picture(float width, float height)
-{
-    const float aspect = ps2_host_display::aspect();
-    const float w = std::min(width, height * aspect), h = w / aspect;
-    return {(width - w) * 0.5f, (height - h) * 0.5f, w, h};
-}
+using namespace ui_kit;
 
 // ---- The journal: the game stands still behind it (ps2_hold.h), as behind the settings panel.
 bool withMusic() // the page is not there when the player's own music is left out (feature_switch.h)
@@ -200,6 +152,8 @@ hb::PanelResult tick(const hb::PanelInput &in, bool fpsVisible)
         g_journal = {};
         g_music = {};
         g_journal.open = true;
+        if (g_openMusic.exchange(false, std::memory_order_acq_rel) && withMusic())
+            g_journal.row = musicPage();
         hb::request(true);
     }
     else
@@ -307,19 +261,6 @@ std::string countOf(const side_quests::List *sides, side_quests::Status status)
     if (!sides) // still being counted
         return "...";
     return std::to_string(std::count_if(sides->begin(), sides->end(), [&](const side_quests::Quest &q) { return q.status == status; }));
-}
-
-// Cut at a letter's end, with dots, to fit.
-std::string shortened(const std::string &s, float size, float space)
-{
-    if (sizeOf(s, size).x <= space)
-        return s;
-    size_t n = s.size();
-    while (n > 0u && sizeOf(s.substr(0u, n) + "...", size).x > space)
-        for (--n; n > 0u && (static_cast<unsigned char>(s[n]) & 0xC0u) == 0x80u; --n)
-        {
-        }
-    return s.substr(0u, n) + "...";
 }
 
 void drawMusic(ImDrawList &list, float x, float y, float w, float bottom, float u, float a)
@@ -528,14 +469,6 @@ struct Told
     double since = -100.0;
 } g_told;
 std::vector<std::string> g_warnings; // to be told, one after another
-
-void diamond(ImDrawList &list, ImVec2 c, float r, float a)
-{
-    list.AddNgonFilled(ImVec2(c.x + r * 0.12f, c.y + r * 0.16f), r * 1.28f, fade(IM_COL32(0, 0, 0, 120), a), 4);
-    list.AddNgonFilled(c, r * 1.25f, fade(kFrame, a), 4);
-    list.AddNgonFilled(c, r, fade(kGold, a), 4);
-    list.AddNgonFilled(c, r * 0.5f, fade(kCream, a), 4);
-}
 
 void drawMark(ImDrawList &list, const Picture &p, const View &v)
 {
@@ -785,6 +718,12 @@ void draw(ImDrawList &list, float width, float height)
     }
 }
 } // namespace
+
+void openJournal(bool music)
+{
+    g_openMusic.store(music, std::memory_order_release);
+    g_openJournal.store(true, std::memory_order_release);
+}
 
 void installUi()
 {

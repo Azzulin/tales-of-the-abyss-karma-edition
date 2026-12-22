@@ -56,6 +56,7 @@ You can support their work on [Ko-fi](https://ko-fi.com/lostthecodeinside).
 | [zlib](https://github.com/madler/zlib) 1.3.1 | Jean-loup Gailly, Mark Adler | texture packs (`thirdparty/zlib`) | zlib, `licenses/zlib-Zlib.txt` |
 | [dr_libs](https://github.com/mackron/dr_libs) | David Reid | Karma Edition's music player: MP3, FLAC, WAV | public domain or MIT-0, `licenses/dr_libs-PublicDomain-or-MIT0.txt` |
 | [stb](https://github.com/nothings/stb) | Sean Barrett | Karma Edition's music player: Ogg Vorbis | MIT or public domain, `licenses/stb-MIT-or-PublicDomain.txt` |
+| [rcheevos](https://github.com/RetroAchievements/rcheevos) 12.5.0 | RetroAchievements and contributors | Karma Edition's achievements. The achievements themselves are made by the [RetroAchievements](https://retroachievements.org) community, which has no part in this project | MIT, `licenses/rcheevos-MIT.txt` |
 | [WebView2 SDK](https://www.nuget.org/packages/Microsoft.Web.WebView2) | Microsoft | the launcher's window | BSD-3-Clause, `licenses/WebView2-SDK-LICENSE.txt` |
 | [Material Icons](https://fonts.google.com/icons) | Google | the launcher's icons (`launcher/ui/icons.svg`) | Apache-2.0, `licenses/Material-Icons-APACHE-2.0.txt` |
 | [Roboto](https://github.com/googlefonts/roboto) | Christian Robertson, Google | the text of the panels over the game | Apache-2.0, `licenses/Roboto-APACHE-2.0.txt` |

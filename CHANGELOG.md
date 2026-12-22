@@ -2,6 +2,19 @@
 
 The versions named `karma` are Karma Edition's; the others are those of Tales of the Abyss: Rebirth PC, which it is based on.
 
+## 0.5.0-karma.4 - 2026-12-22
+
+### Added
+- Achievements, through RetroAchievements (retroachievements.org), in casual mode. Sign in with your free account in the
+  launcher, under Settings > Karma Edition. Your password is not kept, and nothing is sent until you sign in. This is new: it
+  was tested against a server of our own, not yet with a real account. See docs/PLAYING.md.
+- A quick menu over the game: F1, or SELECT + START held for a second. It has the achievements, the journal, the music, save
+  state, load state and the settings those buttons opened before.
+- Both are optional, as everything else: Settings > Karma Edition, or `Achievements = 0` and `QuickMenu = 0` in `toa.ini`.
+
+### Changed
+- The journal counts the side quests about six times faster, most often in 1 to 3 seconds after loading a game.
+
 ## 0.5.0-karma.3 - 2026-12-22
 
 ### Fixed

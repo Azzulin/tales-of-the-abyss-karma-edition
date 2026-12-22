@@ -497,3 +497,12 @@ select.select:disabled { opacity: 0.38; cursor: default; }
 }
 
 @media (prefers-reduced-motion: reduce) { .button--hero { transition: none; } }
+
+/* A labelled text field, in dialogs. */
+.text-field { display: grid; gap: 4px; margin-top: 16px; font: var(--md-sys-typescale-label-large); color: var(--md-sys-color-on-surface-variant); }
+.text-field input {
+  height: 48px; padding: 0 16px; border: 1px solid var(--md-sys-color-outline); border-radius: var(--md-sys-shape-corner-extra-small);
+  background: transparent; color: var(--md-sys-color-on-surface); font: var(--md-sys-typescale-body-large); user-select: text;
+}
+.text-field input:focus { outline: 2px solid var(--md-sys-color-primary); outline-offset: -1px; }
+.dialog__body .text-field__error { margin: 16px 0 0; color: var(--md-sys-color-error); }

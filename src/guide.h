@@ -68,4 +68,5 @@ std::string placeName(int32_t map); // as the game shows it; main thread or the 
 
 void install(PS2Runtime &runtime, std::filesystem::path dataDir);
 void installUi();
+void openJournal(bool music); // at the next frame, when a story runs; music: on its Music page
 } // namespace toa::guide

@@ -183,6 +183,8 @@ namespace toa::config
             {"Game", "Markers", "1"},
             {"Game", "Journal", "1"},
             {"Game", "Music", "1"},
+            {"Game", "Achievements", "1"},
+            {"Game", "QuickMenu", "1"},
             {"Game", "KarmaTitle", "1"},
             {"Game", "Guide", "1"}, // the older key for Markers and Journal together; only read
             {"Game", "SaveFormat", "toasave"}, // toasave (default since 2026-11-17): one file per save in savedata/SLUS-21386 (+ json); card: memcards/Mcd001.ps2. No row in the page: toa.ini still takes a hand-written card
@@ -320,7 +322,7 @@ namespace toa::config
         if (section == "Game" && key == "FreeRun")
             return oneOf(value, {"0", "1", "original"});
         if (section == "Game" && (key == "KarmaEdition" || key == "Party" || key == "MirrorQuest" || key == "AschStory" || key == "LegrettaStory" ||
-                                  key == "Markers" || key == "Journal" || key == "Music" || key == "KarmaTitle" || key == "Guide"))
+                                  key == "Markers" || key == "Journal" || key == "Music" || key == "Achievements" || key == "QuickMenu" || key == "KarmaTitle" || key == "Guide"))
             return oneOf(value, {"0", "1"});
         if (section == "Game" && key == "SaveFormat")
             return oneOf(value, {"card", "toasave"});

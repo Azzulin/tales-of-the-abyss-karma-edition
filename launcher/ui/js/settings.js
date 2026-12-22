@@ -231,6 +231,7 @@ const KARMA = [
   ['Game.Markers', 'Markers', 'Shows where the story and side quests go on, in the world and on the small map.'],
   ['Game.Journal', 'Journal', 'L3 opens it where you can walk: what is next, side quests, the Synopsis and music.'],
   ['Game.Music', 'Your own music', 'Plays the tracks you chose on the journal\'s Music page. Off: the game\'s own music everywhere.'],
+  ['Game.QuickMenu', 'Quick menu', 'F1, or SELECT and START held, opens achievements, journal, music, save state and settings. Off: the settings only.'],
   ['Game.KarmaTitle', 'Title screen', 'Luke and Asch by night. Off: the game\'s own title screen.'],
 ];
 function karmaRows() {
@@ -244,7 +245,58 @@ function karmaRows() {
     row('Game.KarmaEdition', 'Use what Karma Edition adds', jpDisc() ? 'USA disc only.'
       : off ? 'Everything below is left out: the game plays as in the original.' : 'Turn this off to leave out everything below at once.', whole, { disabled: jpDisc() }),
     ...KARMA.map(([key, title, text]) => (title ? row(key, title, text, toggle(key, off), { disabled: off }) : h('div', { class: 'list__subheader' }, key))),
+    ...(host.game === 'toa.exe' ? achievementRows(off) : []),
   ];
+}
+
+// RetroAchievements (launcher/ra_account.h): the site's name and password go to the site once; the launcher keeps what it answers with.
+function achievementRows(off) {
+  const user = state.init.raUser;
+  const button = h('button', { class: 'button button--tonal', type: 'button', onclick: () => (user ? signOut() : signIn()) }, user ? 'Sign out' : 'Sign in');
+  return [
+    h('div', { class: 'list__subheader' }, 'RetroAchievements'),
+    row('Game.Achievements', 'Achievements', 'Follows the game\'s achievements at retroachievements.org, in casual mode. Nothing is sent until you sign in.',
+      toggle('Game.Achievements', off), { disabled: off }),
+    row('ra-account', 'Account', user ? `Signed in as ${user}.` : 'Not signed in.', button),
+  ];
+}
+
+async function signIn(name = '', problem = '') {
+  const field = (id, label, type, value, complete) => h('label', { class: 'text-field' }, h('span', {}, label),
+    h('input', { id, type, value, autocomplete: complete, spellcheck: 'false', maxlength: '200' }));
+  const user = field('ra-user', 'User name', 'text', name, 'username');
+  const password = field('ra-password', 'Password', 'password', '', 'current-password');
+  const chosen = await dialog({
+    title: 'Sign in to RetroAchievements',
+    body: [...paragraphs('Your password goes to retroachievements.org only and is not kept.', 'No account yet? It is free: make one at retroachievements.org.'),
+      user, password, problem ? h('p', { class: 'text-field__error', role: 'alert' }, problem) : null].filter(Boolean),
+    actions: [{ label: 'Cancel', value: undefined }, { label: 'Sign in', value: 'in', kind: 'filled' }],
+    onOpen: (element, finish) => {
+      (name ? password : user).querySelector('input').focus();
+      element.querySelectorAll('.text-field input').forEach((input) => input.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter') { event.preventDefault(); finish('in'); }
+      }));
+    },
+  });
+  const typed = { user: user.querySelector('input').value.trim(), password: password.querySelector('input').value };
+  password.querySelector('input').value = '';
+  if (chosen !== 'in') return;
+  if (!typed.user || !typed.password) { signIn(typed.user, 'Enter your user name and your password.'); return; }
+  snackbar('Signing in...');
+  try {
+    state.init.raUser = (await call('raSignIn', typed, 90000)).user;
+    rerender('settings');
+    snackbar(`Signed in as ${state.init.raUser}. Achievements are on from the next start of the game.`);
+  } catch (error) {
+    signIn(typed.user, error.message);
+  }
+}
+
+async function signOut() {
+  const result = await call('raSignOut');
+  if (result.done) delete state.init.raUser;
+  rerender('settings');
+  snackbar(result.done ? 'Signed out.' : 'The sign-in could not be removed.');
 }
 
 function group(key, options, disabled = false, shown = state.settings[key]) {

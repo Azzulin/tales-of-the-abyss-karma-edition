@@ -28,6 +28,7 @@
 # settings, logs and memory cards of a local run
 toa.ini
 toa.ini.tmp
+retroachievements.dat
 toa.log
 memcards/
 memcards-jp/

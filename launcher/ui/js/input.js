@@ -32,7 +32,7 @@ export const ACTIONS = [
 
 // Keys toa.exe's window keeps for itself (ps2_runtime.cpp, ps2_host_input.cpp, the debug panel and the menu).
 export const RESERVED = {
-  F1: 'F1 opens a testing panel',
+  F1: 'F1 opens the quick menu',
   F2: 'F2 opens the in-game menu',
   F3: 'F3 shows the frame rate',
   F4: 'F4 reloads the patch files',

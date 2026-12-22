@@ -116,7 +116,7 @@ Only what changed is compiled, usually in a minute or two. Run step 5 again firs
 ### Make a zip like the release
 
 ```bat
-powershell -ExecutionPolicy Bypass -File tools\package_release.ps1 -Version 0.5.0-karma.3 -Bin build\clang\bin -SourceUrl https://github.com/you/your-fork
+powershell -ExecutionPolicy Bypass -File tools\package_release.ps1 -Version 0.5.0-karma.4 -Bin build\clang\bin -SourceUrl https://github.com/you/your-fork
 ```
 
 It writes `dist\TalesOfTheAbyssKarmaEdition-<version>-win.zip` and `dist\SHA256SUMS.txt`. The version needs its own section

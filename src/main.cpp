@@ -28,6 +28,8 @@
 #include "status.h"
 #include "cheats.h"
 #include "overlay/port_overlay.h"
+#include "achievements.h"
+#include "quick_menu.h"
 
 #include "ps2_runtime.h"
 #include "ps2_host_backend.h"
@@ -720,6 +722,8 @@ namespace
             leaveOut("TOA_JOURNAL", journal);
             leaveOut("TOA_GUIDE", markers || journal);
             leaveOut("TOA_MUSIC", on("Music"));
+            leaveOut("TOA_ACHIEVEMENTS", on("Achievements"));
+            leaveOut("TOA_QUICK_MENU", on("QuickMenu"));
             if (!karma)
                 std::fprintf(stderr, "[karma] off: the game as Rebirth PC plays it\n");
         }
@@ -1185,6 +1189,7 @@ int main(int argc, char *argv[])
         toaHostUiInstall(); // ImGui on the SDL3 window when the native renderer presents there (n3 S5b)
         toa::battle_roster::installUi();
         toa::guide::installUi(); // after the settings panel: the journal passes on what is not its own
+        toa::quick_menu::installUi(panelStart.renderer.starts_with("native-")); // in front of both
 #endif
 #endif
         // Before initialize: its IOP reset reads the card paths, and the runtime's default is the cwd (mac-mcdirs).
@@ -1248,6 +1253,7 @@ int main(int argc, char *argv[])
         toa::guide::install(runtime, dataDir); // the story's next place and the journal; after field60, whose frame hook it wraps
         toa::music_player::install(runtime, dataDir); // the player's own choice of music (docs/fork/music-player.md); outermost on the frame: its call may be interrupted
         toa::cheats::install(runtime, cheatsSection == settings.end() ? nullptr : &cheatsSection->second, dataDir);
+        toa::achievements::install(runtime, exeDir); // RetroAchievements (docs/fork/retroachievements.md); after the cheats, which leave it out
 #ifdef TOA_VU1_PROGRAMS
         registerGeneratedVu1Programs(); // PS2X_VU1_RECOMP=0 runs them in the interpreter instead
 #endif
@@ -1255,6 +1261,7 @@ int main(int argc, char *argv[])
                   << runtime.cpu().pc << std::dec << std::endl;
         toa::StatusReporter status(runtime); // TOA_STATUS=<seconds>
         runtime.run();
+        toa::achievements::stop();
         std::cout << "runtime exited" << std::endl;
     }
     catch (const std::exception &e)

@@ -23,6 +23,7 @@
 #include "prebake.h"
 #include "release.h"
 #include "quiver.h"
+#include "ra_account.h"
 #include "saves.h"
 #include "texpack.h"
 #include "update.h"
@@ -736,6 +737,8 @@ namespace
         init.set("disc", discStatusChecked(ini)).set("states", statesJson());
         init.set("running", gameRunning()).set("art", artJson());
         init.set("lastRun", g.lastRun);
+        if (ra::Account account; ra::load(ra::accountFile(g.exeDir), account)) // the name only: the token stays here
+            init.set("raUser", account.user);
         // The processor check toa runs at its own start (src/cpu_check.h): the Play page says it before Play.
         {
             const unsigned missing = toa::cpu::check();
@@ -2664,7 +2667,26 @@ namespace
         reply(id, Value::object().set("running", gameRunning()).set("lastRun", g.lastRun));
     }
 
+    // RetroAchievements (ra_account.h). The password is used for this one request; neither it nor the token is written to a log.
+    void cmdRaSignIn(double id, const Value &args)
+    {
+        runJob(id, [user = args["user"].string(), password = args["password"].string()](std::string &error) -> Value
+        {
+            ra::Account account;
+            if (ra::signIn(user, password, account, error) && !ra::save(ra::accountFile(g.exeDir), account))
+                error = "The sign-in could not be kept in the game's folder.";
+            return Value::object().set("user", account.user);
+        }, false);
+    }
+    void cmdRaSignOut(double id, const Value &)
+    {
+        ra::forget(ra::accountFile(g.exeDir));
+        ra::Account account;
+        reply(id, Value::object().set("done", !ra::load(ra::accountFile(g.exeDir), account)));
+    }
+
     const std::pair<const char *, Command> kCommands[] = {
+        {"raSignIn", cmdRaSignIn}, {"raSignOut", cmdRaSignOut},
         {"init", cmdInit},       {"settings", cmdSettings},         {"saveSettings", cmdSaveSettings}, {"savePad", cmdSavePad}, {"chooseIso", cmdChooseIso},
         {"disc", cmdDisc},       {"play", cmdPlay},                 {"stop", cmdStop}, {"game", cmdGame},       {"saves", cmdSaves},
         {"backup", cmdBackup},   {"formatCard", cmdFormatCard}, {"restore", cmdRestore},

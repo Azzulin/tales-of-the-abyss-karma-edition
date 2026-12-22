@@ -46,6 +46,11 @@ toa_dep(rlImGui rlImGui-Raylib_5_5.tar.gz
     https://github.com/raylib-extras/rlImGui/archive/refs/tags/Raylib_5_5.tar.gz
     bd17efbc416b9c21ade60c32a59bbcc692b953c94623d49ba0e98eb2a93a0ad7)
 
+# achievements (src/achievements.cpp, launcher/ra_account.cpp; Windows only): RetroAchievements' library (MIT)
+toa_dep(rcheevos rcheevos-12.5.0.tar.gz
+    https://github.com/RetroAchievements/rcheevos/archive/refs/tags/v12.5.0.tar.gz
+    e6df83de4e18f0a19206e711e1e589624dcfcf6bf529c14f6dd2bb2d1ced983f)
+
 # launcher (launcher/): the WebView2 SDK, a NuGet package (a zip): WebView2.h and the static loader for x64
 toa_dep(webview2 Microsoft.Web.WebView2-1.0.2849.39.zip
     https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/1.0.2849.39

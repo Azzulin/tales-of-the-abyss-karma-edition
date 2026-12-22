@@ -360,11 +360,12 @@ function gameKeys() {
     h('h2', { class: 'game-keys__title', id: 'game-keys-title' }, 'Keys of the game window'),
     h('p', { class: 'game-keys__lead' }, 'They always do the same thing, so they cannot be bound to a button.'),
     h('ul', { class: 'game-keys__list' },
+      row('F1', 'Opens the quick menu: achievements, journal, save state, settings'),
       row('F2', 'Opens the in-game menu'), row('F3', 'Shows the frame rate'), row('F5', 'Saves a save state'),
       row('F9', 'Loads the save state'), row('F11', 'Switches full screen'), row('Esc', 'Lets go of the mouse')),
     h('div', { class: 'game-keys__sub' }, 'Testing keys'),
     h('ul', { class: 'game-keys__list game-keys__list--testing' },
-      row('F1', 'A panel that shows what the game is doing'), row('F4', 'Reloads the patch files (.pnach)'),
+      row('Shift + F1', 'A panel that shows what the game is doing'), row('F4', 'Reloads the patch files (.pnach)'),
       row('F8', 'Writes a test capture of about 32 MB into the game\'s folder')));
 }
 

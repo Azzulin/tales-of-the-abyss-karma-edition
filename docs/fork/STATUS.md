@@ -1,10 +1,17 @@
 # Fork status
 
-Updated 2026-12-22, ninth session in this fork. Upstream base: `f7b111c` (v0.5.0). The map of the documents, features, buttons, switches and tools: [README.md](README.md).
+Updated 2026-12-22, tenth session in this fork. Upstream base: `f7b111c` (v0.5.0). The map of the documents, features, buttons, switches and tools: [README.md](README.md).
 
 ## Resume here
 
-`build/clang/bin/toa.exe` is the newest build (all commits included). **Nothing is half done.** Everything below waits for the owner to play it; what they find comes first, then "Next".
+`build/clang/bin/toa.exe` is the newest build (all commits included). **Nothing is half done.** **Next: the owner signs in to RetroAchievements in the launcher and plays**; one real unlock is what is missing. Everything below waits for the owner to play it; what they find comes first, then "Next".
+**Tenth session (2026-12-22): achievements, the quick menu, a faster count**, asked for by the owner. Release `v0.5.0-karma.4`.
+RetroAchievements in casual mode with a sign-in in the launcher, and a menu on F1 or SELECT + START in front of the settings panel: [retroachievements.md](retroachievements.md) has how it works, every check, the cost and what is
+open. All of it was checked against a stand-in server on the PC; **the owner's account was never used, no real unlock was seen**. The side quests are counted about six times faster
+([guide.md](guide.md)): 7.7 to 8.6 s before, 1.2 to 1.4 s now on the owner's save, the same lists in 71 states of the story, no late picture while it counts.
+Misled: a first series of measurements while the owner played another game; one run at 44 pictures a second for reasons of the PC, gone in the next. Pauses of 210 ms between fields on the title are the
+game waiting for nothing: the pictures go on. The external monitor is 60 Hz; the 120 Hz screen of the laptop was not measured.
+
 **Ninth session (2026-12-22): everything the fork adds can be turned off**, asked for by the owner ("nobody must be forced to use it"). `[Game] KarmaEdition = 0` for all, one key for each part
 ([PLAYING.md](../PLAYING.md#turning-the-new-features-off)), the launcher's Settings > Karma Edition, one row in the F1 panel. Release `v0.5.0-karma.2`. All on by default.
 Checked with `play_plan.py` in a copy: all off (the log has nothing of the fork installed, L3 and L2 do nothing of ours, a battle, a save loaded and walked in); all on (journal, the choice on L2); `Party = 0` with the resonance (no choice, Asch comes) and with Legretta's
@@ -14,7 +21,7 @@ Not checked: each story off alone, the Linux launcher. The extended memory (96 M
 Misled: a pad FIFO command cannot close the journal, because the game stands still behind it.
 **Then the journal's "0 side quests"** (`v0.5.0-karma.3`): the counting takes 7.7 s at step 3031080 and 12.0 s at 3000040, on a thread; the journal drew the view of the frame it was opened in, and the game, which
 renews the view, stands still behind it. It asks `side_quests::get()` itself now and shows "..." until there is a list; the thread waits for the index (a first start), and a game with an earlier step
-drops the list of the one before. Checked: the old build at 0 after 14 s, the new one at 21, 28, 15, 7; without `guide.idx`; after a step back ("...", then the count in the log). Not done: a faster count.
+drops the list of the one before. Checked: the old build at 0 after 14 s, the new one at 21, 28, 15, 7; without `guide.idx`; after a step back ("...", then the count in the log). A faster count came in the tenth session.
 
 **Eighth session (2026-12-22): published as *Tales of the Abyss Karma Edition***, asked for by the owner: the repository is public under its new name
 (`Azzulin/tales-of-the-abyss-karma-edition`, before: `toa-rebirth`, which GitHub redirects), with the release `v0.5.0-karma.1`. The name is in the launcher, the windows' titles, the program's

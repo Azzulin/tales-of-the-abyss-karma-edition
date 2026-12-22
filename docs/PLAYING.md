@@ -23,7 +23,7 @@ These are the defaults. The launcher's **Controls** page changes them.
 
 | Key | In the game window |
 |---|---|
-| F1, or SELECT + START held for a second | settings over the game |
+| F1, or SELECT + START held for a second | the quick menu: achievements, journal, music, save state, settings |
 | F3 | frame rate |
 | F5, F9 | save and load a save state. Do not load one during a battle: the picture freezes |
 | F11 | full screen |
@@ -46,11 +46,26 @@ These are the defaults. The launcher's **Controls** page changes them.
 - **Your own music**: put MP3, Ogg, FLAC or WAV files in `music\` next to the game, then choose them on the journal's
   page Music.
 
+### Achievements
+
+The achievements of [RetroAchievements](https://retroachievements.org), a free community site. They are optional.
+
+1. Make an account there, if you have none.
+2. In the launcher, open **Settings > Karma Edition**, and under **RetroAchievements** choose **Sign in**. Your password goes
+   to the site once and is not kept.
+3. Start the game. A note in the upper right corner says how many you have. The list is in the quick menu (F1).
+
+- They count in **casual mode**. The site does not allow hardcore mode or leaderboards for ports like this one.
+- Nothing is followed while a cheat is on or while you play a side story.
+- An achievement unlocked without internet is sent when the connection is back, so keep the game open until then.
+- This is new. If one unlocks when it should not, or does not when it should, please report it to Karma Edition, not to
+  RetroAchievements.
+
 ### Turning the new features off
 
 Nothing here is required. In the launcher, open **Settings > Karma Edition**: the first switch turns everything off at
 once, the others turn off one part each. A change counts from the next start of the game. The first switch is also in the
-settings over the game (F1).
+settings over the game (F1, then Settings).
 
 Without the launcher, add the lines you want to `toa.ini`, next to the game, under `[Game]`, with the game closed:
 
@@ -65,7 +80,9 @@ Without the launcher, add the lines you want to `toa.ini`, next to the game, und
 | `Markers = 0` | no markers in the world or on the small map |
 | `Journal = 0` | no journal; L3 is the game's own button |
 | `Music = 0` | the game's own music everywhere, and no Music page in the journal. Your lists are kept |
-| `KarmaTitle = 0` | the game's own title screen (also in the F1 panel) |
+| `Achievements = 0` | no achievements, even when you are signed in |
+| `QuickMenu = 0` | F1, and SELECT + START, open the settings directly |
+| `KarmaTitle = 0` | the game's own title screen (also in the settings over the game) |
 
 - **Saves work either way.** A quest you began is where you left it when you turn it on again.
 - **Save states** (F5) are different: do not load one made inside a side story after you turned that story off.
@@ -79,8 +96,8 @@ display, game and sound settings, keyboard and gamepad controls, and backups of 
 It needs the Microsoft Edge WebView2 Runtime (part of Windows 11). `toa_launcher.exe --play` starts the game at
 once. `toa.exe` alone reads the same `toa.ini`.
 
-While you play, F1 (fn + F1 on most Mac keyboards), or SELECT + START held for a second, opens a panel over the game
-to change settings. The game waits while it is open.
+While you play, F1 (fn + F1 on most Mac keyboards), or SELECT + START held for a second, opens the quick menu
+over the game; **Settings** in it changes the picture and more. The game waits while it is open.
 
 Without the launcher (Steam Deck and other SteamOS handhelds under Proton, which has no WebView2): add `toa.exe` to
 your library and start it. On its first start, when there is no `disc\` folder yet, it sets itself up from your disc

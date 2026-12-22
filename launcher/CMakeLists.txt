@@ -23,7 +23,7 @@ FetchContent_MakeAvailable(webview2) # the SDK has no CMakeLists.txt: this only 
 configure_file(toa_launcher.rc.in "${CMAKE_CURRENT_BINARY_DIR}/toa_launcher.rc" @ONLY)
 configure_file(toa_launcher.manifest.in "${CMAKE_CURRENT_BINARY_DIR}/toa_launcher.manifest" @ONLY)
 add_executable(toa_launcher WIN32
-    launcher.cpp config.cpp disc.cpp release.cpp memcard.cpp saves.cpp texpack.cpp update_common.cpp update_win.cpp util.cpp
+    launcher.cpp config.cpp disc.cpp ra_account.cpp release.cpp memcard.cpp saves.cpp texpack.cpp update_common.cpp update_win.cpp util.cpp
     "${CMAKE_CURRENT_BINARY_DIR}/toa_launcher.rc"
     # the CVM lookup of the window icon (src/game_icon.h)
     "${CMAKE_SOURCE_DIR}/src/fmv/disc.cpp")
@@ -45,7 +45,7 @@ set_target_properties(toa_launcher PROPERTIES MSVC_RUNTIME_LIBRARY MultiThreaded
 # The manifest comes from toa_launcher.rc.in (Per-Monitor V2 DPI, long paths, common controls 6). /DEBUG writes
 # toa_launcher.pdb with the function names, for crash stacks; /OPT:REF keeps the release default /DEBUG turns off.
 target_link_options(toa_launcher PRIVATE /MANIFEST:NO /DEBUG /OPT:REF)
-target_link_libraries(toa_launcher PRIVATE
+target_link_libraries(toa_launcher PRIVATE toa_rcheevos_api
     "${webview2_SOURCE_DIR}/build/native/x64/WebView2LoaderStatic.lib"
     advapi32 bcrypt crypt32 dwmapi ole32 oleaut32 shell32 shlwapi user32 gdi32 uuid version winhttp)
 
