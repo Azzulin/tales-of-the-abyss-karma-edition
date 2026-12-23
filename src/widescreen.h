@@ -27,15 +27,19 @@
 #include "im2d_keep.h"
 #include "ps2_runtime.h"
 #include "ps2_runtime_macros.h"
-#include "runtime/ee_hold.h"
 #include "runtime/ee_scheduler.h"
 #include "runtime/ps2_save_state.h"
+#include "ps2x/state_io.h"
+#include "runtime/ps2_display_options.h"
+#include "runtime/gs/gs_flip_hold.h"
 
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <exception>
+#include <stdexcept>
 #include <string>
 
 void sub_00194358_0x194358(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime); // RwCameraSetViewWindow
@@ -82,6 +86,13 @@ namespace detail
     constexpr uint32_t kViewBuildPersp = TOA_A(0x193658u), kViewBuildPar = TOA_A(0x193D70u), kWorkerSky = TOA_A(0x1B1E28u), kWorkerGeneric = TOA_A(0x18FD90u), kXfRet = TOA_A(0x18F958u);
 
     inline float g_k = 1.0f;
+    // #24: skits draw at 16:9 when the wide view is wider (21:9, 32:9): the squeeze and the camera use g_kNow (16:9's k
+    // while a skit runs, else g_k) and the present is held at 16:9 (ps2_host_display::setAspectCap), centred with bars.
+    // Set at each frame's end for the next frame.
+    inline float g_kNow = 1.0f;
+    constexpr float kK169 = (16.0f / 9.0f) / (4.0f / 3.0f);
+    constexpr uint32_t kGamePtr = TOA_A(0x5D7808u); // g_Game; +0x3AC the mode word (low 12 bits 0xB: a skit)
+    inline bool g_skitCap = false;
     inline bool g_probe = false;
 
     // 4:3 shadow of the widened main camera's viewMatrix (all EE-thread state: the recompiled EE code, guest threads
@@ -328,7 +339,7 @@ namespace detail
                 if (ra == w)
                 {
                     g_recip43 = READ32(ADD32(cam, 0x70u)); // the bits knob-off keeps
-                    const float x = asFloat(READ32(ADD32(cam, 0x68u))) * g_k;
+                    const float x = asFloat(READ32(ADD32(cam, 0x68u))) * g_kNow;
                     WRITE32(ADD32(cam, 0x68u), asBits(x));
                     g_recipWide = asBits(1.0f / x);
                     WRITE32(ADD32(cam, 0x70u), g_recipWide);
@@ -514,21 +525,6 @@ namespace detail
         sub_001941F8_0x1941f8(rdram, ctx, runtime);
     }
 
-    // The vertices are put back right after the handler, so it has to run to its end: a thread switch or an interrupt half way
-    // left the rest of the call's vertices unsqueezed for one frame (parts of letters and numbers of the HUD drawn to the
-    // right or left of their place). EeHold keeps the checkpoints inside from ending it; what still gets cut is counted.
-    inline void runWhole(void (*orig)(uint8_t *, R5900Context *, PS2Runtime *), uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
-    {
-        static uint32_t cut = 0u;
-        const uint32_t ra = GPR_U32(ctx, 31);
-        {
-            const ps2x::EeHold hold;
-            orig(rdram, ctx, runtime);
-        }
-        if (ctx->pc != ra && (++cut <= 3u || cut % 100u == 0u))
-            std::fprintf(stderr, "[widescreen] 2D draw calls cut half way: %u (at 0x%x): parts of one may show out of place\n", cut, ctx->pc);
-    }
-
     // The battle's distortions (heat, wind, shock waves) draw pieces of a copy of the screen over their own place, a little displaced.
     // They belong to the 3D picture: squeezed like the HUD, each piece showed beside its place and the effect was cut into steps
     // with straight edges. Such a piece has a camera's texture and texture coordinates that are its screen position.
@@ -547,12 +543,235 @@ namespace detail
         return true;
     }
 
+    // A handler can be cut off at a scheduler checkpoint (in its own copy loop, or in a callee such as the DMA wait):
+    // it then returns to the wrapper with pc inside the call, and the rest of the copy runs later, entered at a resume
+    // address of the handler. Putting the vertices back at that point drew the rest of the call unsqueezed for that
+    // frame (issue 26: menu parts flashing at their 4:3 place). So a cut-off call keeps its squeezed x in a record, and
+    // every function table slot inside the handlers' code runs through resumeHandler, which puts them back once the call
+    // has really returned (pc = the call's ra, sp as at its entry). EE thread only.
+    constexpr uint32_t kIm2dMaxVerts = 4096u;
+    constexpr uint32_t kHeld = 16u;
+    // One squeezed call: in the original handler (inOrig) or cut off and waiting for its resume (held). gen tells the
+    // wrapper whether its record is still its own after kOrig (a state load replaces the records).
+    struct Pending
+    {
+        bool used = false, ptrs = false, inOrig = false;
+        uint32_t gen = 0, entry = 0, ra = 0, sp = 0, n = 0, base = 0;
+        uint32_t ptr[3] = {};
+        uint32_t saved[kIm2dMaxVerts];
+    };
+    inline Pending g_pending[kHeld];
+    // Records read from a state file (EEXT "toa.widescreen.im2d"): taken over by the load they came with.
+    inline Pending g_loaded[kHeld];
+    inline uint32_t g_loadedCount = 0, g_loadedFor = 0;
+    inline bool g_loadedValid = false;
+    inline uint32_t g_pendingLoads = 0, g_pendingFull = 0, g_heldMax = 0, g_usedMax = 0, g_gen = 0;
+    inline std::atomic<uint32_t> g_cutCalls{0};
+    // The handlers' code (contiguous; the same layout in both regions) and, per word, the function the generated table
+    // held there (nullptr: no slot) and the handler it belongs to.
+    using GuestFn = void (*)(uint8_t *, R5900Context *, PS2Runtime *);
+    inline uint32_t g_resumeBase = 0, g_resumeWords = 0;
+    inline uint32_t g_entries[12] = {}; // the 12 handler entries (this region): a loaded record must name one
+    inline uint8_t *g_im2dRam = nullptr; // EE RAM, for a load with the squeeze off
+    inline GuestFn g_resumeOrig[(0x1BCE98u - 0x1BACF0u) / 4u] = {};
+    inline uint32_t g_resumeEntry[(0x1BCE98u - 0x1BACF0u) / 4u] = {};
+    inline void putBack(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime, const Pending &p)
+    {
+        if (p.ptrs)
+            for (int i = static_cast<int>(p.n) - 1; i >= 0; --i)
+                WRITE32(p.ptr[i], p.saved[i]);
+        else
+            for (uint32_t i = 0; i < p.n; ++i)
+                WRITE32(p.base + i * 0x40u, p.saved[i]);
+    }
+    // A state load replaces the records with the ones its file held (none for a file without them): the loaded RAM
+    // holds those calls' squeezed x, nothing of this run goes into it.
+    inline void dropOnLoad()
+    {
+        if (const uint32_t loads = ps2x::savestate::loadCount(); loads != g_pendingLoads)
+        {
+            g_pendingLoads = loads;
+            const bool take = g_loadedValid && g_loadedFor == loads;
+            for (uint32_t i = 0; i < kHeld; ++i)
+            {
+                if (take && i < g_loadedCount)
+                    g_pending[i] = g_loaded[i], g_pending[i].inOrig = false;
+                else
+                    g_pending[i].used = false;
+                g_pending[i].gen = ++g_gen;
+            }
+            if (take && g_loadedCount)
+                std::fprintf(stderr, "[widescreen] state load: %u held Im2D call(s) taken over from the file\n", g_loadedCount);
+            g_loadedValid = false;
+        }
+    }
+    // State file extension: every squeezed call not finished at the save (in its handler, or cut off), so a load
+    // finishes those calls as the running game would (the file's RAM holds their squeezed x). Version 1: count, then per
+    // record ptrs, entry, ra, sp, n, base, ptr[3], saved[n].
+    inline void saveHeld(ps2x::state::Writer &w)
+    {
+        // A save right after a load, before any handler ran: the loaded file's records first (they match its RAM).
+        if (g_k != 1.0f)
+            dropOnLoad();
+        uint32_t version = 1u, count = 0u, inOrig = 0u;
+        for (const Pending &p : g_pending)
+            count += p.used && g_k != 1.0f ? 1u : 0u, inOrig += p.used && p.inOrig && g_k != 1.0f ? 1u : 0u;
+        w.raw(&version, sizeof(version)), w.raw(&count, sizeof(count));
+        for (const Pending &p : g_pending)
+            if (p.used && g_k != 1.0f)
+            {
+                const uint32_t head[9] = {p.ptrs ? 1u : 0u, p.entry, p.ra, p.sp, p.n, p.base, p.ptr[0], p.ptr[1], p.ptr[2]};
+                w.raw(head, sizeof(head)), w.raw(p.saved, p.n * sizeof(uint32_t));
+            }
+        if (count)
+            std::fprintf(stderr, "[widescreen] state save: %u unfinished Im2D call(s) written (%u inside a handler, %u cut off)\n",
+                         count, inOrig, count - inOrig);
+    }
+    inline void loadHeld(ps2x::state::Reader &r)
+    {
+        g_loadedValid = false, g_loadedCount = 0;
+        try
+        {
+            uint32_t version = 0, count = 0;
+            r.raw(&version, sizeof(version)), r.raw(&count, sizeof(count));
+            if (version != 1u || count > kHeld)
+                throw std::runtime_error("unknown version or count");
+            for (uint32_t i = 0; i < count; ++i)
+            {
+                uint32_t head[9];
+                r.raw(head, sizeof(head));
+                Pending &p = g_loaded[i];
+                p.used = true, p.ptrs = head[0] != 0u, p.entry = head[1], p.ra = head[2], p.sp = head[3], p.n = head[4],
+                p.base = head[5], p.ptr[0] = head[6], p.ptr[1] = head[7], p.ptr[2] = head[8];
+                if (p.n == 0u || p.n > (p.ptrs ? 3u : kIm2dMaxVerts))
+                    throw std::runtime_error("vertex count out of range");
+                bool known = false;
+                for (const uint32_t e : g_entries)
+                    known = known || (e != 0u && p.entry == e);
+                if (!known)
+                    throw std::runtime_error("not an Im2D handler entry");
+                const auto inRam = [](uint32_t a) { return (a & 3u) == 0u && (a & 0x1FFFFFFFu) < PS2_RAM_SIZE; };
+                if (p.ptrs ? !(inRam(p.ptr[0]) && (p.n < 2u || inRam(p.ptr[1])) && (p.n < 3u || inRam(p.ptr[2])))
+                           : !(inRam(p.base) && inRam(p.base + (p.n - 1u) * 0x40u) && p.base + (p.n - 1u) * 0x40u >= p.base))
+                    throw std::runtime_error("vertex address outside EE RAM");
+                r.raw(p.saved, p.n * sizeof(uint32_t));
+            }
+            if (g_k == 1.0f)
+            {
+                // Squeeze off: the file's RAM holds these calls' squeezed x; put the original x back now (the RAM is
+                // loaded already) and keep nothing.
+                for (uint32_t i = 0; i < count && g_im2dRam; ++i)
+                {
+                    const Pending &p = g_loaded[i];
+                    for (int v = static_cast<int>(p.n) - 1; v >= 0; --v)
+                    {
+                        const uint32_t a = (p.ptrs ? p.ptr[v] : p.base + static_cast<uint32_t>(v) * 0x40u) & 0x1FFFFFFFu;
+                        std::memcpy(g_im2dRam + a, &p.saved[v], sizeof(uint32_t));
+                    }
+                }
+                if (count)
+                    std::fprintf(stderr, "[widescreen] state load with the wide view off: %u held Im2D call(s) put back to 4:3\n", count);
+                return;
+            }
+            g_loadedCount = count, g_loadedValid = true;
+            g_loadedFor = ps2x::savestate::loadCount() + 1u; // the load counter steps once the load is complete
+        }
+        catch (const std::exception &e)
+        {
+            std::fprintf(stderr, "[widescreen] state file's held Im2D calls not read (%s): none taken over\n", e.what());
+        }
+    }
+    // A free record for a call about to be squeezed (nullptr: none, the call is drawn unsqueezed).
+    inline Pending *takeRecord(uint32_t entry, uint32_t ra, uint32_t sp, bool ptrs, uint32_t base, const uint32_t *ptr, uint32_t n)
+    {
+        dropOnLoad();
+        uint32_t used = 1u;
+        Pending *slot = nullptr;
+        for (Pending &p : g_pending)
+            if (p.used)
+                ++used;
+            else if (!slot)
+                slot = &p;
+        if (!slot)
+        {
+            if (g_pendingFull++ < 4u)
+                std::fprintf(stderr, "[widescreen] more than %u unfinished Im2D calls at once: this one drawn unsqueezed\n", kHeld);
+            return nullptr;
+        }
+        if (used > g_usedMax)
+            g_usedMax = used, std::fprintf(stderr, "[widescreen] unfinished Im2D calls at once: %u (most so far)\n", used);
+        Pending &p = *slot;
+        p.used = true, p.inOrig = true, p.gen = ++g_gen, p.ptrs = ptrs, p.entry = entry, p.ra = ra, p.sp = sp, p.n = n, p.base = base;
+        for (uint32_t i = 0; ptrs && i < n; ++i)
+            p.ptr[i] = ptr[i];
+        return slot;
+    }
+    // After kOrig: a returned call is put back; a cut-off one stays held for its resume.
+    inline void finishCall(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime, Pending *p, uint32_t gen)
+    {
+        if (!p->used || p->gen != gen) // a state load during the call: the record is not this call's any more
+            return;
+        p->inOrig = false;
+        if (ctx->pc == p->ra && GPR_U32(ctx, 29) == p->sp)
+        {
+            putBack(rdram, ctx, runtime, *p), p->used = false;
+            return;
+        }
+        g_cutCalls.fetch_add(1u, std::memory_order_relaxed);
+        uint32_t held = 0;
+        for (const Pending &q : g_pending)
+            held += q.used && !q.inOrig ? 1u : 0u;
+        if (held > g_heldMax)
+            g_heldMax = held, std::fprintf(stderr, "[widescreen] cut-off Im2D calls held at once: %u (most so far)\n", held);
+    }
+    // Every function table slot inside the handlers' code but their entries: runs what the table held there, then puts
+    // a held call's x back when that call has returned.
+    inline void resumeHandler(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        dropOnLoad();
+        const uint32_t i = (ctx->pc - g_resumeBase) >> 2;
+        if (ctx->pc < g_resumeBase || i >= g_resumeWords || !g_resumeOrig[i])
+        {
+            std::fprintf(stderr, "[widescreen] Im2D resume slot at pc %08x has no function: stopping\n", ctx->pc);
+            std::abort();
+        }
+        const uint32_t entry = g_resumeEntry[i];
+        g_resumeOrig[i](rdram, ctx, runtime);
+        for (Pending &p : g_pending)
+            if (p.used && !p.inOrig && p.entry == entry && ctx->pc == p.ra && GPR_U32(ctx, 29) == p.sp)
+                putBack(rdram, ctx, runtime, p), p.used = false;
+    }
+    // Binds every slot of one handler [entry, end) but the entry (its own wrapper): the generated table is dense in the
+    // USA build and sparse in the JP build (only branch targets, and the last handler's tail is a function of its own),
+    // so each slot keeps whatever function the table held. Returns the slot count (0 = the handler cannot resume).
+    inline uint32_t bindResume(PS2Runtime &runtime, uint32_t entry, uint32_t end, bool &ok)
+    {
+        uint32_t slots = 0;
+        for (uint32_t a = entry + 4u; a < end; a += 4u)
+        {
+            if (a < g_ps2RecompiledFunctionTableBase || a >= g_ps2RecompiledFunctionTableEnd || a < g_resumeBase ||
+                ((a - g_resumeBase) >> 2) >= g_resumeWords)
+            {
+                ok = false;
+                break;
+            }
+            const GuestFn fn = g_ps2RecompiledFunctionTable[(a - g_ps2RecompiledFunctionTableBase) >> 2];
+            if (!fn)
+                continue;
+            g_resumeOrig[(a - g_resumeBase) >> 2] = fn, g_resumeEntry[(a - g_resumeBase) >> 2] = entry;
+            ok = runtime.replaceFunction(a, &resumeHandler) && ok, ++slots;
+        }
+        if (!slots)
+            ok = false;
+        return slots;
+    }
+
     // Im2D primitive handler wrapper: (a0 pipe, a1 0, a2 vertices, a3 count) or, indexed, (a2 vertices, a3 indices
     // u16, t0 index count).
     template <uint32_t kEntry, void (*kOrig)(uint8_t *, R5900Context *, PS2Runtime *), bool kIndexed>
     inline void im2dHandler(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     {
-        constexpr uint32_t kMaxVerts = 4096u;
+        constexpr uint32_t kMaxVerts = kIm2dMaxVerts;
         if (ctx->pc != kEntry)
             g_pcMiss.fetch_add(1u, std::memory_order_relaxed);
         if (!g_win)
@@ -587,7 +806,11 @@ namespace detail
             addRange((from[0] + (from[2] - from[1])) & 0x1FFFFFFFu, chainPos(rdram, ctx, runtime));
             return;
         }
-        static thread_local uint32_t saved[kMaxVerts];
+        const uint32_t ra = GPR_U32(ctx, 31), sp = GPR_U32(ctx, 29);
+        Pending *rec = takeRecord(kEntry, ra, sp, false, verts, nullptr, n);
+        if (!rec)
+            return kOrig(rdram, ctx, runtime);
+        uint32_t *saved = rec->saved;
         float lo = 1e30f, hi = -1e30f;
         for (uint32_t i = 0; i < n; ++i)
         {
@@ -611,14 +834,19 @@ namespace detail
                 next = now + 12u, ps2x::savestate::g_shotRequested.store(1, std::memory_order_release);
         }
         // battle_panels.cpp: the end wave; and a piece of the screen itself drawn back where it was.
-        const bool wide = toa::im2d::g_keepWhole || hi - lo >= 0.95f * static_cast<float>(w) || (piece && pieces != "squeeze");
-        if (!wide)
+        // A call wholly outside the 4:3 frame is something the game keeps out of sight (labels parked off the screen):
+        // squeezed, it would land in the wide side bands. It is drawn where the game put it, and the frame cuts it off.
+        // Nor are the battle's end wave (battle_panels.cpp) and a piece of the screen itself drawn back where it was.
+        const bool wide = toa::im2d::g_keepWhole || (piece && pieces != "squeeze") || hi - lo >= 0.95f * static_cast<float>(w) || hi <= 0.0f || lo >= static_cast<float>(w);
+        const uint32_t gen = rec->gen;
+        if (wide)
+            rec->used = false;
+        else
             for (uint32_t i = 0; i < n; ++i)
-                WRITE32(verts + i * 0x40u, asBits(c + (asFloat(saved[i]) - c) / g_k));
-        runWhole(kOrig, rdram, ctx, runtime);
+                WRITE32(verts + i * 0x40u, asBits(c + (asFloat(saved[i]) - c) / g_kNow));
+        kOrig(rdram, ctx, runtime);
         if (!wide)
-            for (uint32_t i = 0; i < n; ++i)
-                WRITE32(verts + i * 0x40u, saved[i]);
+            finishCall(rdram, ctx, runtime, rec, gen);
         if (g_probe)
         {
             const uint32_t got = countBlocks(rdram, ctx, runtime, from);
@@ -671,12 +899,18 @@ namespace detail
                 const float x = asFloat(saved[i]);
                 lo = x < lo ? x : lo, hi = x > hi ? x : hi;
             }
-            squeeze = !toa::im2d::g_keepWhole && hi - lo < 0.95f * static_cast<float>(w);
+            squeeze = !toa::im2d::g_keepWhole && hi - lo < 0.95f * static_cast<float>(w) && hi > 0.0f && lo < static_cast<float>(w); // as above
             (squeeze ? g_im2dSqueezed : g_im2dKept).fetch_add(1u, std::memory_order_relaxed);
         }
         else
             g_im2dOther.fetch_add(1u, std::memory_order_relaxed);
         const float c = 0.5f * static_cast<float>(w);
+        const uint32_t ra = GPR_U32(ctx, 31), sp = GPR_U32(ctx, 29);
+        Pending *rec = squeeze ? takeRecord(kEntry, ra, sp, true, 0u, ptr, static_cast<uint32_t>(kVerts)) : nullptr;
+        squeeze = rec != nullptr;
+        const uint32_t gen = rec ? rec->gen : 0u;
+        if (squeeze)
+            std::memcpy(rec->saved, saved, sizeof(saved));
         if (squeeze)
             for (int i = 0; i < kVerts; ++i) // a vertex shared by two pointers is written once
             {
@@ -684,12 +918,11 @@ namespace detail
                 for (int j = 0; j < i; ++j)
                     dup = dup || ptr[j] == ptr[i];
                 if (!dup)
-                    WRITE32(ptr[i], asBits(c + (asFloat(saved[i]) - c) / g_k));
+                    WRITE32(ptr[i], asBits(c + (asFloat(saved[i]) - c) / g_kNow));
             }
-        runWhole(kOrig, rdram, ctx, runtime);
+        kOrig(rdram, ctx, runtime);
         if (squeeze)
-            for (int i = kVerts - 1; i >= 0; --i)
-                WRITE32(ptr[i], saved[i]);
+            finishCall(rdram, ctx, runtime, rec, gen);
         if (squeeze)
             g_im2dVerts.fetch_add(static_cast<uint32_t>(kVerts), std::memory_order_relaxed);
         if (g_probe && g_win)
@@ -725,11 +958,34 @@ namespace detail
         if (ctx->pc == kFrameEnd)
             trace("FE%u ", 0u);
         sub_0032DEF0_0x32def0(rdram, ctx, runtime);
+        if (g_k > kK169)
+        {
+            const uint32_t game = READ32(kGamePtr) & PS2_RAM_MASK;
+            const bool skit = game != 0u && game + 0x3B0u <= PS2_RAM_SIZE && (READ32(game + 0x3ACu) & 0xFFFu) == 0xBu;
+            g_kNow = skit ? kK169 : g_k;
+            if (skit != g_skitCap)
+            {
+                g_skitCap = skit;
+                ps2_host_display::setAspectCap(skit ? 16.0f / 9.0f : 0.0f);
+                std::fprintf(stderr, "[widescreen] %s\n", skit ? "skit: shown at 16:9" : "skit over: wide view again");
+            }
+        }
+    }
+
+    // cutgone-1220: the flip hold's frame count (ps2x::fliphold), every show-raster call. Bound on its own while the
+    // wide view's hooks are off; showRaster below counts too.
+    inline void flipHoldShow(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        if (ctx->pc == kShowRaster)
+            ps2x::fliphold::noteFrameShown();
+        sub_00194270_0x194270(rdram, ctx, runtime);
     }
 
     inline void showRaster(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     {
         g_rdram = rdram;
+        if (ctx->pc == kShowRaster)
+            ps2x::fliphold::noteFrameShown(); // cutgone-1220
         const bool mainShow = ctx->pc == kShowRaster && g_k != 1.0f && GPR_U32(ctx, 4) == mainCamera(rdram, ctx, runtime);
         if (mainShow && g_win)
         {
@@ -796,10 +1052,23 @@ inline void install(PS2Runtime &runtime)
     using namespace detail;
     const char *mode = std::getenv("PS2X_WIDESCREEN");
     g_k = parseK(mode);
+    g_kNow = g_k;
     const char *probe = std::getenv("PS2X_WIDESCREEN_PROBE");
     g_probe = probe && !std::strcmp(probe, "1");
     if (mode && *mode && g_k == 1.0f && std::strcmp(mode, "off") && std::strcmp(mode, "0"))
         std::fprintf(stderr, "[widescreen] PS2X_WIDESCREEN=%s not known (off | 16:9 | 21:9 | 32:9): off\n", mode);
+    {
+        // The state file extension in every mode: a file saved with calls held is put right even when loaded with the
+        // wide view off (an empty chunk is written then).
+        const uint32_t entries[12] = {TOA_A(0x1BACF0u), TOA_A(0x1BAE58u), TOA_A(0x1BB008u), TOA_A(0x1BB398u),
+                                      TOA_A(0x1BB730u), TOA_A(0x1BB9B8u), TOA_A(0x1BBC68u), TOA_A(0x1BBEF0u),
+                                      TOA_A(0x1BC2A0u), TOA_A(0x1BC650u), TOA_A(0x1BC910u), TOA_A(0x1BCBE0u)};
+        std::memcpy(g_entries, entries, sizeof(entries));
+        g_im2dRam = runtime.memory().getRDRAM();
+        ps2x::savestate::registerExtension("toa.widescreen.im2d", &saveHeld, &loadHeld);
+    }
+    if (ps2x::fliphold::enabled() && !runtime.replaceFunction(kShowRaster, &flipHoldShow)) // cutgone-1220
+        std::fprintf(stderr, "[gs] flip hold: the show-raster hook is not bound: off\n");
     if (g_k == 1.0f && !g_probe)
         return;
     bool bound = runtime.replaceFunction(kSetViewWindow, &setViewWindow);
@@ -812,9 +1081,10 @@ inline void install(PS2Runtime &runtime)
     {
         bound = runtime.replaceFunction(kBeginUpdate, &beginUpdate) && bound;
         bound = runtime.replaceFunction(k2DList, &list2d) && bound;
-        bound = runtime.replaceFunction(kFrameEnd, &frameEnd) && bound;
         bound = runtime.replaceFunction(kShowRaster, &showRaster) && bound;
     }
+    if (g_probe || g_k > kK169) // census counters; the skit check (#24)
+        bound = runtime.replaceFunction(kFrameEnd, &frameEnd) && bound;
     bound = runtime.replaceFunction(TOA_A(0x1BACF0u), &im2dPtrHandler<TOA_A(0x1BACF0u), &sub_001BACF0_0x1bacf0, 2>) && bound;
     bound = runtime.replaceFunction(TOA_A(0x1BAE58u), &im2dPtrHandler<TOA_A(0x1BAE58u), &sub_001BAE58_0x1bae58, 3>) && bound;
     bound = runtime.replaceFunction(TOA_A(0x1BB008u), &im2dHandler<TOA_A(0x1BB008u), &sub_001BB008_0x1bb008, false>) && bound;
@@ -827,11 +1097,34 @@ inline void install(PS2Runtime &runtime)
     bound = runtime.replaceFunction(TOA_A(0x1BC650u), &im2dHandler<TOA_A(0x1BC650u), &sub_001BC650_0x1bc650, true>) && bound;
     bound = runtime.replaceFunction(TOA_A(0x1BC910u), &im2dHandler<TOA_A(0x1BC910u), &sub_001BC910_0x1bc910, true>) && bound;
     bound = runtime.replaceFunction(TOA_A(0x1BCBE0u), &im2dHandler<TOA_A(0x1BCBE0u), &sub_001BCBE0_0x1bcbe0, true>) && bound;
+    // Resume slots only while the squeeze runs (the probe alone squeezes nothing).
+    char slotText[160] = "not bound (squeeze off)";
+    if (g_k != 1.0f)
+    {
+        static constexpr uint32_t kUsa[13] = {0x1BACF0u, 0x1BAE58u, 0x1BB008u, 0x1BB398u, 0x1BB730u, 0x1BB9B8u, 0x1BBC68u,
+                                              0x1BBEF0u, 0x1BC2A0u, 0x1BC650u, 0x1BC910u, 0x1BCBE0u, 0x1BCE98u};
+        const uint32_t *entries = g_entries;
+        g_resumeBase = entries[0], g_resumeWords = (kUsa[12] - kUsa[0]) / 4u;
+        bool slotsOk = true;
+        int len = std::snprintf(slotText, sizeof(slotText), "resume slots");
+        for (uint32_t h = 0; h < 12u; ++h)
+        {
+            // Same layout in both regions: each handler is kUsa[h + 1] - kUsa[h] bytes from its own entry.
+            if (entries[h] - entries[0] != kUsa[h] - kUsa[0])
+                slotsOk = false;
+            const uint32_t n = bindResume(runtime, entries[h], entries[h] + (kUsa[h + 1] - kUsa[h]), slotsOk);
+            if (!n)
+                std::fprintf(stderr, "[widescreen] ERROR: Im2D handler %08x has no resume slot: its cut-off calls cannot be finished squeezed\n", entries[h]);
+            if (len > 0 && static_cast<size_t>(len) < sizeof(slotText))
+                len += std::snprintf(slotText + len, sizeof(slotText) - len, "%s%u", h ? "/" : " ", n);
+        }
+        bound = slotsOk && bound;
+    }
     const char *tr = std::getenv("PS2X_WIDESCREEN_TRACE");
     g_trace = g_probe && tr && *tr == '1';
     if (g_trace)
         bound = runtime.replaceFunction(TOA_A(0x194218u), &endUpdate) && bound;
-    std::fprintf(stderr, "[widescreen] %s: main camera view window x * %.4f (5 sites), 4:3 screen x at 5 transform sites, Im2D handler squeeze (%s)%s\n",
-                 g_k == 1.0f ? "off" : mode, g_k, bound ? "bound" : "NOT all bound", g_probe ? "; census probe on" : "");
+    std::fprintf(stderr, "[widescreen] %s: main camera view window x * %.4f (5 sites), 4:3 screen x at 5 transform sites, Im2D handler squeeze (%s, %s)%s\n",
+                 g_k == 1.0f ? "off" : mode, g_k, bound ? "bound" : "NOT all bound", slotText, g_probe ? "; census probe on" : "");
 }
 } // namespace toa::widescreen

@@ -14,7 +14,7 @@
 //   exe <16 hex>              the exe's identity (size + write time); another exe = start again
 //   session <n>               sessions that loaded this file
 //   ratio <class> <r> <falls> one line per class
-//   lock <map> <session>      a map kept at 30 (two fall-backs in one visit) in that session, at most kMaxLocks
+//   lock <map> <session>      a map kept at 30 (three parked falls, field60_rules.h relock-1217) in that session, at most kMaxLocks
 //   joindef <ms>              the IOP join wait per 60-tick frame for a map not measured yet (mean over measured maps)
 //   map <map> <join> <r0> <r1> <r2> <session>  per map (at most kMaxMaps, the oldest go): its IOP join wait per 60-tick
 //                             frame (-1 = not measured) and its own ratio per class (0 = none yet), last changed then
@@ -49,12 +49,13 @@ namespace toa::field60::learn
 {
 constexpr int kClasses = 3;
 constexpr double kRatioMin = 1.0, kRatioMax = 2.5;
-constexpr uint32_t kLockSessions = 3; // a kept map may step up again from the third session after its lock
+constexpr uint32_t kLockSessions = 3; // a kept map's first entry is a try; a lock this many sessions old is dropped
 constexpr size_t kMaxLocks = 256;
 constexpr size_t kMaxMaps = 512;
 constexpr double kJoinMax = 30.0; // ms per frame: a larger measure is a stall, not a join
 constexpr double kJoinWeight = 0.3;
-constexpr size_t kMaxBytes = 32768;
+constexpr size_t kMaxBytes = 65536;
+constexpr double kNeedMax = 50.0, kNeedWeight = 0.3; // entry60
 constexpr double kSessionFade = 0.95; // each session: class ratio = 1 + (ratio - 1) x 0.95 (a faster machine relearns)
 constexpr uint32_t kMapForgetSessions = 10; // a map entry not updated for this many sessions is dropped (one probe)
 // l27: one fall-back moves a ratio only part of the way (a single bad moment, e.g. a stall right after a step-up, must
@@ -86,6 +87,7 @@ struct State
         std::array<double, kClasses> ratio{}; // the map's own ratio per class; 0 = none yet
         uint32_t session = 0u;
         double cpu = -1.0;   // l27: the map's CPU ratio (60 / 30); < 0 = not measured
+        double need = -1.0;  // entry60: EE need (CPU + IOP join) per 60-tick frame over clean windows; < 0 = not known good
     };
     std::map<uint32_t, MapInfo> maps;
 };
@@ -104,8 +106,8 @@ inline uint64_t fnv(const std::string &s)
 
 inline std::string format(const State &s)
 {
-    std::string out = "toa-field60-learn 5\n";
-    char line[96];
+    std::string out = "toa-field60-learn 6\n";
+    char line[128];
     std::snprintf(line, sizeof line, "exe %016llx\nsession %u\n", static_cast<unsigned long long>(s.exe), s.session);
     out += line;
     for (int c = 0; c < kClasses; ++c)
@@ -122,8 +124,8 @@ inline std::string format(const State &s)
     out += line;
     for (const auto &[map, m] : s.maps)
     {
-        std::snprintf(line, sizeof line, "map %u %.3f %.4f %.4f %.4f %u %.4f\n", map, m.join < 0.0 ? -1.0 : m.join, m.ratio[0] > 0.0 ? clampRatio(m.ratio[0]) : 0.0,
-                      m.ratio[1] > 0.0 ? clampRatio(m.ratio[1]) : 0.0, m.ratio[2] > 0.0 ? clampRatio(m.ratio[2]) : 0.0, m.session, m.cpu < 0.0 ? -1.0 : clampCpu(m.cpu));
+        std::snprintf(line, sizeof line, "map %u %.3f %.4f %.4f %.4f %u %.4f %.2f\n", map, m.join < 0.0 ? -1.0 : m.join, m.ratio[0] > 0.0 ? clampRatio(m.ratio[0]) : 0.0,
+                      m.ratio[1] > 0.0 ? clampRatio(m.ratio[1]) : 0.0, m.ratio[2] > 0.0 ? clampRatio(m.ratio[2]) : 0.0, m.session, m.cpu < 0.0 ? -1.0 : clampCpu(m.cpu), m.need < 0.0 ? -1.0 : m.need);
         out += line;
     }
     std::snprintf(line, sizeof line, "sum %016llx\n", static_cast<unsigned long long>(fnv(out)));
@@ -150,11 +152,11 @@ inline bool parse(const std::string &text, State &out)
         char extra = 0;
         unsigned long long u = 0;
         unsigned a = 0, b = 0;
-        double r = 0.0, cr = 0.0;
+        double r = 0.0, cr = 0.0, nd = 0.0;
         int c = 0;
         if (before.empty())
         {
-            if (line != "toa-field60-learn 5")
+            if (line != "toa-field60-learn 6")
                 return false;
         }
         else if (std::sscanf(line.c_str(), "exe %16llx%c", &u, &extra) == 1 && !exe && line.size() == 20u)
@@ -171,12 +173,13 @@ inline bool parse(const std::string &text, State &out)
             s.joinDef = r, joindef = true;
         else if (std::sscanf(line.c_str(), "cpudef %lf%c", &r, &extra) == 1 && !cpudef && std::isfinite(r) && r >= kCpuRatioMin && r <= kCpuRatioMax)
             s.cpuDef = r, cpudef = true;
-        else if (std::array<double, kClasses> q{}; std::sscanf(line.c_str(), "map %u %lf %lf %lf %lf %u %lf%c", &a, &r, &q[0], &q[1], &q[2], &b, &cr, &extra) == 7 &&
+        else if (std::array<double, kClasses> q{}; std::sscanf(line.c_str(), "map %u %lf %lf %lf %lf %u %lf %lf%c", &a, &r, &q[0], &q[1], &q[2], &b, &cr, &nd, &extra) == 8 &&
                  s.maps.size() < kMaxMaps && !s.maps.count(a) && std::isfinite(r) && (r == -1.0 || (r >= 0.0 && r <= kJoinMax)) &&
                  std::all_of(q.begin(), q.end(), [](double x) { return std::isfinite(x) && (x == 0.0 || (x >= kRatioMin && x <= kRatioMax)); }) &&
                  std::isfinite(cr) && (cr == -1.0 || (cr >= kCpuRatioMin && cr <= kCpuRatioMax)) &&
-                 (r >= 0.0 || q[0] > 0.0 || q[1] > 0.0 || q[2] > 0.0 || cr > 0.0) && b <= s.session)
-            s.maps[a] = {r, q, b, cr};
+                 std::isfinite(nd) && (nd == -1.0 || (nd > 0.0 && nd <= kNeedMax)) &&
+                 (r >= 0.0 || q[0] > 0.0 || q[1] > 0.0 || q[2] > 0.0 || cr > 0.0 || nd > 0.0) && b <= s.session)
+            s.maps[a] = {r, q, b, cr, nd};
         else if (std::sscanf(line.c_str(), "sum %16llx%c", &u, &extra) == 1 && line.size() == 20u)
         {
             if (u != fnv(before))
@@ -360,6 +363,60 @@ inline double cpuFor(const State &s, uint32_t map, bool &known)
     const auto it = s.maps.find(map);
     known = it != s.maps.end() && it->second.cpu > 0.0;
     return known ? it->second.cpu : clampCpu(s.cpuDef);
+}
+
+// entry60: the EE need of clean 60 windows on `map`: the first sets it, later ones move it. True when it is new or was last
+// stamped in an earlier session.
+inline bool learnNeed(State &s, uint32_t map, double ms)
+{
+    if (!std::isfinite(ms) || ms <= 0.0)
+        return false;
+    const double o = std::clamp(ms, 0.01, kNeedMax);
+    const auto had = s.maps.find(map);
+    const bool fresh = had == s.maps.end() || had->second.need < 0.0 || had->second.session != s.session;
+    State::MapInfo &m = s.maps[map];
+    m.need = m.need < 0.0 ? o : m.need + kNeedWeight * (o - m.need);
+    m.session = s.session;
+    capMaps(s);
+    return fresh;
+}
+inline double needFor(const State &s, uint32_t map)
+{
+    const auto it = s.maps.find(map);
+    return it == s.maps.end() ? -1.0 : it->second.need;
+}
+// Any fall-back: the map is not known good any more. An entry with nothing else in it goes away. True when there was one.
+inline bool clearNeed(State &s, uint32_t map)
+{
+    const auto it = s.maps.find(map);
+    if (it == s.maps.end() || it->second.need < 0.0)
+        return false;
+    it->second.need = -1.0;
+    const State::MapInfo &m = it->second;
+    if (m.join < 0.0 && m.cpu < 0.0 && std::all_of(m.ratio.begin(), m.ratio.end(), [](double r) { return !(r > 0.0); }))
+        s.maps.erase(it);
+    return true;
+}
+
+// A forced try held (field60_rules.h Hold): what it measured replaces the map's join and CPU ratio, and its ratio (observed =
+// need at 60 / (CPU at 30 x that CPU ratio + join), so 1 or the little that clamps left) replaces the map's and the class's where
+// they are higher. The slow weights of learnGood would keep a far too high ratio over the limit for the next entry.
+inline void learnHeld(State &s, int c, uint32_t map, double cpuRatio, double join, double observed)
+{
+    if (!std::isfinite(cpuRatio) || cpuRatio <= 0.0 || !std::isfinite(join) || join < 0.0 || join > kJoinMax || std::isnan(observed))
+        return;
+    const double o = clampRatio(observed);
+    State::MapInfo &m = s.maps[map];
+    m.cpu = clampCpu(cpuRatio);
+    m.join = join;
+    if (m.ratio[c] > o)
+        m.ratio[c] = o;
+    if (s.ratio[c] > o)
+        s.ratio[c] = o;
+    m.session = s.session;
+    capMaps(s);
+    joinMean(s);
+    cpuMean(s);
 }
 
 // The IOP join wait a 60-tick frame of `map` pays: its own measure, else the default. `known` says which.

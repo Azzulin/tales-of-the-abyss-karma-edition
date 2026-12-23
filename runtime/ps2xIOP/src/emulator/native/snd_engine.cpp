@@ -1,5 +1,6 @@
 #include "snd_engine.h"
 
+#include "ps2x/iop/audio_volume.h"
 #include "ps2x/iop/cri_mixer.h"
 
 #include <algorithm>
@@ -20,6 +21,7 @@ namespace ps2x::iop::detail
         std::array<std::atomic<float>, 2> g_admaGain{1.0f, 1.0f};
         std::atomic<bool> g_admaGainKnown{false}; // set by the first render (a gain may be negative: an inverted phase)
         std::atomic<bool> g_admaReverb{false};
+        std::atomic<bool> g_quietMix{false}; // cri::setQuietMix: a cutscene skip runs, its sound is muted
         std::array<std::atomic<uint64_t>, 2> g_admaStarts{}, g_admaNonZero{};
         // core 0's non-zero ADMA transfers: distinct contents (FNV-1a of the bytes), up to 4096 kept (IOP thread only)
         std::vector<uint64_t> g_admaDistinct;
@@ -1130,13 +1132,29 @@ namespace ps2x::iop::detail
     {
         std::array<int32_t, 2> out{};
         std::array<int32_t, 2> voiceWet{};
+        // audio-vol-1214: Music / Effects volume per voice (by its start address), before the dry and wet sums so
+        // the reverb send follows; skipped while both are at unity (the default output stays the same).
+        namespace vol = ps2x::audio_volume;
+        const int32_t musicGain = vol::gain(vol::Music), effectsGain = vol::gain(vol::Effects);
+        const bool voiceGain = musicGain != vol::kUnity || effectsGain != vol::kUnity;
         for (uint32_t index = 0u; index < kVoices; ++index)
         {
             if (!m_voiceActive[core][index])
                 continue;
-            const int32_t sample = m_voiceOut[core][index][frame];
+            int32_t sample = m_voiceOut[core][index][frame];
             if (sample == 0)
                 continue;
+            if (voiceGain)
+            {
+                const uint32_t start = voices[core][index].startA;
+                const int32_t g = (start >= vol::kMusicBankStart && start < vol::kMusicBankEnd) ? musicGain : effectsGain;
+                if (g != vol::kUnity)
+                {
+                    sample = vol::scale(sample, g);
+                    if (sample == 0)
+                        continue;
+                }
+            }
             const int32_t left = scale16(sample, m.volLeft[index]);
             const int32_t right = scale16(sample, m.volRight[index]);
             const uint32_t bit = 1u << index;
@@ -1149,7 +1167,10 @@ namespace ps2x::iop::detail
             if (m.rightWetMask & bit)
                 voiceWet[1] += right;
         }
-        const std::array<int32_t, 2> input = admaSample(core);
+        std::array<int32_t, 2> input = admaSample(core);
+        if (core == 0u && vol::g_criDriver.load(std::memory_order_relaxed) && musicGain != vol::kUnity)
+            for (int32_t &x : input)
+                x = vol::scale(x, musicGain); // TOA_CRI_AUDIO=cri: CRI's whole mix (music + voices) follows Music
         std::array<int32_t, 2> dry{};
         std::array<int32_t, 2> wet{};
         for (uint32_t ch = 0u; ch < 2u; ++ch)
@@ -1209,8 +1230,17 @@ namespace ps2x::iop::detail
         std::array<CoreMix, kCores> mix{};
         prepareMix(mix);
         publishAdmaGain(mix);
-        auto put = [this](int16_t *dst, const std::array<int32_t, 2> &v)
+        const bool quiet = g_quietMix.load(std::memory_order_relaxed);
+        if (quiet) // the voices still step (what the sound driver reads), without their samples
+            for (auto &m : mix)
+                m.audible.fill(false);
+        auto put = [this, quiet](int16_t *dst, const std::array<int32_t, 2> &v)
         {
+            if (quiet)
+            {
+                dst[0] = dst[1] = 0;
+                return;
+            }
             if (m_headroom)
             {
                 const std::array<int16_t, 2> o = m_limiter.process(v[0], v[1]);
@@ -1252,6 +1282,7 @@ namespace ps2x::iop::cri
 {
     float admaOutputGain(uint32_t side) noexcept { return ps2x::iop::detail::g_admaGain[side & 1u].load(std::memory_order_relaxed); }
     bool admaReverbRouted() noexcept { return ps2x::iop::detail::g_admaReverb.load(std::memory_order_relaxed); }
+    void setQuietMix(bool on) noexcept { ps2x::iop::detail::g_quietMix.store(on, std::memory_order_relaxed); }
     bool admaGainKnown() noexcept { return ps2x::iop::detail::g_admaGainKnown.load(std::memory_order_acquire); }
     uint64_t admaDistinctCore0() noexcept { return ps2x::iop::detail::g_admaDistinctCount.load(std::memory_order_relaxed); }
     uint64_t admaTransfers(uint32_t core, bool nonZero) noexcept

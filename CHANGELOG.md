@@ -2,6 +2,27 @@
 
 The versions named `karma` are Karma Edition's; the others are those of Tales of the Abyss: Rebirth PC, which it is based on.
 
+## 0.7.0-karma.1 - 2026-12-22
+
+Karma Edition is now based on Rebirth PC 0.7.0: everything under 0.6.0, 0.6.1 and 0.7.0 below is in it, with these
+differences.
+
+### Changed
+- 60 FPS in towns and dungeons stays on by default. The switch is in the launcher, under Settings > Screen.
+- Rebirth PC's side-quest notes are off while Karma Edition's markers are on, because both tell the same. Choose them in the
+  settings over the game (F1 > Settings > Side quests) if you want them too.
+- Rebirth PC's Quick character switch (L2 + left or right) needs "The whole party in battle" to be off: both use L2.
+- There is no autosave while you play a side story.
+- Achievements also stop while the new multipliers or "No encounters" are on, as with the other cheats.
+- The Music volume also sets your own music.
+
+### Good to know
+- With a frame rate above 60, battles now run at 60, as Rebirth PC 0.7.0 has them, for less input delay. Walking keeps your
+  frame rate.
+
+### Not included
+- Battle subtitles: Rebirth PC does not publish their text with its source, so this version shows none.
+
 ## 0.5.0-karma.4 - 2026-12-22
 
 ### Added
@@ -58,6 +79,141 @@ too), on Windows.
 
 ### Fixed
 - The game could close by itself when the markers were first drawn after loading a save, and when the window changed size.
+
+## 0.7.0 - 2026-12-21
+
+### Added
+- Side-quest markers: the Port panel (F1) has a new Side quests tab, and a short note tells you when a side quest opens
+  or is about to close (Off / Missable only / All).
+- The Port panel also has new Audio and Game tabs: change the music, sound effect and voice volume while you play, and
+  turn Quick character switch, Title menu extras, Second artes page and Skip intro on or off (the last two from the next
+  start).
+- Battle subtitles: lines at the start of a fight, fonic arte chants, FOF changes, Mystic Artes, short talks and victory
+  lines now show their words on screen in English (#11, #15).
+
+### Changed
+- The autosave notice now shows every time you start the game with Autosave on, and closes by itself after two seconds.
+- Skip cutscenes: a skipped scene now reaches its end sooner, about one to one and a half seconds faster, so a skip
+  takes about two seconds instead of three.
+- With 60 FPS in towns and dungeons turned on, the game drops back to 30 FPS less often when a conversation starts or
+  ends.
+- With 60 FPS in towns and dungeons turned on, a short drop to 30 no longer looks choppy: in-between frames keep the
+  picture smooth.
+- Movies look sharper and cleaner: they are upscaled with Anime4K on the native renderer (Vulkan).
+- New Game+: Very Hard and Unknown can now be picked in the Config menu from the start, in a New Game+ started after
+  this update.
+- The native renderer (Vulkan) spends less CPU time building each picture, so busy places such as Grand Chokmah
+  keep a steadier frame rate at high FPS settings.
+- High frame rates (native renderer, Vulkan): far fewer in-between frames are dropped outside battles, so walking
+  around towns and fields looks smoother (up to 144 pictures per second on a 144 Hz screen), and each picture reaches
+  the screen sooner after your input. Battles run at the game's own 60 frames per second without in-between frames,
+  with less input delay than before.
+- In-between frames (high frame rates) cost less CPU and GPU: the wait before each one now sleeps instead of
+  spinning, and the window is no longer cleared to black when the picture fills it.
+
+### Fixed
+- With 60 FPS in towns and dungeons turned on, a short sound hiccup (seen with some USB headsets) no longer drops the
+  game to 30 for the rest of the map, and after a short slowdown it comes back to 60 within a few seconds (#20).
+- With 60 FPS in towns and dungeons turned on, a character no longer runs on the spot in some cutscenes (for example
+  Mieu's), which kept the scene from going on.
+- Continue after an autosave made at the start of a cutscene or battle no longer puts Luke in the wrong spot (for
+  example falling out of the map in Baticul) (#29).
+- The game no longer closes when an autosave happens right before the Behemoth battle in Inista Marsh, or right after
+  the Albiore's first flight scene (#25).
+- Saving and loading no longer fail or close the game when the game's folder has letters outside English in its
+  path (for example an accented Windows user name).
+- Skipping a movie (Start, or holding Triangle) no longer makes its last picture shrink to a small box with black
+  bars for a moment: it stays full screen until the game shows its own picture.
+- With 60 FPS in towns and dungeons on, the Albiore no longer flies, turns, speeds up and slows down twice as fast on
+  the world map.
+- Battle camera cuts (for example during Mystic Artes) no longer flash a picture without the caption, hit counter or
+  banner on the Vulkan renderer.
+- Launcher settings now take effect even when toa.ini has the same section twice (for example after editing it by
+  hand).
+- Skits (Select button) no longer look stretched on ultrawide screens: with Widescreen set to 21:9 or 32:9 they are
+  shown at 16:9 with black bars at the sides. Field, battles and menus keep the full wide view (#24).
+
+## 0.6.1 - 2026-12-20
+
+### Changed
+- 60 FPS in towns and dungeons is now a switch in the launcher (Settings, Screen card) and is off by default. It is
+  experimental: it can make the game crash in some situations. Turn it on there if you want it back (#25).
+
+### Fixed
+- The game no longer crashes when you alt-tab or minimize it with the frame rate above 60 (#14).
+- Fixed a shader problem in the native renderer that could garble pictures on some AMD graphics cards.
+- Windows: importing a texture pack no longer closes the launcher with an error (#27).
+- Importing a texture pack folder or zip copied straight from PCSX2 (with replacements and dumps folders) now imports
+  only the replacements, not the dumps or loose files.
+- Texture pack import errors now show file and folder names with accents or Japanese letters as they are, not as "??".
+- With the wide view on, parts of the camp menu and the save / load screens no longer flash at the old 4:3 place for a
+  frame (#26).
+
+## 0.6.0 - 2026-12-19
+
+### Added
+- Skip cutscenes: hold Triangle for 2 seconds in a cutscene or movie. A ring fills while you hold it, then the
+  game moves on to the end of the scene. Letting go early cancels it. Choices and battles still wait for you.
+- Cheats page: multipliers for experience, Gald and arte usage in battle, from 1x to 16x. All are off (1x) until you
+  change them. USA disc only.
+- Cheats page: "No encounters" switch, off by default. Ordinary enemies in towns and dungeons no longer start a battle
+  when they touch you; story and boss battles still do. They can still stand in your way, and the world map is not
+  covered yet. USA disc only.
+- Autosave: the game saves by itself after you enter a new area (at most once every 2 minutes) and right before a
+  cutscene or a boss fight, in its own save, No. 50. There is one autosave for all playthroughs. If you already have a
+  save of your own in No. 50, it is left alone and autosave stays off. It is also off with `SaveFormat=card`. While
+  No. 50 holds the autosave, the game's Save and Load lists show it as "50 Auto", the Load list draws an "AUTO" stamp
+  across its party panel, and the launcher's Saves page marks it "Autosave". While it writes, the save icon turns in the
+  bottom-right corner. At the first start with autosave on, a notice says the game autosaves and asks you not to close
+  it while the save icon shows; once you close it, it does not come back (native and PCSX2 GS renderers). USA disc only.
+- New title menu: Continue loads the autosave, Load Game (the game's own Continue) opens the list of saves, and New
+  Game+ starts a fresh game with 10,000 Grade to spend in the Grade Shop first. It does not carry anything over from a
+  finished save. USA disc only.
+- Second artes page: press L3 in the artes menu for a second set of artes and shortcuts for each character, and hold L1
+  in battle to use it. Off by default, in Settings > Game. USA disc only.
+- Quick character switch: in battle, hold L2 and press left or right on the D-pad to play as another party member. You
+  need the Moon Selector, as in the battle menu. Off by default, in Settings > Game. USA disc only.
+- Sound: separate volume sliders for music, sound effects, voices and movies, in Settings > Sound. All are at 100 by
+  default, so nothing sounds different until you change them.
+- Import your PCSX2 saves: Saves > Import PCSX2 saves takes a memory card file (.ps2), a .psu save or a save folder and
+  copies the saves of this game in. Nothing you have is replaced: if a save number is taken, the import gets a free one.
+
+### Changed
+- macOS: uses the same faster rendering settings as Windows and Linux.
+- Towns need less of the graphics card, most of all at Scale 3 and above (Native renderer).
+
+### Fixed
+- Launcher: in a small window the update notice and "In game" at the bottom of the menu were cut off.
+- Linux: the launcher did not start on systems set to a language with a decimal comma, such as Brazilian Portuguese or
+  German.
+- Linux: "Back up now" on the launcher's Saves page always failed.
+- The launcher's Saves page now numbers your saves like the game does, starting at 1.
+- Characters in towns, dungeons and their cutscenes could move at double speed after a few seconds, for example when
+  Tear enters the manor at the start of the game.
+- At 60 frames, characters changed from one movement to the next twice as fast as they should.
+- At 60 frames, smoke, water and other small effects could fly or fall too fast or too slowly, and pictures that fade
+  in during a scene appeared four times too fast.
+- If the game closes or the PC loses power while you are saving, your save is no longer lost or damaged: the new save
+  replaces the old one only once it is complete.
+- The glow around bright areas, such as on the title screen, is as wide as it should be again at Scale 2 and above; before,
+  it was too narrow and showed only on one side. On macOS edges are also smoother at these scales.
+- The anime and story movies fill the screen: the black bars stored inside them are cut off, and with Widescreen on the
+  picture is no longer stretched flat. The ending keeps its bars, because the staff roll uses the whole picture. With
+  the `pcsx2` renderer the shape is right but the bars stay.
+- Steam Deck and other AMD graphics: with the Vulkan renderer the movies showed only a strip at the left edge of the
+  screen.
+- Linux: the launcher could stay on an empty page and then say "The launcher did not answer" when its page was slow to
+  finish loading.
+- Widescreen: labels the game keeps hidden off the screen in battle, such as "Default" on the left and the enemy's name at
+  the top right, no longer show at the edges of the picture.
+- Frame rate "No limit" (Native renderer) showed only about 60 pictures a second; it now shows as many as Auto on your
+  monitor.
+- A frame rate set higher than the monitor can show, such as 120 on a 60 Hz screen, no longer drops the picture to about
+  30 frames a second on slower graphics.
+- Sheridan: the hangar scene after the Albiore returns could stand still for good when the party walks to the lift (the
+  music kept playing). It now plays to the end, and a save state made while it stood still now plays on too.
+- Frame rates above 60 (Native renderer): after a busy moment, such as a big battle, the game could stay about a tenth
+  of a second behind your input and lose the in-between pictures until you left the scene. It now catches up right away.
 
 ## 0.5.0 - 2026-12-15
 

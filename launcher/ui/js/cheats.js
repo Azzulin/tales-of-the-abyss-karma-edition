@@ -1,6 +1,6 @@
 // The Cheats page (cheats-1211): toa.ini [Cheats] Builtin (ids of cheats/builtin.pnach, next to the game) and Files (the
 // player's own .pnach files in the cheats folder). toa.exe reads the section when it starts (src/cheats.cpp); the page
-// only edits the two lists, through the same save as the Settings page (app.js setSetting).
+// only edits its keys, through the same save as the Settings page (app.js setSetting).
 import { state, setSetting, rerender, open, go } from './app.js';
 import { call } from './bridge.js';
 import { h, icon, clear, host } from './ui.js';
@@ -35,12 +35,24 @@ export const cheatsShown = () => true; // both releases have a list (cheats-jp);
 // toa.ini keys of the chosen release: toa_jp reads BuiltinJP / FilesJP, so a USA choice never runs on the Japanese disc.
 const key = (k) => `Cheats.${k}${state.disc?.release?.id === 'jp' ? 'JP' : ''}`;
 
+// Battle rewards times N (src/mult_cheats.h), one toa.ini key each; toa_jp has no multipliers yet.
+const FACTORS = ['1', '2', '4', '8', '16'];
+const MULTIPLIERS = [
+  ['ExpMultiplier', 'Experience', 'EXP for everyone who gets it after a battle.'],
+  ['GaldMultiplier', 'Gald', 'Gald won in a battle. It stops at 9,999,999.'],
+  ['ArteUsageMultiplier', 'Arte usage', 'Each use of an arte in battle counts this many times.'],
+];
+const multipliersShown = () => state.disc?.release?.id !== 'jp';
+const factor = (k) => state.settings[`Cheats.${k}`] ?? '1';
+const encountersOff = () => state.settings['Cheats.NoEncounters'] === '1'; // src/mult_cheats.h too
+const ownKeysOn = () => (multipliersShown() ? MULTIPLIERS.filter(([k]) => factor(k) !== '1').length + Number(encountersOff()) : 0);
+
 // How many cheats toa.exe will turn on (the Play page's chip). With the list read: known ids, one per choice (the first
 // named, as src/cheats_list.h chosen()), and files still in the folder; before that the toa.ini lists as they are.
 export function cheatsOn() {
   const ids = items(key('Builtin'));
   const files = items(key('Files'));
-  if (!data || data.error) return ids.length + files.length;
+  if (!data || data.error) return ids.length + files.length + ownKeysOn();
   const choices = new Set();
   const known = ids.filter((id, index) => {
     const entry = data.builtin.find((e) => e.id === id);
@@ -50,7 +62,7 @@ export function cheatsOn() {
     choices.add(entry.choice);
     return true;
   });
-  return known.length + files.filter((name) => data.files.includes(name) && !data.problems?.[name]).length;
+  return known.length + files.filter((name) => data.files.includes(name) && !data.problems?.[name]).length + ownKeysOn();
 }
 
 function setBuiltin(entry, on) {
@@ -93,6 +105,38 @@ function builtinRow(entry, on) {
   const rival = entry.choice ? (data.builtin.find((other) => other.choice === entry.choice && other.id !== entry.id)?.name) : null;
   const supporting = [entry.note, rival ? `Turns off "${rival}".` : ''].filter(Boolean).join(' ');
   return row(label, entry.name, supporting, cheatSwitch(entry.id, on.has(entry.id), (checked) => setBuiltin(entry, checked), label));
+}
+
+function multiplierRow([k, title, supporting], held) {
+  const name = `Cheats.${k}`;
+  const label = `label-${name}`;
+  const pick = (value) => {
+    setSetting(name, value);
+    rerender('cheats');
+    document.querySelector(`[aria-labelledby="${label}"] [aria-checked="true"]`)?.focus({ preventScroll: true });
+  };
+  return row(label, title, held ? `No effect now: "${held}" below holds everyone's EXP.` : supporting,
+    h('div', { class: 'group', role: 'radiogroup', 'aria-labelledby': label },
+      ...FACTORS.map((value) => h('button', {
+        class: 'button group__item', type: 'button', role: 'radio', 'aria-checked': String(factor(k) === value), onclick: () => pick(value),
+      }, icon('check', 'icon--sm'), `${value}x`))));
+}
+
+function multipliersCard(on) {
+  const held = data?.builtin?.find((entry) => entry.choice === 'exp' && on.has(entry.id))?.name;
+  return card('multipliers', 'Multipliers', 'Battle rewards only. Stacks with the items of the Grade Shop.',
+    MULTIPLIERS.map((entry) => multiplierRow(entry, entry[0] === 'ExpMultiplier' ? held : null)));
+}
+
+function encountersCard() {
+  const label = 'label-Cheats.NoEncounters';
+  return card('encounters', 'Encounters', null, [
+    row(label, 'No encounters', 'Enemies in towns and dungeons start no battle when they touch you. Story and boss battles still start.',
+      cheatSwitch('NoEncounters', encountersOff(), (checked) => {
+        setSetting('Cheats.NoEncounters', checked ? '1' : '0');
+        rerender('cheats');
+      }, label)),
+  ]);
 }
 
 function card(id, title, line, rows) {
@@ -138,6 +182,7 @@ export function renderCheats(section) {
       body.push(h('div', { class: 'notice notice--error' }, icon('error'),
         h('div', {}, `The launcher could not list the cheats (${data.error}).`)));
     }
+    if (multipliersShown()) body.push(...multipliersCard(on), ...encountersCard());
     for (const [group, title, line] of GROUPS) {
       const entries = data.builtin.filter((entry) => entry.group === group);
       if (entries.length) body.push(...card(group.toLowerCase(), title, line, entries.map((entry) => builtinRow(entry, on))));

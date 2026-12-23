@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-#include "side_quests.h"
+#include "quest_journal.h"
 
 class PS2Runtime;
 
@@ -34,7 +34,7 @@ enum class Mark : uint8_t { None, Way, Talk, Spot };
 struct View // a copy a frame; any thread
 {
     std::shared_ptr<const Story> story; // null: no story running
-    std::shared_ptr<const side_quests::List> sides; // null until they are known
+    std::shared_ptr<const quest_journal::List> sides; // null until they are known
     struct Side // a place on this map with something open, or that a side quest needs next
     {
         uint16_t quest = 0u; // in sides

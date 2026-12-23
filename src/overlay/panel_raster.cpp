@@ -1,8 +1,10 @@
 // CPU-drawn "Port settings" panel, see panel_raster.h. Layout follows the overlay mockup (1280x720 CSS frame, here in
-// 1080p units = CSS px x 1.5) with one font, Roboto Regular. Shapes are analytic signed-distance coverage; text is
+// 1080p units = CSS px x 1.5) with Roboto Regular; the boot notice is a parchment card in Noto Serif. Shapes are analytic signed-distance coverage; text is
 // stb_truetype (static copy, no clash with ImGui's). All blending is done in sRGB space like a browser composites CSS,
 // text coverage gets a fixed gamma lift so the light-on-dark Regular weight does not look thin.
 #include "panel_raster.h"
+
+#include "ps2_save_icon.h"
 
 #include <algorithm>
 #include <cmath>
@@ -10,6 +12,7 @@
 #include <new>
 #include <unordered_map>
 
+#include "noto_serif_ttf.h"
 #include "roboto_ttf.h"
 
 #define STBTT_STATIC
@@ -66,9 +69,43 @@ constexpr float kPillH = 48, kPillSize = 20.25f, kPillPad = 16.5f, kPillGap = 4.
 constexpr float kTagSize = 16.5f, kTagH = 31, kTagPad = 10.5f, kTagRadius = 9, kTagGap = 15, kTagTrack = 0.5f;
 constexpr float kSwW = 69, kSwH = 42, kSwKnob = 15, kSwBorder = 3;
 constexpr float kDivGap = 9, kLine = 1.5f;
+// The tab strip (sq-markers-070 mockups, 760 px panel = 900 units: geometry x 1.184, DejaVu sizes x ~1.2 in Roboto):
+// labels 47 apart, the open one bold on a filled pill.
+constexpr float kTabH = 58.5f, kTabGap = 0, kTabSize = 20.5f, kTabPillTop = 6, kTabPillH = 35.5f, kTabPillPad = 12, kTabSpace = 47;
+constexpr float kTabPillR = 9.5f, kTabX = -14; // the first label 6 px (mockup) right of the rows' stripe
 constexpr float kFootGap = 24, kFootPadTop = 18, kFootItem = 36, kFootSize = 20.25f, kFootItemGap = 27, kStatusSize = 18;
 
+// The side-quest list (sq-markers-070), from the approved mockup: rows 66 high (a 60 high shade on every other row), the
+// "[ ]" box, the quest in bold with its town under it, the status in its colour from 43 % of the row; the info line.
+constexpr float kQuestRowH = 66, kQuestStripeH = 60, kQuestBoxX = 12, kQuestNameX = 66, kQuestStatusAt = 0.43f;
+constexpr float kQuestName = 22.5f, kQuestTown = 17.25f, kQuestStatus = 19.5f, kQuestNameBase = 28, kQuestTownBase = 53;
+constexpr float kInfoH = 42, kInfoSize = 16.5f, kInfoBase = 30, kScrollW = 4.5f, kScrollGap = 6;
+constexpr Rgb kQuestText = hex(0xf0f0f0), kQuestBox = hex(0xdcdcdc), kQuestTownC = hex(0xaaaaaa), kInfoC = hex(0x969696);
+
+// The mockups' chips, sliders and rows (Audio / Game / the Side quests' Show line).
+constexpr Rgb kMockTab = hex(0xebebeb), kMockPill = hex(0x465a78), kMockChipOn = hex(0x5a6e8c), kMockChipEdge = hex(0x969696);
+constexpr Rgb kMockChipText = hex(0xf0f0f0), kMockShowC = hex(0xbebebe), kMockNote = hex(0xd6aa54), kMockFocus = hex(0xc8d2e1);
+constexpr Rgb kMockTrack = hex(0x50525a), kMockKnob = hex(0xc8d2e1), kMockValue = hex(0xebebeb);
+constexpr float kChipH = 31, kChipR = 14, kChipPad = 9.5f, kChipGap = 23.5f, kChipSize = 19.5f, kChipRight = 59, kChipEdge = 1.2f;
+constexpr float kMockName = 22.5f, kMockHint = 17.25f, kMockExtra = 16, kMockNameBase = 24, kMockHintBase = 49, kMockExtraBase = 71;
+constexpr float kMockRowChips = 68, kMockRowChipsX = 90, kMockStripeChips = 64, kMockStripeChipsX = 85, kMockChipsCy = 34;
+constexpr float kMockRowSlider = 78, kMockStripeSlider = 68, kMockSliderCy = 33, kMockHintBaseS = 51;
+constexpr float kSliderFrom = 0.526f, kSliderEnd = 106.5f, kSliderH = 7, kSliderKnob = 10.7f, kSliderValueRight = 35.5f;
+constexpr float kMockRowShow = 46, kMockShowCy = 11.5f, kMockShowChipsAt = 71, kMockTextX = 12;
+
 float rowHeight(const PanelRow &r) {
+    if (r.quest)
+        return kQuestRowH;
+    switch (r.look) {
+    case PanelRow::Look::Chips:
+        return r.extra.empty() ? kMockRowChips : kMockRowChipsX;
+    case PanelRow::Look::Show:
+        return kMockRowShow;
+    case PanelRow::Look::Slider:
+        return kMockRowSlider;
+    case PanelRow::Look::M3:
+        break;
+    }
     bool twoLine = !r.hint.empty() || !r.note.empty();
     if (twoLine)
         return kRowTwoLine;
@@ -84,20 +121,33 @@ struct Font {
     uint8_t lut[256]{};    // text coverage lift
 };
 
-const Font &font() {
-    static const Font f = [] {
-        Font r;
-        for (int i = 0; i < 256; ++i)
-            r.lut[i] = uint8_t(std::lround(255.0 * std::pow(i / 255.0, 0.8)));
-        if (!stbtt_InitFont(&r.info, kRobotoTtf, 0))
-            return r;
-        int x0, y0, x1, y1;
-        if (stbtt_GetCodepointBox(&r.info, 'H', &x0, &y0, &x1, &y1))
-            r.capUnits = float(y1);
-        r.unitsPerEm = ttUSHORT(r.info.data + r.info.head + 18);
-        r.ok = r.unitsPerEm > 0 && stbtt_FindGlyphIndex(&r.info, 'A') != 0;
+Font makeFont(const unsigned char *data, double lift) {
+    Font r;
+    for (int i = 0; i < 256; ++i)
+        r.lut[i] = uint8_t(std::lround(255.0 * std::pow(i / 255.0, lift)));
+    if (!stbtt_InitFont(&r.info, data, 0))
         return r;
-    }();
+    int x0, y0, x1, y1;
+    if (stbtt_GetCodepointBox(&r.info, 'H', &x0, &y0, &x1, &y1))
+        r.capUnits = float(y1);
+    r.unitsPerEm = ttUSHORT(r.info.data + r.info.head + 18);
+    r.ok = r.unitsPerEm > 0 && stbtt_FindGlyphIndex(&r.info, 'A') != 0;
+    return r;
+}
+
+const Font &font() {
+    static const Font f = makeFont(kRobotoTtf, 0.8);
+    return f;
+}
+
+// The notice's dark ink on parchment needs no coverage lift.
+const Font &serif() {
+    static const Font f = makeFont(kNotoSerifTtf, 1.0);
+    return f;
+}
+
+const Font &serifBold() {
+    static const Font f = makeFont(kNotoSerifBoldTtf, 1.0);
     return f;
 }
 
@@ -300,12 +350,16 @@ void triangle(Canvas &cv, const float (&p)[6], Rgb c) {
 
 // ---- text ----
 struct TextStyle {
-    float size;          // CSS font-size in px (em size)
-    float tracking = 0;  // extra advance per glyph, px
+    float size;               // CSS font-size in px (em size)
+    float tracking = 0;       // extra advance per glyph, px
+    const Font *face = nullptr; // nullptr: Roboto
+    int faceId = 0;             // glyph cache key part, 0 for Roboto
 };
 
+const Font &faceOf(const TextStyle &st) { return st.face ? *st.face : font(); }
+
 float textWidth(const std::vector<uint32_t> &cps, TextStyle st) {
-    const Font &f = font();
+    const Font &f = faceOf(st);
     float scale = st.size / float(f.unitsPerEm), pen = 0;
     int prev = 0;
     for (size_t i = 0; i < cps.size(); ++i) {
@@ -323,15 +377,15 @@ float textWidth(const std::vector<uint32_t> &cps, TextStyle st) {
 }
 
 float capHeight(float size) { return font().capUnits * size / float(font().unitsPerEm); }
+float capHeight(const Font &f, float size) { return f.capUnits * size / float(f.unitsPerEm); }
 
-const Glyph &glyph(Canvas &cv, int g, float size, int sub) {
+const Glyph &glyph(Canvas &cv, const Font &f, int faceId, int g, float size, int sub) {
     uint32_t sizeBits;
     std::memcpy(&sizeBits, &size, 4);
-    uint64_t key = (uint64_t(sizeBits) << 32) | (uint64_t(uint32_t(g)) << 4) | uint64_t(sub);
+    uint64_t key = (uint64_t(sizeBits) << 32) | (uint64_t(uint32_t(faceId)) << 28) | (uint64_t(uint32_t(g)) << 4) | uint64_t(sub);
     auto it = cv.glyphs.find(key);
     if (it != cv.glyphs.end())
         return it->second;
-    const Font &f = font();
     float scale = size / float(f.unitsPerEm), shift = float(sub) * 0.25f;
     Glyph gl;
     int x0, y0, x1, y1;
@@ -346,7 +400,7 @@ const Glyph &glyph(Canvas &cv, int g, float size, int sub) {
 
 // Draws at pen x, baseline y (rounded to whole pixels); returns the end x.
 float drawText(Canvas &cv, float x, float baseline, const std::vector<uint32_t> &cps, TextStyle st, Rgb c) {
-    const Font &f = font();
+    const Font &f = faceOf(st);
     float scale = st.size / float(f.unitsPerEm), pen = x;
     int by = int(std::lround(baseline)), prev = 0;
     for (size_t i = 0; i < cps.size(); ++i) {
@@ -359,7 +413,7 @@ float drawText(Canvas &cv, float x, float baseline, const std::vector<uint32_t> 
         int sub = int((pen - fl) * 4.0f + 0.5f), ix = int(fl);
         if (sub == 4)
             sub = 0, ++ix;
-        const Glyph &gl = glyph(cv, g, st.size, sub);
+        const Glyph &gl = glyph(cv, f, st.faceId, g, st.size, sub);
         for (int yy = 0; yy < gl.h; ++yy) {
             int py = by + gl.y0 + yy;
             if (py < 0 || py >= cv.h)
@@ -378,6 +432,15 @@ float drawText(Canvas &cv, float x, float baseline, const std::vector<uint32_t> 
     }
     return pen;
 }
+
+// Bold for the Roboto lines of the side-quest cards / list (the panel carries Roboto Regular only): the text twice, the
+// second a few hundredths of an em to the right.
+float drawBold(Canvas &cv, float x, float baseline, const std::vector<uint32_t> &cps, TextStyle st, Rgb c) {
+    const float off = std::max(0.5f, st.size * 0.03f);
+    drawText(cv, x, baseline, cps, st, c);
+    return drawText(cv, x + off, baseline, cps, st, c);
+}
+float boldWidth(const std::vector<uint32_t> &cps, TextStyle st) { return textWidth(cps, st) + std::max(0.5f, st.size * 0.03f); }
 
 // Fit text into maxW: shrink the size down to minFactor, then cut with an ellipsis. Returns code points + style used.
 std::vector<uint32_t> fitText(const std::string &s, TextStyle &st, float maxW, float minFactor = 0.8f) {
@@ -403,15 +466,21 @@ std::vector<uint32_t> fitText(const std::string &s, TextStyle &st, float maxW, f
 }
 
 // ---- panel ----
-float panelHeight(const PanelModel &m) {
-    float y = kRowsTop;
+float tabsHeight(const PanelModel &m) { return m.tabs.empty() ? 0.0f : kTabH + kTabGap + m.rowsTopGap; }
+
+float rowsBottom(const PanelModel &m) {
+    float y = kRowsTop + tabsHeight(m);
     for (size_t i = 0; i < m.rows.size(); ++i) {
         if (int(i) == m.dividerBefore && i > 0)
             y += kDivGap * 2 + kLine;
         y += rowHeight(m.rows[i]);
     }
-    return y + kFootGap + kLine + kFootPadTop + kFootItem + kPadBottom;
+    if (!m.info.empty())
+        y += kInfoH;
+    return std::max(y, m.minRowsBottom);
 }
+
+float panelHeight(const PanelModel &m) { return rowsBottom(m) + kFootGap + kLine + kFootPadTop + kFootItem + kPadBottom; }
 
 void drawArrow(Canvas &cv, float cx, float cy, float s, bool vertical, Rgb c) {
     float half = 8.5f * s, head = 5.5f * s, hwid = 4.5f * s, stroke = 1.0f * s;
@@ -445,6 +514,102 @@ void drawSwitch(Canvas &cv, float right, float cy, float s, bool on, bool disabl
         fillRRect(cv, b, rad, track);
         strokeRRect(cv, b, rad, kSwBorder * s, edge);
         fillCircle(cv, b.x0 + 24 * s, cy, kSwKnob * s, disabled ? mix(rowBg, kOn, 0.30f) : kOutline);
+    }
+}
+
+// scrolls: the list has a scroll bar on the right (the row ends before it).
+void drawQuestRow(Canvas &cv, const PanelRow &row, bool sel, float top, float s, float panelW, bool scrolls) {
+    const float x0 = (kPadX - kRowOut) * s, x1 = panelW - (kPadX - kRowOut) * s - (scrolls ? (kScrollW + kScrollGap) * s : 0.0f);
+    const float w = panelW - 2 * (kPadX - kRowOut) * s, right = x1 - kRowOut * s;
+    if (sel)
+        fillRRect(cv, {x0, top, x1, top + kQuestStripeH * s}, kRowRadius * s * 0.5f, kPrimaryC);
+    else if (row.stripe)
+        fillRRect(cv, {x0, top, x1, top + kQuestStripeH * s}, 1.5f * s, mix(kContainer, kOn, 0.045f));
+    TextStyle box{kQuestName * 0.93f * s}, name{kQuestName * s}, town{kQuestTown * s}, status{kQuestStatus * s};
+    // "[ ]" as wide as "[x]" (the font's space is narrow: drawn as one string it read as "[]")
+    const float boxX = x0 + kQuestBoxX * s, boxBase = top + kQuestNameBase * s;
+    if (row.done)
+        drawText(cv, boxX, boxBase, decode("[x]"), box, kQuestBox);
+    else {
+        drawText(cv, boxX, boxBase, decode("["), box, kQuestBox);
+        drawText(cv, boxX + textWidth(decode("[x"), box), boxBase, decode("]"), box, kQuestBox);
+    }
+    const float nameX = x0 + kQuestNameX * s, statusX = x0 + w * kQuestStatusAt, nameW = std::max(0.0f, statusX - nameX - 12 * s);
+    drawBold(cv, nameX, top + kQuestNameBase * s, fitText(row.label, name, nameW), name, kQuestText);
+    drawText(cv, nameX, top + kQuestTownBase * s, fitText(row.hint, town, nameW), town, kQuestTownC);
+    const Rgb sc = hex(row.statusColor);
+    drawText(cv, statusX, top + (kQuestStripeH * 0.5f) * s + capHeight(status.size) * 0.5f,
+             fitText(row.status, status, std::max(0.0f, right - statusX)), status, sc);
+}
+
+// The mockups' outlined chips from x (left edge of the first chip's text box) at cy; returns the right edge.
+float drawChips(Canvas &cv, const PanelRow &row, float x, float cy, float s, bool measureOnly = false) {
+    const float h = kChipH * s;
+    for (size_t i = 0; i < row.options.size(); ++i) {
+        TextStyle st{kChipSize * s};
+        const std::vector<uint32_t> t = decode(row.options[i]);
+        const float w = textWidth(t, st) + 2 * kChipPad * s;
+        if (!measureOnly) {
+            const Box b{x, cy - h * 0.5f, x + w, cy + h * 0.5f};
+            if (int(i) == row.value)
+                fillRRect(cv, b, kChipR * s, kMockChipOn);
+            strokeRRect(cv, b, kChipR * s, kChipEdge * s, kMockChipEdge);
+            drawText(cv, x + kChipPad * s, cy + capHeight(st.size) * 0.5f, t, st, kMockChipText);
+        }
+        x += w + (i + 1 < row.options.size() ? kChipGap * s : 0.0f);
+    }
+    return x;
+}
+
+// A row of the mockups' look (Chips / Show / Slider): the stripe or the focus, then its parts.
+void drawMockRow(Canvas &cv, const PanelRow &row, bool sel, float top, float s, float panelW) {
+    const float x0 = (kPadX - kRowOut) * s, x1 = panelW - (kPadX - kRowOut) * s, tx = x0 + kMockTextX * s;
+    const float stripe = row.look == PanelRow::Look::Slider ? kMockStripeSlider
+                         : row.extra.empty()                ? kMockStripeChips
+                                                            : kMockStripeChipsX;
+    // the Show line's band sits around its chips (the row's top is the strip's gap)
+    const float bandTop = row.look == PanelRow::Look::Show ? top + (kMockShowCy - kChipH * 0.5f - 6) * s : top;
+    const float bandBottom = row.look == PanelRow::Look::Show ? top + (kMockShowCy + kChipH * 0.5f + 6) * s : top + stripe * s;
+    if (sel)
+        fillRRect(cv, {x0, bandTop, x1, bandBottom}, kRowRadius * s * 0.5f, mix(kContainer, kMockPill, 0.75f));
+    else if (row.stripe)
+        fillRRect(cv, {x0, bandTop, x1, bandBottom}, 1.5f * s, mix(kContainer, kOn, 0.045f));
+    if (row.look == PanelRow::Look::Show) {
+        TextStyle st{kChipSize * s};
+        const float cy = top + kMockShowCy * s;
+        const float sx = (kPadX + kTabX) * s; // under the first tab label, as in the mockup
+        drawText(cv, sx, cy + capHeight(st.size) * 0.5f, decode(row.label), st, kMockShowC);
+        drawChips(cv, row, sx + kMockShowChipsAt * s - kChipPad * s, cy, s);
+        return;
+    }
+    TextStyle name{kMockName * s}, hint{kMockHint * s};
+    float textRight = x1 - kRowOut * s;
+    if (row.look == PanelRow::Look::Chips) {
+        const float w = drawChips(cv, row, 0, 0, s, true);
+        const float cx = panelW - kChipRight * s - w;
+        drawChips(cv, row, cx, top + kMockChipsCy * s, s);
+        textRight = cx - kRowOut * s;
+    } else { // Slider
+        const float a = panelW * kSliderFrom, b = panelW - kSliderEnd * s, cy = top + kMockSliderCy * s;
+        const float v = float(std::clamp(row.value, 0, 100)) / 100.0f, xv = a + (b - a) * v;
+        fillRRect(cv, {a, cy - kSliderH * 0.5f * s, b, cy + kSliderH * 0.5f * s}, kSliderH * 0.5f * s, kMockTrack);
+        if (xv > a)
+            fillRRect(cv, {a, cy - kSliderH * 0.5f * s, xv, cy + kSliderH * 0.5f * s}, kSliderH * 0.5f * s, kMockChipOn);
+        fillCircle(cv, xv, cy, kSliderKnob * s, kMockKnob);
+        TextStyle vst{kChipSize * s};
+        const std::vector<uint32_t> num = decode(std::to_string(std::clamp(row.value, 0, 100)));
+        drawText(cv, panelW - kSliderValueRight * s - textWidth(num, vst), cy + capHeight(vst.size) * 0.5f, num, vst, kMockValue);
+        textRight = a - kRowOut * s;
+    }
+    const float avail = std::max(0.0f, textRight - tx);
+    drawBold(cv, tx, top + kMockNameBase * s, fitText(row.label, name, avail), name, kQuestText);
+    const std::string &second = row.note.empty() ? row.hint : row.note;
+    const float hintBase = row.look == PanelRow::Look::Slider ? kMockHintBaseS : kMockHintBase;
+    if (!second.empty())
+        drawText(cv, tx, top + hintBase * s, fitText(second, hint, avail), hint, row.note.empty() ? kQuestTownC : kMockNote);
+    if (!row.extra.empty()) {
+        TextStyle est{kMockExtra * s};
+        drawText(cv, tx, top + kMockExtraBase * s, fitText(row.extra, est, avail), est, kMockNote);
     }
 }
 
@@ -590,7 +755,32 @@ void renderInto(Canvas &cv, const PanelModel &m, float s) {
         drawText(cv, left, kSubBase * s, fitText(m.subtitle, sst, inner), sst, kOnVar);
     }
 
-    float y = kRowsTop * s;
+    // Tab strip (the mockups): the labels in a row, the open one bold on a filled pill; the focus (selected == -1) is
+    // a ring around that pill.
+    if (!m.tabs.empty()) {
+        const float top = kRowsTop * s, pt = top + kTabPillTop * s, pb = pt + kTabPillH * s, base = (pt + pb) * 0.5f;
+        const bool focus = m.selected < 0;
+        float x = left + kTabX * s;
+        for (size_t i = 0; i < m.tabs.size(); ++i) {
+            TextStyle st{kTabSize * s};
+            const std::vector<uint32_t> t = decode(m.tabs[i]);
+            const bool on = int(i) == m.tab;
+            const float tw = on ? boldWidth(t, st) : textWidth(t, st);
+            if (on) {
+                const Box b{x - kTabPillPad * s, pt, x + tw + kTabPillPad * s, pb};
+                fillRRect(cv, b, kTabPillR * s, kMockPill);
+                if (focus)
+                    strokeRRect(cv, {b.x0 - 3 * s, b.y0 - 3 * s, b.x1 + 3 * s, b.y1 + 3 * s}, (kTabPillR + 3) * s, 2 * s, kMockFocus);
+                drawBold(cv, x, base + capHeight(st.size) * 0.5f, t, st, kMockTab);
+            } else
+                drawText(cv, x, base + capHeight(st.size) * 0.5f, t, st, kMockTab);
+            x += tw + kTabSpace * s;
+        }
+    }
+
+    const int shown = m.list.listFirst >= 0 ? int(m.rows.size()) - m.list.listFirst : 0;
+    const bool scrolls = shown > 0 && m.list.total > shown;
+    float y = (kRowsTop + tabsHeight(m)) * s;
     for (size_t i = 0; i < m.rows.size(); ++i) {
         if (int(i) == m.dividerBefore && i > 0) {
             y += kDivGap * s;
@@ -598,11 +788,34 @@ void renderInto(Canvas &cv, const PanelModel &m, float s) {
             y += (kDivGap + kLine) * s;
         }
         float h = rowHeight(m.rows[i]) * s;
-        drawRow(cv, m.rows[i], int(i) == m.selected, y, h, s, W);
+        if (m.rows[i].quest)
+            drawQuestRow(cv, m.rows[i], int(i) == m.selected, y, s, W, scrolls);
+        else if (m.rows[i].look != PanelRow::Look::M3)
+            drawMockRow(cv, m.rows[i], int(i) == m.selected, y, s, W);
+        else
+            drawRow(cv, m.rows[i], int(i) == m.selected, y, h, s, W);
         y += h;
     }
+    // The list's scroll bar: track over the list rows, thumb at the window's place (only when it does not all fit).
+    if (scrolls) {
+        float top = (kRowsTop + tabsHeight(m)) * s;
+        for (int i = 0; i < m.list.listFirst; ++i) {
+            if (i == m.dividerBefore && i > 0)
+                top += (kDivGap * 2 + kLine) * s;
+            top += rowHeight(m.rows[size_t(i)]) * s;
+        }
+        const float len = shown * kQuestRowH * s - (kQuestRowH - kQuestStripeH) * s, xr = W - (kPadX - kRowOut) * s, xl = xr - kScrollW * s;
+        fillRRect(cv, {xl, top, xr, top + len}, kScrollW * 0.5f * s, kContainerHighest);
+        const float t0 = len * float(m.list.offset) / float(m.list.total), t1 = len * float(m.list.offset + shown) / float(m.list.total);
+        fillRRect(cv, {xl, top + t0, xr, top + t1}, kScrollW * 0.5f * s, kOutline);
+    }
 
-    // Footer.
+    // Footer (below the taller tab's rows: the panel keeps its size when the tab changes); the info line just above.
+    y = std::max(y + (m.info.empty() ? 0.0f : kInfoH * s), m.minRowsBottom * s);
+    if (!m.info.empty()) {
+        TextStyle ist{kInfoSize * s};
+        drawText(cv, left, y - kInfoH * s + kInfoBase * s, fitText(m.info, ist, inner), ist, kInfoC);
+    }
     float lineY = y + kFootGap * s;
     fillRRect(cv, {left, lineY, right, lineY + kLine * s}, 0.5f, kOutlineVar);
     float cy = lineY + (kLine + kFootPadTop + kFootItem * 0.5f) * s;
@@ -631,7 +844,186 @@ void renderInto(Canvas &cv, const PanelModel &m, float s) {
     (void)H;
 }
 
+// ---- notice: a parchment card in the menus' gold-brown, Noto Serif, the save icon's ring centred above the text ----
+constexpr Rgb kParch = hex(0xdecfa0), kParchEdge = hex(0xd4c392), kFrame = hex(0x7e5a24), kGold = hex(0xac8c42);
+constexpr Rgb kInk = hex(0x3a2816), kTitleInk = hex(0x623e12);
+constexpr float kNoticeW = 640, kNoticePad = 39, kNoticeRadius = 12, kNoticeTitleSize = 45, kNoticeBodySize = 25.5f;
+constexpr float kNoticeLine = 37.5f, kNoticeDivider = 72, kNoticeRingBlock = 75, kNoticeBodyGap = 27;
+constexpr float kNoticeButtonW = 129, kNoticeButtonH = 51, kNoticeButtonGap = 33, kNoticeHintSize = 19.5f;
+
+TextStyle serifStyle(float size, bool bold) { return {size, 0, bold ? &serifBold() : &serif(), bold ? 2 : 1}; }
+
+// Words of text in lines no wider than maxW (a word wider than a line gets a line of its own).
+std::vector<std::vector<uint32_t>> wrapText(const std::string &text, TextStyle st, float maxW) {
+    std::vector<std::vector<uint32_t>> lines;
+    std::vector<uint32_t> line, word;
+    const std::vector<uint32_t> cps = decode(text);
+    auto flushWord = [&]() {
+        if (word.empty())
+            return;
+        std::vector<uint32_t> trial = line;
+        if (!trial.empty())
+            trial.push_back(' ');
+        trial.insert(trial.end(), word.begin(), word.end());
+        if (!line.empty() && textWidth(trial, st) > maxW) {
+            lines.push_back(line);
+            line = word;
+        } else {
+            line = std::move(trial);
+        }
+        word.clear();
+    };
+    for (uint32_t c : cps) {
+        if (c == ' ')
+            flushWord();
+        else
+            word.push_back(c);
+    }
+    flushWord();
+    if (!line.empty())
+        lines.push_back(line);
+    return lines;
+}
+
+// fillRRect for the notice's small shapes: each side at least 1 px (fillRRect's corner clamp needs a half size >= 0.5).
+void fillSmall(Canvas &cv, Box b, float r, Rgb c, float opacity = 1) {
+    if (b.x1 - b.x0 < 1.0f) {
+        const float m = (b.x0 + b.x1) * 0.5f;
+        b.x0 = m - 0.5f, b.x1 = m + 0.5f;
+    }
+    if (b.y1 - b.y0 < 1.0f) {
+        const float m = (b.y0 + b.y1) * 0.5f;
+        b.y0 = m - 0.5f, b.y1 = m + 0.5f;
+    }
+    if (!(b.x1 - b.x0 >= 1.0f) || !(b.y1 - b.y0 >= 1.0f)) // float rounding of the centre: grow by a hair
+        b.x0 -= 0.001f, b.x1 += 0.001f, b.y0 -= 0.001f, b.y1 += 0.001f;
+    fillRRect(cv, b, r, c, opacity);
+}
+
+// The save icon's own ring (ps2_save_icon.h) at the size it has on a window as high as the notice is scaled for, in
+// the frame's brown (its white dots and shadows would not show on parchment).
+void drawRing(Canvas &cv, float cx, float cy, float s, double seconds) {
+    ps2_save_icon::ring(cx, cy, int(std::lround(1080.0f * s)), seconds, [&](int x0, int y0, int x1, int y1, uint32_t rgb, float alpha) {
+        if (rgb != ps2_save_icon::kShadowRgb)
+            fillSmall(cv, {float(x0), float(y0), float(x1), float(y1)}, 0.5f * float(x1 - x0), kFrame, alpha);
+    });
+}
+
+void diamond(Canvas &cv, float cx, float cy, float r, Rgb c) {
+    const float top[6] = {cx - r, cy, cx, cy - r, cx + r, cy}, bottom[6] = {cx - r, cy, cx + r, cy, cx, cy + r};
+    triangle(cv, top, c);
+    triangle(cv, bottom, c);
+}
+
+float noticeBodyTop(const NoticeModel &m) { return kNoticePad + kNoticeDivider + kNoticeBodyGap + (m.ring ? kNoticeRingBlock : 0.0f); }
+
+float noticeHeight(const NoticeModel &m, std::vector<std::vector<uint32_t>> &lines, float s) {
+    lines = wrapText(m.body, serifStyle(kNoticeBodySize * s, false), (kNoticeW - 2 * kNoticePad - 12) * s);
+    return noticeBodyTop(m) + float(lines.size()) * kNoticeLine + kNoticeButtonGap + kNoticeButtonH + kNoticePad;
+}
+
+// Parchment: the card's rounded rect, a darker band along the edge and a faint fixed grain; straight alpha =
+// coverage (the canvas starts transparent).
+void parchment(Canvas &cv, float s, float radius = kNoticeRadius, float bandWidth = 15) {
+    const float W = float(cv.w), H = float(cv.h), hw = W * 0.5f, hh = H * 0.5f, r = std::min({radius * s, hw, hh});
+    const float band = bandWidth * s, cell = std::max(2.0f, 3 * s);
+    for (int y = 0; y < cv.h; ++y)
+        for (int x = 0; x < cv.w; ++x) {
+            const float d = sdRoundBox(x + 0.5f, y + 0.5f, hw, hh, hw, hh, r);
+            const float cov = clamp01(0.5f - d);
+            uint8_t *p = &cv.px[(size_t(y) * size_t(cv.w) + size_t(x)) * 4];
+            Rgb c = mix(kParchEdge, kParch, clamp01(-d / band));
+            uint32_t h = uint32_t(int(float(x) / cell)) * 0x9E3779B1u ^ uint32_t(int(float(y) / cell)) * 0x85EBCA77u;
+            h ^= h >> 15, h *= 0x2C1B3C6Du, h ^= h >> 12;
+            if ((h & 0xFF) > 200)
+                c = mix(c, hex(0x5a3c14), float((h & 0xFF) - 200) / 55.0f * 0.06f);
+            p[0] = c.r, p[1] = c.g, p[2] = c.b, p[3] = uint8_t(toA(cov));
+        }
+}
+
+void renderNoticeInto(Canvas &cv, const NoticeModel &m, const std::vector<std::vector<uint32_t>> &lines, float s, double seconds) {
+    const float W = float(cv.w), H = float(cv.h), cx = W * 0.5f;
+    parchment(cv, s);
+    // double frame: brown outer line, thin gold inner line; ornaments on the inner corners
+    const float o = 6 * s, in = 13.5f * s;
+    strokeRRect(cv, {o, o, W - o, H - o}, 9 * s, 3 * s, kFrame);
+    strokeRRect(cv, {in, in, W - in, H - in}, 6 * s, std::max(1.0f, 1.5f * s), kGold);
+    const float cin = in + 0.75f * s;
+    for (int k = 0; k < 4; ++k) {
+        const float x = (k & 1) ? W - cin : cin, y = (k & 2) ? H - cin : cin, sx = (k & 1) ? -1.0f : 1.0f, sy = (k & 2) ? -1.0f : 1.0f;
+        diamond(cv, x, y, 9 * s, kFrame);
+        diamond(cv, x, y, 4.5f * s, kGold);
+        for (int n = 0; n < 3; ++n) {
+            const float step = (18 + 9 * float(n)) * s;
+            const float d = 1.5f * s;
+            fillSmall(cv, {x + sx * step - d, y - d, x + sx * step + d, y + d}, d, kFrame);
+            fillSmall(cv, {x - d, y + sy * step - d, x + d, y + sy * step + d}, d, kFrame);
+        }
+    }
+    const float left = kNoticePad * s, right = W - kNoticePad * s;
+    // title, centred; the divider below it with a diamond in the middle
+    TextStyle tst = serifStyle(kNoticeTitleSize * s, true);
+    const std::vector<uint32_t> title = fitText(m.title, tst, right - left, 0.6f);
+    drawText(cv, cx - textWidth(title, tst) * 0.5f, (kNoticePad + 6 + kNoticeTitleSize * 0.82f) * s, title, tst, kTitleInk);
+    const float dy = (kNoticePad + kNoticeDivider) * s, lw = std::max(1.0f, 1.5f * s);
+    fillSmall(cv, {left + 30 * s, dy - lw * 0.5f, cx - 15 * s, dy + lw * 0.5f}, 0.5f, kGold);
+    fillSmall(cv, {cx + 15 * s, dy - lw * 0.5f, right - 30 * s, dy + lw * 0.5f}, 0.5f, kGold);
+    diamond(cv, cx, dy, 7.5f * s, kFrame);
+    // the ring centred above the text, then the text, every line centred
+    if (m.ring)
+        drawRing(cv, cx, dy + (kNoticeBodyGap + kNoticeRingBlock * 0.5f - 6) * s, s, seconds);
+    TextStyle bst = serifStyle(kNoticeBodySize * s, false);
+    float base = noticeBodyTop(m) * s + kNoticeBodySize * 0.8f * s;
+    for (const std::vector<uint32_t> &line : lines) {
+        drawText(cv, cx - textWidth(line, bst) * 0.5f, base, line, bst, kInk);
+        base += kNoticeLine * s;
+    }
+    // OK: a brown plate with a gold inner line, bottom right; the hint at its left
+    TextStyle pst = serifStyle(kNoticeBodySize * s, true);
+    const std::vector<uint32_t> label = decode(m.button);
+    const float bw = std::max(kNoticeButtonW * s, textWidth(label, pst) + 48 * s);
+    const float by1 = H - kNoticePad * s, by0 = by1 - kNoticeButtonH * s;
+    const Box button{right - bw, by0, right, by1};
+    fillSmall(cv, button, 6 * s, kFrame);
+    strokeRRect(cv, {button.x0 + 4.5f * s, by0 + 4.5f * s, button.x1 - 4.5f * s, by1 - 4.5f * s}, 4.5f * s, std::max(1.0f, 1.5f * s), kGold);
+    drawText(cv, (button.x0 + button.x1 - textWidth(label, pst)) * 0.5f, (by0 + by1) * 0.5f + capHeight(serifBold(), pst.size) * 0.5f, label, pst, kParch);
+    if (!m.hint.empty()) {
+        TextStyle hst = serifStyle(kNoticeHintSize * s, false);
+        std::vector<uint32_t> hint = fitText(m.hint, hst, std::max(0.0f, button.x0 - left - 16 * s));
+        drawText(cv, button.x0 - 16 * s - textWidth(hint, hst), (by0 + by1) * 0.5f + capHeight(serif(), hst.size) * 0.5f, hint, hst, kInk);
+    }
+}
+
 } // namespace
+
+PanelImage renderNotice(const NoticeModel &model, uint32_t areaWidth, uint32_t areaHeight, double seconds) {
+    PanelImage out;
+    try {
+        if (areaWidth < 320 || areaHeight < 240 || areaWidth > 16384 || areaHeight > 16384 || !serif().ok || !serifBold().ok)
+            return out;
+        const float aw = float(areaWidth), ah = float(areaHeight);
+        float s = std::min(ah / 1080.0f, aw / (kNoticeW + 2 * kPanelX));
+        std::vector<std::vector<uint32_t>> lines;
+        float contentH = noticeHeight(model, lines, s);
+        s = std::min(s, ah / (contentH + 2 * kMarginY));
+        contentH = noticeHeight(model, lines, s);
+        const int pw = int(std::lround(kNoticeW * s)), ph = int(std::lround(contentH * s));
+        if (pw <= 0 || ph <= 0 || uint32_t(pw) > areaWidth || uint32_t(ph) > areaHeight)
+            return out;
+        Canvas cv;
+        cv.w = pw, cv.h = ph;
+        cv.px.assign(size_t(pw) * size_t(ph) * 4, 0);
+        renderNoticeInto(cv, model, lines, s, seconds);
+        out.x = uint32_t(std::max(0L, std::lround((aw - float(pw)) * 0.5f)));
+        out.y = uint32_t(std::max(0L, std::lround((ah - float(ph)) * 0.5f)));
+        out.width = uint32_t(pw);
+        out.height = uint32_t(ph);
+        out.rgba = std::make_shared<const std::vector<uint8_t>>(std::move(cv.px));
+    } catch (...) {
+        return PanelImage{};
+    }
+    return out;
+}
 
 PanelImage renderPanel(const PanelModel &model, uint32_t areaWidth, uint32_t areaHeight) {
     PanelImage out;
@@ -652,6 +1044,221 @@ PanelImage renderPanel(const PanelModel &model, uint32_t areaWidth, uint32_t are
         renderInto(cv, model, s);
         out.x = uint32_t(std::lround(kPanelX * s));
         out.y = uint32_t(std::max(0L, std::lround((ah - float(ph)) * 0.5f)));
+        out.width = uint32_t(pw);
+        out.height = uint32_t(ph);
+        out.rgba = std::make_shared<const std::vector<uint8_t>>(std::move(cv.px));
+    } catch (...) {
+        return PanelImage{};
+    }
+    return out;
+}
+
+namespace {
+// The button in the skip ring, in ink: the Triangle outline as on the pad, the Xbox Y as a letter, or a key cap with
+// the bound key's label (arrows for the arrow keys).
+void drawSkipGlyph(Canvas &cv, SkipGlyph glyph, float cx, float cy, float rad, float s) {
+    const float t = 2.2f * s;
+    if (glyph.kind == SkipGlyph::XboxY) {
+        TextStyle st = serifStyle(rad * 1.05f, true);
+        const std::vector<uint32_t> y = decode("Y");
+        drawText(cv, cx - textWidth(y, st) * 0.5f, cy + capHeight(serifBold(), st.size) * 0.5f, y, st, kInk);
+        return;
+    }
+    char buf[4] = {};
+    int n = 0;
+    for (; glyph.kind == SkipGlyph::Key && n < 3 && ((glyph.keyLabel >> (8 * n)) & 0xFFu) != 0u; ++n)
+        buf[n] = char((glyph.keyLabel >> (8 * n)) & 0xFFu);
+    if (n == 0) {
+        const float g = rad * 0.46f, gy = cy + g * 0.12f;
+        const float ax = cx, ay = gy - g, bx = cx + g * 0.866f, by = gy + g * 0.5f, qx = cx - g * 0.866f, qy = by;
+        capsule(cv, ax, ay, bx, by, t * 0.5f, kInk);
+        capsule(cv, bx, by, qx, qy, t * 0.5f, kInk);
+        capsule(cv, qx, qy, ax, ay, t * 0.5f, kInk);
+        return;
+    }
+    // the cap: a rounded square with a thicker bottom edge (the key's front)
+    const float h = rad * 0.62f, lw = std::max(1.0f, 0.75f * t);
+    strokeRRect(cv, {cx - h, cy - h, cx + h, cy + h}, std::max(0.5f, h * 0.28f), lw, kInk);
+    fillSmall(cv, {cx - h * 0.8f, cy + h - lw * 2.2f, cx + h * 0.8f, cy + h - lw * 1.2f}, 0.5f, kInk);
+    const float lift = lw * 0.6f; // the face sits above the front edge
+    if (n == 1 && buf[0] >= 1 && buf[0] <= 4) {
+        // arrow: up, right, down, left
+        const float dx[4] = {0, 1, 0, -1}, dy[4] = {-1, 0, 1, 0}, L = h * 0.55f, hw = t * 0.5f;
+        const float ux = dx[buf[0] - 1], uy = dy[buf[0] - 1], ax = cx, ay = cy - lift;
+        const float tx = ax + ux * L, ty = ay + uy * L, head = L * 0.55f;
+        capsule(cv, ax - ux * L, ay - uy * L, tx, ty, hw, kInk);
+        capsule(cv, tx, ty, tx - (ux + uy) * head * 0.7071f, ty - (uy - ux) * head * 0.7071f, hw, kInk);
+        capsule(cv, tx, ty, tx - (ux - uy) * head * 0.7071f, ty - (uy + ux) * head * 0.7071f, hw, kInk);
+        return;
+    }
+    // the label scaled to fit the cap (never cut: "PGU" and "PGD" must stay apart)
+    TextStyle st = serifStyle(rad * (n == 1 ? 0.8f : 0.5f), true);
+    const std::vector<uint32_t> label = decode(std::string(buf, size_t(n)));
+    const float maxW = h * 1.7f, tw = textWidth(label, st);
+    if (tw > maxW && maxW > 0.0f)
+        st = serifStyle(st.size * maxW / tw * 0.98f, true);
+    drawText(cv, cx - textWidth(label, st) * 0.5f, cy - lift + capHeight(serifBold(), st.size) * 0.5f, label, st, kInk);
+}
+
+// The cutscene skip's plate: the notice card's look at the pill's size (parchment, double frame, corner ornaments), the
+// hold ring in the frame's brown over a faint gold track, the Triangle glyph in ink, the label in Noto Serif.
+void drawSkipPill(Canvas &cv, float progress, bool skipping, float s, SkipGlyph glyph) {
+    const float W = float(cv.w), H = float(cv.h), hh = H * 0.5f;
+    parchment(cv, s, 8, 9);
+    const float o = 3 * s, in = 6.5f * s;
+    strokeRRect(cv, {o, o, W - o, H - o}, 5 * s, std::max(1.0f, 1.6f * s), kFrame);
+    strokeRRect(cv, {in, in, W - in, H - in}, 3 * s, std::max(1.0f, 0.8f * s), kGold);
+    for (int k = 0; k < 4; ++k) {
+        const float x = (k & 1) ? W - in : in, y = (k & 2) ? H - in : in, sx = (k & 1) ? -1.0f : 1.0f;
+        diamond(cv, x, y, 4.5f * s, kFrame);
+        diamond(cv, x, y, 2.2f * s, kGold);
+        for (int n = 0; n < 2; ++n) {
+            const float ex = x + sx * (9 + 4.5f * float(n)) * s, d = 0.8f * s;
+            fillSmall(cv, {ex - d, y - d, ex + d, y + d}, d, kFrame);
+        }
+    }
+    const float pad = 10.0f * s, rad = hh - pad, cx = pad + rad, cy = hh, sw = 4.0f * s;
+    strokeCircle(cv, cx, cy, rad, sw, mix(kParch, kGold, 110.0f / 255.0f)); // the track
+    // the filled arc, clockwise from 12 o'clock; its leading edge is anti-aliased over one pixel of arc length
+    const float sweep = clamp01(progress) * 6.2831853f, mid = rad - sw * 0.5f;
+    if (sweep > 0.0f) {
+        const int ix0 = std::max(0, int(std::floor(cx - rad - 1))), ix1 = std::min(cv.w, int(std::ceil(cx + rad + 1)));
+        const int iy0 = std::max(0, int(std::floor(cy - rad - 1))), iy1 = std::min(cv.h, int(std::ceil(cy + rad + 1)));
+        for (int y = iy0; y < iy1; ++y)
+            for (int x = ix0; x < ix1; ++x) {
+                const float dx = x + 0.5f - cx, dy = y + 0.5f - cy, dist = std::hypot(dx, dy);
+                const float ring = clamp01(0.5f - (std::fabs(dist - mid) - sw * 0.5f));
+                if (ring <= 0)
+                    continue;
+                float theta = std::atan2(dx, -dy); // 0 at the top, growing clockwise
+                if (theta < 0)
+                    theta += 6.2831853f;
+                const float along = sweep >= 6.2831853f ? 1.0f : clamp01((sweep - theta) * std::max(dist, 1.0f) + 0.5f);
+                const int a = toA(ring * along);
+                if (a)
+                    cv.blend(x, y, kFrame, a);
+            }
+    }
+    drawSkipGlyph(cv, glyph, cx, cy, rad, s);
+    // the label, centred in the space right of the ring
+    TextStyle st = serifStyle(20.0f * s, false);
+    const float tx0 = cx + rad + 8.0f * s, tx1 = W - 10.0f * s;
+    const std::vector<uint32_t> label = fitText(skipping ? "Skipping\xE2\x80\xA6" : "Hold to skip", st, std::max(0.0f, tx1 - tx0));
+    drawText(cv, (tx0 + tx1 - textWidth(label, st)) * 0.5f, cy + capHeight(serif(), st.size) * 0.5f, label, st, skipping ? kTitleInk : kInk);
+}
+
+float skipPillWidth(float s) {
+    TextStyle st{20.0f * s};
+    const float a = textWidth(decode("Hold to skip"), st), b = textWidth(decode("Skipping\xE2\x80\xA6"), st);
+    return 56.0f * s + 12.0f * s + std::max(a, b) + 20.0f * s;
+}
+} // namespace
+
+namespace {
+// The side-quest cards (mockup C, user OK 12-19): the boot notice's look (parchment with its grain, brown / gold double
+// frame, corner diamonds with dotted ends, Noto Serif) as a small card sized to its text. Toast 56 from the top-left
+// corner, 150 high; last chance = rust title + a thin rust bar inside the frame; note 112 from the top, centred.
+// Units: 1080p.
+constexpr float kCardInset = 56, kCardH = 150, kNoteTop = 112, kCardPadL = 52, kNotePad = 56, kCardPadR = 56;
+constexpr float kCardTitle = 36, kCardBody = 31, kCardTitleBase = 62, kCardBodyBase = 112;
+constexpr Rgb kRust = hex(0xa4401c);
+
+// The notice's frame at the card's size: brown outer line, gold inner line, diamonds + three dots along each side.
+void cardFrame(Canvas &cv, float s) {
+    const float W = float(cv.w), H = float(cv.h), o = 5 * s, in = 11 * s;
+    strokeRRect(cv, {o, o, W - o, H - o}, 8 * s, std::max(1.0f, 2.6f * s), kFrame);
+    strokeRRect(cv, {in, in, W - in, H - in}, 5 * s, std::max(1.0f, 1.3f * s), kGold);
+    const float cin = in + 0.6f * s;
+    for (int k = 0; k < 4; ++k) {
+        const float x = (k & 1) ? W - cin : cin, y = (k & 2) ? H - cin : cin, sx = (k & 1) ? -1.0f : 1.0f, sy = (k & 2) ? -1.0f : 1.0f;
+        diamond(cv, x, y, 7 * s, kFrame);
+        diamond(cv, x, y, 3.5f * s, kGold);
+        for (int n = 0; n < 3; ++n) {
+            const float step = (14 + 7 * float(n)) * s, d = 1.2f * s;
+            fillSmall(cv, {x + sx * step - d, y - d, x + sx * step + d, y + d}, d, kFrame);
+            fillSmall(cv, {x - d, y + sy * step - d, x + d, y + sy * step + d}, d, kFrame);
+        }
+    }
+}
+} // namespace
+
+float panelRowsBottom(const PanelModel &model) { return rowsBottom(model); }
+
+PanelImage renderQuestCard(QuestCard kind, const std::string &title, const std::string &body, uint32_t areaWidth, uint32_t areaHeight) {
+    PanelImage out;
+    try {
+        if (areaWidth < 320 || areaHeight < 240 || areaWidth > 16384 || areaHeight > 16384 || !font().ok || !serif().ok || !serifBold().ok)
+            return out;
+        const float s = float(areaHeight) / 1080.0f, aw = float(areaWidth);
+        const bool note = kind == QuestCard::Note, last = kind == QuestCard::LastChance;
+        const float padL = (note ? kNotePad : kCardPadL) * s, padR = (note ? kNotePad : kCardPadR) * s;
+        const float maxW = aw * 0.9f - (note ? 0.0f : kCardInset * s);
+        const float textMax = std::max(0.0f, maxW - padL - padR);
+        TextStyle ts = serifStyle(kCardTitle * s, true), bs = serifStyle(kCardBody * s, false); // fitText may shrink them
+        const std::vector<uint32_t> t = fitText(title, ts, textMax), b = fitText(body, bs, textMax);
+        if (t.empty())
+            return out;
+        const float textW = std::max(textWidth(t, ts), textWidth(b, bs));
+        const int pw = int(std::lround(textW + padL + padR)), ph = int(std::lround(kCardH * s));
+        const int top = int(std::lround((note ? kNoteTop : kCardInset) * s));
+        const int leftX = note ? (int(areaWidth) - pw) / 2 : int(std::lround(kCardInset * s));
+        if (pw <= 0 || ph <= 0 || leftX < 0 || leftX + pw > int(areaWidth) || ph + top > int(areaHeight))
+            return out;
+        Canvas cv;
+        cv.w = pw, cv.h = ph;
+        cv.px.assign(size_t(pw) * size_t(ph) * 4, 0);
+        parchment(cv, s, 10, 12);
+        cardFrame(cv, s);
+        if (last) // the one rust accent: a thin bar inside the gold line on the left
+            fillSmall(cv, {11 * s + 8 * s, 30 * s, 11 * s + 13 * s, float(ph) - 30 * s}, 2 * s, kRust);
+        const float tx = note ? (float(pw) - textWidth(t, ts)) * 0.5f : padL, bx = note ? (float(pw) - textWidth(b, bs)) * 0.5f : padL;
+        drawText(cv, tx, kCardTitleBase * s, t, ts, last ? kRust : kTitleInk);
+        drawText(cv, bx, kCardBodyBase * s, b, bs, kInk);
+        out.x = uint32_t(leftX);
+        out.y = uint32_t(top);
+        out.width = uint32_t(pw);
+        out.height = uint32_t(ph);
+        out.rgba = std::make_shared<const std::vector<uint8_t>>(std::move(cv.px));
+    } catch (...) {
+        return PanelImage{};
+    }
+    return out;
+}
+
+int panelListRowsFit(const PanelModel &head, float bottom) {
+    PanelModel m = head;
+    m.minRowsBottom = 0;
+    const float divider = m.dividerBefore > 0 && m.dividerBefore == int(m.rows.size()) ? kDivGap * 2 + kLine : 0.0f; // before the list
+    return std::max(0, int(std::floor((bottom - rowsBottom(m) - divider) / kQuestRowH + 1e-3f)));
+}
+
+bool panelCovers(const std::string &utf8) {
+    if (!font().ok || !serif().ok || !serifBold().ok)
+        return false;
+    for (const uint32_t cp : decode(utf8))
+        if (cp == '?' ? false
+                      : !stbtt_FindGlyphIndex(&font().info, int(cp)) || !stbtt_FindGlyphIndex(&serif().info, int(cp)) ||
+                            !stbtt_FindGlyphIndex(&serifBold().info, int(cp)))
+            return false;
+    return true;
+}
+
+PanelImage renderSkipRing(float progress, bool skipping, uint32_t areaWidth, uint32_t areaHeight, SkipGlyph glyph) {
+    PanelImage out;
+    try {
+        if (areaWidth < 320 || areaHeight < 240 || areaWidth > 16384 || areaHeight > 16384 || !font().ok || !serif().ok)
+            return out;
+        const float s = float(areaHeight) / 1080.0f;
+        const int pw = int(std::lround(skipPillWidth(s))), ph = int(std::lround(56.0f * s));
+        const int margin = int(std::lround(40.0f * s));
+        if (pw <= 0 || ph <= 0 || pw + margin > int(areaWidth) || ph + margin > int(areaHeight))
+            return out;
+        Canvas cv;
+        cv.w = pw, cv.h = ph;
+        cv.px.assign(size_t(pw) * size_t(ph) * 4, 0);
+        drawSkipPill(cv, progress, skipping, s, glyph);
+        out.x = areaWidth - uint32_t(pw + margin);
+        out.y = areaHeight - uint32_t(ph + margin);
         out.width = uint32_t(pw);
         out.height = uint32_t(ph);
         out.rgba = std::make_shared<const std::vector<uint8_t>>(std::move(cv.px));

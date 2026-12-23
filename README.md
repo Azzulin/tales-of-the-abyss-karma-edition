@@ -19,7 +19,7 @@ emulator and no BIOS.
 > **This is a fork.** The PC port itself is
 > [**Tales of the Abyss: Rebirth PC**](https://github.com/LostTheCodeInside/tales-of-the-abyss-rebirth-pc) by
 > [**LostTheCodeInside**](https://github.com/LostTheCodeInside). Karma Edition adds to it. It is based on version
-> **0.5.0** of that project; its later releases (0.6.0 to 0.7.0) are not merged yet. See [Credits](#credits).
+> **0.7.0** of that project. See [Credits](#credits).
 
 ## Install in five steps
 
@@ -75,7 +75,8 @@ These are fan-made. The texts are in English, without voice acting.
 ### What comes from Rebirth PC
 
 All of this is LostTheCodeInside's work: the native port and its Vulkan renderer, 1x to 8x internal resolution,
-60 fps and in-between frames up to 240 fps, widescreen (16:9, 21:9, 32:9), texture upscaling and texture packs, the
+60 fps and in-between frames up to 240 fps, widescreen (16:9, 21:9, 32:9), texture upscaling and texture packs, skipping
+cutscenes, the autosave, New Game+, volume sliders, the import of PCSX2 saves, sharper movies, the
 launcher, Xbox and PlayStation controllers, one file per save, save states, cheats and the settings panel in the game (F1).
 
 ## Controls for the new features

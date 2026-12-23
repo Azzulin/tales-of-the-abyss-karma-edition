@@ -50,20 +50,9 @@ Keys, controller buttons, settings and the new features: [PLAYING.md](PLAYING.md
 
 ## Bring your PCSX2 saves
 
-This works **once, before the game has made its own `savedata\` folder**, and with an **8 MB** memory card file (PCSX2's
-usual size).
-
-1. Close PCSX2 and the game.
-2. In the game's folder, make a folder named `memcards`.
-3. Copy your PCSX2 card into it and name the copy `Mcd001.ps2`.
-4. Start the game and choose **Continue**.
-
-If you have already started the game, rename `savedata` first, which puts the saves made since then aside.
-A card larger than 8 MB is refused. With Python and this repository, `tools/card_to_8mb.py` copies its saves to an 8 MB card:
-
-```
-python -I tools\card_to_8mb.py "C:\path\to\big card.ps2" Mcd001.ps2
-```
+In the launcher, open **Saves** and choose **Import PCSX2 saves**: **File** for a memory card (`.ps2`) or a `.psu` save,
+**Folder** for a PCSX2 folder card. Your PCSX2 files are only read, and no save you already have is replaced. Then start the
+game and choose **Load Game**.
 
 ## Update to a new version
 

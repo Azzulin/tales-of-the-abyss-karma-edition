@@ -17,6 +17,7 @@
 #include "../memcard.h"
 #include "../quiver.h"
 #include "../release.h"
+#include "../save_import.h"
 #include "../saves.h"
 #include "../util.h"
 #include "display_auto.h"
@@ -65,9 +66,9 @@ namespace
 
     constexpr const char *kOverrides[] = {"TOA_ISO",          "PS2X_GS_SCALE",   "PS2X_PCSX2_VSYNC",
                                           "PS2X_ASPECT",      "PS2X_PCSX2_FXAA", "PS2X_PCSX2_ANISOTROPY",
-                                          "PS2X_SHOW_FPS",    "PS2X_GS_RENDERER", "PS2X_AUDIO_MUTE",
-                                          "PS2X_FAST_LOAD", "PS2X_SKIP_INTRO", "PS2X_SPU2_INTERP",
-                                          "PS2X_ADX_RESAMPLE", "PS2X_PAD1", "PS2X_FRAME_RATE",
+                                          "PS2X_SHOW_FPS",    "PS2X_GS_RENDERER", "PS2X_AUDIO_MUTE", "PS2X_AUDIO_VOL_MUSIC", "PS2X_AUDIO_VOL_EFFECTS", "PS2X_AUDIO_VOL_VOICE", "PS2X_AUDIO_VOL_MOVIE",
+                                          "PS2X_FAST_LOAD", "PS2X_SKIP_INTRO", "PS2X_EXTRA_ARTES", "PS2X_L2_SWITCH", "PS2X_SPU2_INTERP",
+                                          "PS2X_ADX_RESAMPLE", "PS2X_PAD1", "PS2X_FRAME_RATE", "PS2X_FIELD_60",
                                           "PS2X_NATIVE_FXAA", "PS2X_NATIVE_ANISOTROPY", "PS2X_WIDESCREEN"};
 
     // What toa needs on the Mac when the environment does not say otherwise (the play copy's launch script).
@@ -212,14 +213,33 @@ namespace
 
     // ---- Messages to the page -------------------------------------------------------------------------------------
 
+    // The page shows it when it cannot start (bridge.js).
+    void tellFault(NSError *problem)
+    {
+        NSString *text = problem.userInfo[@"WKJavaScriptExceptionMessage"];
+        if (![text isKindOfClass:[NSString class]])
+            text = problem.localizedDescription;
+        Value message = Value::object();
+        message.set("fault", std::string(text ? text.UTF8String : "unknown error"));
+        NSString *script = [NSString stringWithFormat:@"window.__toaDeliver(%@)", [NSString stringWithUTF8String:json::dump(message).c_str()]];
+        [g.webview evaluateJavaScript:script completionHandler:nil];
+    }
+
     // The shim in the page (kShim) hands the object to bridge.js as event.data, like PostWebMessageAsJson.
     void postToPage(const std::string &message)
     {
         if (!g.webview || !g.pageLoaded)
+        {
+            std::fprintf(stderr, "toa_launcher: message to the page dropped, no page yet: %.32s\n", message.c_str());
             return;
+        }
         NSString *script = [NSString stringWithFormat:@"window.__toaDeliver(%@)", [NSString stringWithUTF8String:message.c_str()]];
         if (script)
-            [g.webview evaluateJavaScript:script completionHandler:nil];
+            [g.webview evaluateJavaScript:script
+                        completionHandler:^(id, NSError *problem) {
+                            if (problem)
+                                tellFault(problem);
+                        }];
     }
 
     void reply(double id, Value result)
@@ -1248,6 +1268,7 @@ namespace
             result.set("system", Value::object().set("exists", system.exists).set("bytes", system.size).set("modified", system.modifiedMs));
         }
         result.set("parked", std::move(parked));
+        const std::string autosave = saveimport::autosaveFile(folder, release()); // the game's lists mark the same save
         for (const fs::path &path : slots)
         {
             const std::string name = utf8(path.filename());
@@ -1255,6 +1276,8 @@ namespace
             Value item = Value::object();
             item.set("slot", static_cast<int>(std::strtol(name.substr(5, 3).c_str(), nullptr, 10)));
             item.set("file", name).set("bytes", info.size).set("modified", info.modifiedMs);
+            if (name == autosave)
+                item.set("autosave", true);
             fs::path picture = path;
             picture.replace_extension(".png");
             item.set("thumb", fileInfo(picture).size > 0u);
@@ -1389,6 +1412,47 @@ namespace
             if (!saves::swapSystem(g.exeDir, release().serial, file, kept, error))
                 return Value();
             return Value::object().set("used", file).set("kept", kept);
+        });
+    }
+
+    // Saves > Import PCSX2 saves (save_import.h): the picked path stays here, so the page never names one.
+    void cmdImportSaves(double id, const Value &args)
+    {
+        if (const std::string locked = savesLocked(); !locked.empty())
+        {
+            fail(id, locked);
+            return;
+        }
+        if (effectiveSaveFormat(config::load(iniPath())) == "card")
+        {
+            fail(id, "Importing needs one file per save ([Game] SaveFormat = toasave).");
+            return;
+        }
+        const bool folder = args["kind"].string() == "folder";
+        const auto path = folder ? pickPath(true, @"Import PCSX2 saves: choose a folder card or a save folder", nil, fs::path())
+                                 : pickPath(false, @"Import PCSX2 saves: choose a memory card or a .psu save", @[ @"ps2", @"psu" ], fs::path());
+        if (!path)
+        {
+            reply(id, Value::object().set("cancelled", true));
+            return;
+        }
+        // the game may have been started while the dialog was open
+        if (const std::string locked = savesLocked(); !locked.empty())
+        {
+            fail(id, locked);
+            return;
+        }
+        runJob(id, [source = *path](std::string &error) -> Value
+        {
+            saveimport::Result result;
+            if (!saveimport::run(source, g.exeDir, release(), result, error))
+                return Value();
+            Value items = Value::array();
+            for (const saveimport::Item &item : result.items)
+                items.push(Value::object().set("name", item.name).set("status", item.status).set("from", item.from).set("to", item.to)
+                               .set("place", item.place).set("reason", item.reason));
+            return Value::object().set("source", utf8(source.filename())).set("items", std::move(items)).set("others", result.others)
+                .set("cardInFolder", result.cardInFolder).set("backup", result.backup);
         });
     }
 
@@ -1603,7 +1667,7 @@ namespace
         {"init", cmdInit},         {"saveSettings", cmdSaveSettings}, {"savePad", cmdSavePad},       {"chooseIso", cmdChooseIso},
         {"disc", cmdDisc},         {"play", cmdPlay},                 {"stop", cmdStop}, {"game", cmdGame},             {"saves", cmdSaves},
         {"backup", cmdBackup},     {"formatCard", cmdFormatCard}, {"restore", cmdRestore},
-        {"open", cmdOpen},         {"thumb", cmdThumb},               {"swapSystem", cmdSwapSystem}, {"shortcut", cmdShortcut},
+        {"open", cmdOpen},         {"thumb", cmdThumb},               {"swapSystem", cmdSwapSystem}, {"importSaves", cmdImportSaves}, {"shortcut", cmdShortcut},
         {"cacheInfo", cmdCacheInfo}, {"cheats", cmdCheats},           {"clearCache", cmdClearCache},   {"keepOpen", cmdKeepOpen},     {"quit", cmdQuit},
         {"ready", cmdReady},
     };
@@ -1761,6 +1825,7 @@ namespace
         return;
     if (![message.body isKindOfClass:[NSString class]])
         return;
+    g.pageLoaded = true; // the page is there and waits for the reply, also when didFinishNavigation comes later (issue 16)
     onMessage(std::string([(NSString *)message.body UTF8String] ?: ""));
 }
 

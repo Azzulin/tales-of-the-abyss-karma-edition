@@ -24,6 +24,7 @@
 #include "release.h"
 #include "quiver.h"
 #include "ra_account.h"
+#include "save_import.h"
 #include "saves.h"
 #include "texpack.h"
 #include "update.h"
@@ -97,9 +98,9 @@ namespace
     // The settings toa.exe takes from the environment before toa.ini (src/main.cpp): set, they win over the page.
     constexpr const char *kOverrides[] = {"TOA_ISO",          "PS2X_GS_SCALE",   "PS2X_PCSX2_VSYNC",
                                           "PS2X_ASPECT",      "PS2X_PCSX2_FXAA", "PS2X_PCSX2_ANISOTROPY",
-                                          "PS2X_SHOW_FPS",    "PS2X_GS_RENDERER", "PS2X_AUDIO_MUTE",
-                                          "PS2X_FAST_LOAD", "PS2X_SKIP_INTRO", "PS2X_SPU2_INTERP",
-                                          "PS2X_ADX_RESAMPLE", "PS2X_PAD1", "PS2X_FRAME_RATE",
+                                          "PS2X_SHOW_FPS",    "PS2X_GS_RENDERER", "PS2X_AUDIO_MUTE", "PS2X_AUDIO_VOL_MUSIC", "PS2X_AUDIO_VOL_EFFECTS", "PS2X_AUDIO_VOL_VOICE", "PS2X_AUDIO_VOL_MOVIE",
+                                          "PS2X_FAST_LOAD", "PS2X_SKIP_INTRO", "PS2X_EXTRA_ARTES", "PS2X_L2_SWITCH", "PS2X_SPU2_INTERP",
+                                          "PS2X_ADX_RESAMPLE", "PS2X_PAD1", "PS2X_FRAME_RATE", "PS2X_FIELD_60",
                                           "PS2X_BUTTON_ICONS", "PS2X_NATIVE_FXAA", "PS2X_NATIVE_ANISOTROPY",
                                           "PS2X_NATIVE_HD_TEXT", "PS2X_NATIVE_TEX_FILTER",
                                           "PS2X_NATIVE_TEX_UPSCALE", "PS2X_NATIVE_HD_ICONS", "PS2X_PCSX2_TEXTURES",
@@ -372,8 +373,9 @@ namespace
 
     void postToPage(const std::string &message)
     {
-        if (g.webview)
-            g.webview->PostWebMessageAsJson(widen(message).c_str());
+        if (g.webview && FAILED(g.webview->PostWebMessageAsJson(widen(message).c_str())))
+            // The page shows it when it cannot start (bridge.js).
+            g.webview->PostWebMessageAsJson(L"{\"fault\":\"a message to the page was refused\"}");
     }
 
     void reply(double id, Value result)
@@ -1949,6 +1951,7 @@ namespace
             result.set("system", Value::object().set("exists", system.exists).set("bytes", system.size).set("modified", system.modifiedMs));
         }
         result.set("parked", std::move(parked));
+        const std::string autosave = saveimport::autosaveFile(folder, release()); // the game's lists mark the same save
         for (const fs::path &path : slots)
         {
             const std::string name = utf8(path.filename());
@@ -1956,6 +1959,8 @@ namespace
             Value item = Value::object();
             item.set("slot", static_cast<int>(std::strtol(name.substr(5, 3).c_str(), nullptr, 10)));
             item.set("file", name).set("bytes", info.size).set("modified", info.modifiedMs);
+            if (name == autosave)
+                item.set("autosave", true);
             fs::path picture = path;
             picture.replace_extension(L".png");
             item.set("thumb", fileInfo(picture).size > 0u); // save-NNN.png: the picture taken where the save was made
@@ -2093,6 +2098,48 @@ namespace
             if (!saves::swapSystem(g.exeDir, release().serial, file, kept, error))
                 return Value();
             return Value::object().set("used", file).set("kept", kept);
+        });
+    }
+
+    // Saves > Import PCSX2 saves (save_import.h): the picked path stays here, so the page never names one.
+    void cmdImportSaves(double id, const Value &args)
+    {
+        if (const std::string locked = savesLocked(); !locked.empty())
+        {
+            fail(id, locked);
+            return;
+        }
+        if (effectiveSaveFormat(config::load(iniPath())) == "card")
+        {
+            fail(id, "Importing needs one file per save ([Game] SaveFormat = toasave).");
+            return;
+        }
+        const bool folder = args["kind"].string() == "folder";
+        const auto path = folder ? pickPath(true, L"Import PCSX2 saves: choose a folder card or a save folder", {}, fs::path())
+                                 : pickPath(false, L"Import PCSX2 saves: choose a memory card or a .psu save",
+                                            {{L"PS2 saves (*.ps2, *.psu)", L"*.ps2;*.psu"}}, fs::path());
+        if (!path)
+        {
+            reply(id, Value::object().set("cancelled", true));
+            return;
+        }
+        // the game may have been started while the dialog was open
+        if (const std::string locked = savesLocked(); !locked.empty())
+        {
+            fail(id, locked);
+            return;
+        }
+        runJob(id, [source = *path](std::string &error) -> Value
+        {
+            saveimport::Result result;
+            if (!saveimport::run(source, g.exeDir, release(), result, error))
+                return Value();
+            Value items = Value::array();
+            for (const saveimport::Item &item : result.items)
+                items.push(Value::object().set("name", item.name).set("status", item.status).set("from", item.from).set("to", item.to)
+                               .set("place", item.place).set("autosave", item.autosave).set("reason", item.reason));
+            return Value::object().set("source", utf8(source.filename())).set("items", std::move(items)).set("others", result.others)
+                .set("cardInFolder", result.cardInFolder).set("backup", result.backup);
         });
     }
 
@@ -2690,7 +2737,7 @@ namespace
         {"init", cmdInit},       {"settings", cmdSettings},         {"saveSettings", cmdSaveSettings}, {"savePad", cmdSavePad}, {"chooseIso", cmdChooseIso},
         {"disc", cmdDisc},       {"play", cmdPlay},                 {"stop", cmdStop}, {"game", cmdGame},       {"saves", cmdSaves},
         {"backup", cmdBackup},   {"formatCard", cmdFormatCard}, {"restore", cmdRestore},
-        {"open", cmdOpen},       {"thumb", cmdThumb},       {"swapSystem", cmdSwapSystem},       {"shortcut", cmdShortcut},         {"cacheInfo", cmdCacheInfo}, {"texPackInfo", cmdTexPackInfo}, {"cheats", cmdCheats}, {"texImportPick", cmdTexImportPick}, {"texImportRun", cmdTexImportRun}, {"texImportCancel", cmdTexImportCancel}, {"texImportProgress", cmdTexImportProgress}, {"texImportDiscard", cmdTexImportDiscard},
+        {"open", cmdOpen},       {"thumb", cmdThumb},       {"swapSystem", cmdSwapSystem}, {"importSaves", cmdImportSaves},       {"shortcut", cmdShortcut},         {"cacheInfo", cmdCacheInfo}, {"texPackInfo", cmdTexPackInfo}, {"cheats", cmdCheats}, {"texImportPick", cmdTexImportPick}, {"texImportRun", cmdTexImportRun}, {"texImportCancel", cmdTexImportCancel}, {"texImportProgress", cmdTexImportProgress}, {"texImportDiscard", cmdTexImportDiscard},
         {"clearCache", cmdClearCache}, {"keepOpen", cmdKeepOpen},         {"quit", cmdQuit},       {"ready", cmdReady},
         {"updateCheck", cmdUpdateCheck}, {"updateInstall", cmdUpdateInstall}, {"updateRestart", cmdUpdateRestart},
         {"prebake", cmdPrebake},

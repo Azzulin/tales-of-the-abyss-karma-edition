@@ -2,6 +2,8 @@
 #include "ps2_host_backend.h" // before X11/Xlib.h (its None macro)
 #include "runtime/gs/present_stats.h" // fps-cap-1214 (log only)
 #include "runtime/gs/gs_aspect.h"
+#include "runtime/ps2_movie_view.h"
+#include "runtime/ps2_display_options.h" // aspectCap (#24)
 #include "runtime/ps2_async_vif.h"
 #include "runtime/ps2_fast_forward.h"
 #include "gif_interp.h" // src/render/interp (toa_interp): PS2X_FRAME_RATE=120
@@ -91,8 +93,11 @@ namespace
                    hz > 1.0f ? 1000.0 / static_cast<double>(hz) : 0.0);
     }
 
+    void movieAspect();
+
     void timedVsync(const Pcsx2GsApi *api, const Pcsx2GsPrivRegs *regs)
     {
+        movieAspect();
         const auto start = std::chrono::steady_clock::now();
         api->vsync(regs);
         const auto end = std::chrono::steady_clock::now();
@@ -111,7 +116,71 @@ namespace
     // pcsx2gs_set_panel / pcsx2gs_present_again (the settings panel, overlay-1212), when the library has them
     void(PS2X_PCSX2GS_CALL *g_setPanel)(const uint8_t *, uint32_t, uint32_t, int32_t, int32_t, uint32_t) = nullptr;
     int(PS2X_PCSX2GS_CALL *g_presentAgain)() = nullptr;
+    void(PS2X_PCSX2GS_CALL *g_setSaveIcon)(int) = nullptr; // pcsx2gs_set_save_icon, when the library has it
     const std::chrono::steady_clock::time_point g_processStart = std::chrono::steady_clock::now();
+
+    // PS2X_ASPECT (toa.ini [Display] Aspect) -> the library, at open and after a movie.
+    void applyAspectEnv(bool log)
+    {
+        if (const char *aspect = std::getenv("PS2X_ASPECT"); aspect && *aspect)
+        {
+            const std::string value(aspect);
+            // 21:9 (= 64:27, as widescreen.h parseK) and 32:9: the wide view modes (widescreen-1212), a free ratio in PCSX2
+            const float custom = value == "21:9" ? 64.0f / 27.0f : value == "32:9" ? 32.0f / 9.0f : 0.0f;
+            if (custom > 0.0f && g_setCustomAspect)
+            {
+                g_setCustomAspect(custom);
+                if (log)
+                    std::fprintf(stderr, "[gs] aspect ratio: %s (PS2X_ASPECT)\n", value.c_str());
+            }
+            else
+            {
+                const ps2x::gs::Aspect mode = custom > 0.0f        ? ps2x::gs::Aspect::Stretch
+                                              : value == "stretch" ? ps2x::gs::Aspect::Stretch
+                                              : value == "16:9"    ? ps2x::gs::Aspect::R16_9
+                                                                   : ps2x::gs::Aspect::R4_3;
+                ps2x::gs::setAspect(mode);
+                if (!log)
+                    return;
+                if (custom > 0.0f)
+                    std::fprintf(stderr, "[gs] aspect ratio: stretch (PS2X_ASPECT %s: the PCSX2 GS library has no "
+                                         "pcsx2gs_set_custom_aspect)\n", value.c_str());
+                else
+                    std::fprintf(stderr, "[gs] aspect ratio: %s (PS2X_ASPECT)\n",
+                                 mode == ps2x::gs::Aspect::Stretch ? "stretch" : mode == ps2x::gs::Aspect::R16_9 ? "16:9" : "4:3");
+            }
+        }
+    }
+
+    // A movie's frame is a 4:3 picture whatever the aspect choice for the game (ps2_movie_view.h; the bars in the frame
+    // stay here: the library shows whole pictures). Not with stretch. GS thread, before a present.
+    void movieAspect()
+    {
+        static const bool used = []
+        {
+            const char *v = std::getenv("PS2X_ASPECT");
+            return v && *v && std::strcmp(v, "stretch") != 0 && std::strcmp(v, "4:3") != 0;
+        }();
+        if (!used)
+            return;
+        static ps2_movie_view::Reader reader;
+        static int shown = 0; // 0 the game's choice, 1 a movie (4:3), 2 a skit under a wider wide view (16:9, #24)
+        const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        const bool movie = reader.read(static_cast<uint64_t>(ms) / 16u).count != 0u;
+        const int want = movie ? 1 : ps2_host_display::aspectCap() > 0.0f ? 2 : 0;
+        if (want == shown)
+            return;
+        shown = want;
+        if (want == 1)
+            ps2x::gs::setAspect(ps2x::gs::Aspect::R4_3);
+        else if (want == 2 && g_setCustomAspect)
+            g_setCustomAspect(16.0f / 9.0f);
+        else if (want == 2)
+            ps2x::gs::setAspect(ps2x::gs::Aspect::R16_9);
+        else
+            applyAspectEnv(false);
+    }
+
 #if defined(_WIN32)
     HWND g_parent = nullptr;
     HWND g_child = nullptr;
@@ -427,6 +496,7 @@ bool GSPcsx2Backend::Requested()
         g_setPanel = reinterpret_cast<void(PS2X_PCSX2GS_CALL *)(const uint8_t *, uint32_t, uint32_t, int32_t, int32_t, uint32_t)>(
             symbol("pcsx2gs_set_panel"));
         g_presentAgain = reinterpret_cast<int(PS2X_PCSX2GS_CALL *)()>(symbol("pcsx2gs_present_again"));
+        g_setSaveIcon = reinterpret_cast<void(PS2X_PCSX2GS_CALL *)(int)>(symbol("pcsx2gs_set_save_icon"));
         if (robustOn())
         {
             using SetFatal = void(PS2X_PCSX2GS_CALL *)(void (*)(const char *));
@@ -588,6 +658,16 @@ void GSPcsx2Backend::PanelShow(const uint8_t *rgba, uint32_t width, uint32_t hei
 {
     if (g_api && g_setPanel)
         g_setPanel(rgba, width, height, x, y, dimRgba);
+}
+
+void GSPcsx2Backend::SetSaveIcon(bool on)
+{
+    static bool last = false;
+    if (g_api && g_setSaveIcon && on != last)
+    {
+        last = on;
+        g_setSaveIcon(on ? 1 : 0);
+    }
 }
 
 bool GSPcsx2Backend::RepresentLast()
@@ -770,31 +850,8 @@ bool GSPcsx2Backend::EnsureOpen()
     m_failed = !m_open;
     // PS2X_ASPECT (toa.ini [Display] Aspect): 4:3, 16:9 or stretch. Open starts at 4:3 (or PS2X_PCSX2_STRETCH's fill),
     // so the choice is set after it.
-    if (const char *aspect = std::getenv("PS2X_ASPECT"); m_open && aspect && *aspect)
-    {
-        const std::string value(aspect);
-        // 21:9 (= 64:27, as widescreen.h parseK) and 32:9: the wide view modes (widescreen-1212), a free ratio in PCSX2
-        const float custom = value == "21:9" ? 64.0f / 27.0f : value == "32:9" ? 32.0f / 9.0f : 0.0f;
-        if (custom > 0.0f && g_setCustomAspect)
-        {
-            g_setCustomAspect(custom);
-            std::fprintf(stderr, "[gs] aspect ratio: %s (PS2X_ASPECT)\n", value.c_str());
-        }
-        else
-        {
-            const ps2x::gs::Aspect mode = custom > 0.0f        ? ps2x::gs::Aspect::Stretch
-                                          : value == "stretch" ? ps2x::gs::Aspect::Stretch
-                                          : value == "16:9"    ? ps2x::gs::Aspect::R16_9
-                                                               : ps2x::gs::Aspect::R4_3;
-            ps2x::gs::setAspect(mode);
-            if (custom > 0.0f)
-                std::fprintf(stderr, "[gs] aspect ratio: stretch (PS2X_ASPECT %s: the PCSX2 GS library has no "
-                                     "pcsx2gs_set_custom_aspect)\n", value.c_str());
-            else
-                std::fprintf(stderr, "[gs] aspect ratio: %s (PS2X_ASPECT)\n",
-                             mode == ps2x::gs::Aspect::Stretch ? "stretch" : mode == ps2x::gs::Aspect::R16_9 ? "16:9" : "4:3");
-        }
-    }
+    if (m_open)
+        applyAspectEnv(true);
     if (m_open && !m_pendingVram.empty())
     {
         g_api->load_vram(m_pendingVram.data(), static_cast<uint32_t>(m_pendingVram.size()));
@@ -967,10 +1024,12 @@ void GSPcsx2Backend::VSync(const GSVSyncRegs &regs)
     }
     else
     {
-        // Fast-forward: at most ~60 presents a second; the field is skipped here (its drawing already ran on the GIF data).
+        // Fast-forward: at most ~60 presents a second (~10 while a cutscene skip covers the screen); the field is
+        // skipped here (its drawing already ran on the GIF data).
         if (ps2x::ff::active())
         {
-            if (presentStart - m_ffLastPresent < std::chrono::microseconds(16000))
+            if (presentStart - m_ffLastPresent <
+                std::chrono::microseconds(static_cast<int64_t>(ps2x::ff::presentGapMs() * 1000.0)))
                 return;
             m_ffLastPresent = presentStart;
         }
@@ -1579,7 +1638,7 @@ void GSPcsx2Backend::InterpPresent(const GSVSyncRegs &regs, bool between)
     {
         // Fast-forward: at most ~60 presents a second, as without PS2X_FRAME_RATE.
         const auto now = Clock::now();
-        if (now - m_ffLastPresent < std::chrono::microseconds(16000))
+        if (now - m_ffLastPresent < std::chrono::microseconds(static_cast<int64_t>(ps2x::ff::presentGapMs() * 1000.0)))
         {
             m_realFfSkipped = !between;
             m_passStart = {};
@@ -1936,6 +1995,7 @@ uint64_t GSPcsx2Backend::VramMB() { return 0u; }
 bool GSPcsx2Backend::PanelSupported() { return false; }
 bool GSPcsx2Backend::PanelArea(uint32_t &width, uint32_t &height) { width = height = 0u; return false; }
 void GSPcsx2Backend::PanelShow(const uint8_t *, uint32_t, uint32_t, int32_t, int32_t, uint32_t) {}
+void GSPcsx2Backend::SetSaveIcon(bool) {}
 bool GSPcsx2Backend::RepresentLast() { return false; }
 GSPcsx2Backend::GSPcsx2Backend() = default;
 GSPcsx2Backend::~GSPcsx2Backend() = default;

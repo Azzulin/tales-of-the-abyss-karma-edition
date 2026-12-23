@@ -1,10 +1,28 @@
 # Fork status
 
-Updated 2026-12-22, tenth session in this fork. Upstream base: `f7b111c` (v0.5.0). The map of the documents, features, buttons, switches and tools: [README.md](README.md).
+Updated 2026-12-22, eleventh session in this fork. Upstream base: `939e834` (v0.7.0). The map of the documents, features, buttons, switches and tools: [README.md](README.md).
 
 ## Resume here
 
 `build/clang/bin/toa.exe` is the newest build (all commits included). **Nothing is half done.** **Next: the owner signs in to RetroAchievements in the launcher and plays**; one real unlock is what is missing. Everything below waits for the owner to play it; what they find comes first, then "Next".
+**Eleventh session (2026-12-22): Rebirth PC 0.7.0 merged** (from 0.5.0), asked for by the owner. Release `v0.7.0-karma.1`.
+Upstream's 0.6.0 to 0.7.0 bring the autosave and Continue, New Game+, skipping scenes, volumes, more cheats, the save import and side-quest notes. Decided where the two sides meet:
+- the fork's `side_quests` is `src/quest_journal.*` now, because upstream has a `src/side_quests.*` of its own. Its notes stay off while our markers are on;
+- upstream's L2 switch is installed only when our party choice is off; field at 60 stays on by default (upstream: off);
+- **no autosave during a side story** (`autosave::setHold`): the autosave calls the game's save builder directly, past our hook that keeps the memory out of saves;
+- achievements also stop with the multipliers and "No encounters" (`cheats::gameplayChanged`);
+- upstream's new code took 32 MB of EE RAM for granted (`0x01FFFFFF`) in five files; it is `PS2_RAM_MASK` / `PS2_RAM_SIZE` here. **Look for this again at each merge**, and for guest functions hooked by both sides;
+- upstream's handling of cut 2D calls replaces our `runWhole` in `src/widescreen.h`.
+Checked with `play_plan.py` in copies (2x, 16:9, 60): title menu; a save loaded, a map change, the autosave, Continue; walking, markers, journal (21, 28, 15, 7), its music page; quick menu and settings tabs; a battle with free run, a swap on L2,
+the resonance and back; Asch's story from stage 0 and Legretta's from 1 and 4 (scenes skipped, fights begun, no autosave written); the world map; `TOA_KARMA=0` with upstream's L2 switch; the launcher's settings and its sign-in; one achievement
+unlocked and none with `ExpMultiplier=2`, both against `tools/ra_stand_in.py`. Frame times one game at a time, 3x, 60, walking (13 s) and a battle (12 s): mean 16.67 ms and none over 20 ms before and after (longest 18.9 before, 19.2 after).
+At 120 on the laptop's own 120 Hz screen (2x, `PS2X_WARP_SHOW_STAMPS`): walking 120 pictures a second, 8.33 ms apart (p99 8.4 to 8.6), as before. **A battle runs at 60 by upstream's choice** (`PS2X_BATTLE_LOCK60`, 0 gives the in-between
+frames back). With 120 set on a 60 Hz screen upstream leaves its above-60 group off: 2 late frames walking (a first start, the index being made), 71 with karma.4. The package was unzipped in a new folder with a space and an accent and played.
+Not explained: at 120 the title made no in-between frames in the new build (60 a second; karma.4 made them), the present call taking 15.6 ms; the test had moved the window from the 60 Hz screen. Walking after it is right.
+Not checked: a real achievements account, both stories to their end, the save import with a real card, New Game+ and the skipping by hand, the Intel card, another PC.
+Not included: upstream's battle subtitles, whose text (`generated/battle_subs_text.inc`) is not in its repository.
+Misled: `PS2X_STATE_LOAD_AT` does not decode `%20` (use a relative path); R3 does nothing after Luke was swapped out; the launcher's L2 row stayed grey after the party switch was turned off, found by driving the page (fixed).
+
 **Tenth session (2026-12-22): achievements, the quick menu, a faster count**, asked for by the owner. Release `v0.5.0-karma.4`.
 RetroAchievements in casual mode with a sign-in in the launcher, and a menu on F1 or SELECT + START in front of the settings panel: [retroachievements.md](retroachievements.md) has how it works, every check, the cost and what is
 open. All of it was checked against a stand-in server on the PC; **the owner's account was never used, no real unlock was seen**. The side quests are counted about six times faster
@@ -20,7 +38,7 @@ both stories, the quest and the title off together (`TOA_ASCH_TEST=6` starts not
 Not checked: each story off alone, the Linux launcher. The extended memory (96 MB) and the picture and sound fixes have no switch: invisible, and save states carry the memory.
 Misled: a pad FIFO command cannot close the journal, because the game stands still behind it.
 **Then the journal's "0 side quests"** (`v0.5.0-karma.3`): the counting takes 7.7 s at step 3031080 and 12.0 s at 3000040, on a thread; the journal drew the view of the frame it was opened in, and the game, which
-renews the view, stands still behind it. It asks `side_quests::get()` itself now and shows "..." until there is a list; the thread waits for the index (a first start), and a game with an earlier step
+renews the view, stands still behind it. It asks `quest_journal::get()` itself now and shows "..." until there is a list; the thread waits for the index (a first start), and a game with an earlier step
 drops the list of the one before. Checked: the old build at 0 after 14 s, the new one at 21, 28, 15, 7; without `guide.idx`; after a step back ("...", then the count in the log). A faster count came in the tenth session.
 
 **Eighth session (2026-12-22): published as *Tales of the Abyss Karma Edition***, asked for by the owner: the repository is public under its new name

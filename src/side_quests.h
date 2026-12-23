@@ -1,71 +1,71 @@
 #pragma once
+// Side-quest markers (sq-markers-070, GitHub issue 11): which side quests are open now, from the game's own story flags
+// and its scenario progress counter, read from guest RAM only (never written, no game code bound). Names come from the
+// disc's own text at run time (item / arte names in TO7ROOT.CVM, title and place names in the game's tables in RAM); a
+// quest whose name cannot be read is not shown. USA disc only (the Japanese build keeps it off).
+//
+// toa.ini [Game] SideQuestMarkers = off | missable (default) | all; PS2X_SIDEQUEST_MARKERS wins. The Port panel (F1) has
+// the switch on its "Side quests" tab. Off: nothing here runs.
+// Main thread only (the Port panel's tick), except install().
 #include <cstdint>
-#include <memory>
 #include <string>
 #include <vector>
 
-// Side quests (docs/fork/guide.md): which are open, what comes next, until when.
-//
-// Nothing is copied from a guide. story_index.cpp keeps the scripts of the conversations and places that give a reward and of
-// those that prepare them. Here they are followed as the game would follow them, with the state of the running game (its flags,
-// variables, titles and the story's step), without touching it: what comes out tells whether the reward can be had now, what has
-// to happen first, and, with a later step of the story put in, when it is over.
-namespace toa::story_index
-{
-struct Index;
-}
+class PS2Runtime;
 
 namespace toa::side_quests
 {
-struct Text
-{
-    uint32_t function, a, b; // what the scripts call to give it
-    const char *title, *reward, *hint;
-    const char *about = nullptr; // what it is about, for the port's own
-};
-const std::vector<Text> &table();
+    enum class Mode : uint8_t
+    {
+        Off,
+        Missable, // quests that can be missed
+        All,      // also the ones that stay open
+    };
+    [[nodiscard]] const char *modeValue(Mode mode); // toa.ini value: off | missable | all
 
-struct State // of the running game, copied
-{
-    uint32_t step = 0u;
-    int32_t map = 0;
-    std::vector<uint8_t> flags;     // bits
-    std::vector<int32_t> variables; // by number
-    std::vector<uint32_t> titles;   // bits by character (0: Luke)
-    uint32_t recipes = 0u;          // bits
-    std::vector<uint8_t> items;     // how many, by item
-    bool same(const State &o) const { return step == o.step && flags == o.flags && titles == o.titles && recipes == o.recipes; } // variables change all the time
-};
+    // main.cpp, before the game starts: the mode from PS2X_SIDEQUEST_MARKERS (toa.ini fills it). No-op in the
+    // Japanese build.
+    void install(PS2Runtime &runtime);
+    [[nodiscard]] bool available(); // installed (USA build)
+    [[nodiscard]] Mode mode();
+    void setMode(Mode mode); // the panel's switch, live
 
-enum class Status : uint8_t
-{
-    Open,    // it is known what to do now
-    Unready, // its time, but something else has to happen first
-    Later,   // the story has not come to it
-    Done,
-    Missed,
-    Unknown
-};
-struct Where
-{
-    int32_t map = 0;
-    uint8_t trigger = 0u;
-    uint16_t id = 0u;
-};
-struct Quest
-{
-    const Text *text = nullptr;
-    Status status = Status::Unknown;
-    bool last = false;         // the place(s) below give the reward; else they come first
-    std::vector<Where> where;  // where to go now
-    uint32_t until = 0u;       // the step of the story it is over with, 0: none
-    uint32_t left = 0u;        // events of the story until then
-    bool soon = false;         // few
-};
-using List = std::vector<Quest>;
+    // Once per host frame (the panel's tick, main thread). Bounded: a few guest words and one 512-byte flag read
+    // twice; the quest table is evaluated only when the progress counter, the flags or the map changed.
+    void frame();
 
-// Any thread. The list for this state is made on a thread of its own; get() has the newest one, null until the first
-// of this game is made (some seconds).
-void update(const State &state);
-std::shared_ptr<const List> get();
-} // namespace toa::side_quests
+    // What the overlay shows now (empty title: nothing). `serial` changes with every new message.
+    struct Message
+    {
+        std::string title, body;
+        uint32_t serial = 0u;
+        bool note = false;       // area-entry note (false: toast)
+        bool lastChance = false; // the "Last chance" toast (its bar is orange)
+    };
+    [[nodiscard]] Message message();
+
+    // The panel's list: last chance first, then open missable quests, then open ones that stay open, then those done in
+    // the current window.
+    struct Entry
+    {
+        enum class Status : uint8_t
+        {
+            Open,       // stays open
+            LastChance, // closes at the next story event
+            Missable,   // open, closes later in the story
+            Done,
+        } status = Status::Open;
+        std::string name, place;
+        bool missable = false;
+    };
+    [[nodiscard]] std::vector<Entry> list();
+    // The reader's state for the panel when there is nothing to list ("no game loaded" / "no open quests").
+    [[nodiscard]] bool inGame();
+
+    // Reader cost counters (G4): frames run, total ns, worst ns.
+    struct Cost
+    {
+        uint64_t frames = 0u, totalNs = 0u, worstNs = 0u, evals = 0u, torn = 0u;
+    };
+    [[nodiscard]] Cost cost();
+}

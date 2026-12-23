@@ -2,7 +2,7 @@
 
 *Tales of the Abyss Karma Edition* is a fork of *Tales of the Abyss: Rebirth PC*. These are its working notes; "the owner" is Azzulin, who directs it. Players: see the [README](../../README.md).
 **Start with [STATUS.md](STATUS.md)**: what was asked for, what is checked and what is not, what comes next, what
-failed. This page is the map. Updated 2026-12-21.
+failed. This page is the map. Updated 2026-12-22 (Rebirth PC 0.7.0 merged).
 
 ## What it adds
 
@@ -78,7 +78,7 @@ The promotional panels and the pictures for Reddit are made by `../Referencias/P
 
 - **A fight**: `src/battle_roster.*`. The game's own functions are called from the frame hook, one by one (`g_build.add`), so that one that waits can be resumed.
 - **A scene or side quest**: `src/script_events.*` adds functions in the game's script language to a map (on entering it, every frame, on a trigger), with the
-  commands of `src/script_scene.h`; `src/mirror_quest.cpp` and `src/asch_story.cpp` are the examples (the second plays a contained memory, with battles), `Finder::mirror` in `src/side_quests.cpp` puts it
+  commands of `src/script_scene.h`; `src/mirror_quest.cpp` and `src/asch_story.cpp` are the examples (the second plays a contained memory, with battles), `Finder::mirror` in `src/quest_journal.cpp` puts it
   in the journal. Look first at how the game does it, with `tools/sb7.py`.
 - **Something over the picture**: `host_ui::addLayer`; for a page in the journal `src/guide_ui.cpp`.
 - **Music**: `music_deck` takes any source of 48 kHz stereo.

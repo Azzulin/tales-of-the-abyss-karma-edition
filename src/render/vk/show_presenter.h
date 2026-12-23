@@ -41,6 +41,7 @@ namespace toa::render
         bool paced = false;     // a warp show: also at least minGap after the previous present
         double gapMs = -1.0;    // fps-cap-1214 D1: paced, also at least this after the previous show's time (< 0: minGap only)
         bool endGrid = false;   // fps-cap-1214 N1b: the spacing also from the previous present call's end (less the usual call time)
+        bool panel = false;     // play-hang-1221: its picture holds the in-game panel (counted once presented)
         double postMs = 0.0;    // when the GS thread posted it (stamped by post(); for the stamp file)
     };
 
@@ -62,9 +63,11 @@ namespace toa::render
 
     struct ShowThreadStats
     {
+        std::atomic<uint64_t> callEnds{0}; // boss-delay-1217: present calls ended, counted before the wake (the GS thread's timeout rule reads it)
         std::atomic<uint64_t> presents{0}, wallMicros{0}, cpuMicros{0}, maxWallMicros{0}, paceMicros{0}, lateMicros{0}, gridHeld{0}, endHeld{0};
         std::atomic<uint64_t> acquires{0}, acquireLater{0}, outOfDate{0}, suboptimal{0}, failures{0};
         std::atomic<uint64_t> readyWaits{0}, readyWaitMicros{0}, posted{0}, depthMax{0};
+        std::atomic<uint64_t> roomWaits{0}, roomWaitMicros{0}, roomTimeouts{0}, roomSkips{0}, realMax{0}, betweenSkips{0}; // boss-delay-1217: waitRoom, betweenRoom
     };
 
     class ShowPresenter
@@ -107,6 +110,8 @@ namespace toa::render
             m_lastEnd = -1.0e18;
             m_gridAt = -1.0;
             m_startedGrid = -1.0;
+            m_callStart = -1.0;
+            m_callWall = -1.0;
             m_waiting = false;
             m_lastShownEnd = -1.0;
             m_dirty.store(false);
@@ -191,16 +196,86 @@ namespace toa::render
             return true;
         }
 
+        // boss-delay-1217, the GS thread, before it takes an image for a real picture: waits up to timeoutMs while `cap` shows (real pictures and
+        // in-betweens) are posted and
+        // not yet presented (the one in the present call counts). Without it the queue in front of the display fills to the images acquired ahead
+        // after a stall and stays there: every picture then waits that long (about 7 refreshes, 116 ms at 60). Holding the GS thread back instead
+        // of leaving pictures out keeps every drawn picture; at the timeout it goes on (no lock-up). cap 0: no wait.
+        // Returns false when the show is to be skipped: still no room after the timeout and the queue already one over the cap (a display that
+        // takes no picture for that long). With betweenRoom() for in-betweens the queue is never more than cap + 1 shows, and the GS thread
+        // never waits longer than
+        // timeoutMs per show. Timeouts and skips are counted (stats) and stamped (kind T: went on over the cap, kind K: skipped).
+        bool waitRoom(uint32_t cap, double timeoutMs)
+        {
+            if (cap == 0u)
+                return true;
+            const double now0 = m_hooks.nowMs ? m_hooks.nowMs() : 0.0;
+            bool go = true;
+            char kind = 0;
+            {
+                std::unique_lock<std::mutex> lk(m_mu);
+                auto room = [&] { return !m_running || m_stop || m_blocked || queued() < cap; };
+                if (room())
+                    return true;
+                const auto from = std::chrono::steady_clock::now();
+                if (!m_ready.wait_for(lk, std::chrono::duration<double, std::milli>(timeoutMs), room))
+                {
+                    stats.roomTimeouts.fetch_add(1, std::memory_order_relaxed);
+                    go = queued() < cap + 1u;
+                    kind = go ? 'T' : 'K';
+                    if (!go)
+                        stats.roomSkips.fetch_add(1, std::memory_order_relaxed);
+                }
+                stats.roomWaits.fetch_add(1, std::memory_order_relaxed);
+                stats.roomWaitMicros.fetch_add(static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - from).count()),
+                                               std::memory_order_relaxed);
+            }
+            if (kind)
+                noteSkip(m_hooks.nowMs ? m_hooks.nowMs() : 0.0, now0, kind);
+            return go;
+        }
+
+        // pace-b-1220: no extra hold on a blocking display. Check the current call too, excluding the presenter's own pacing.
+        bool canPaceBetween(double nowMs, double spacingMs) const
+        {
+            std::unique_lock<std::mutex> lk(m_mu, std::try_to_lock);
+            return lk.owns_lock() && m_running && !m_stop && !m_blocked && m_callWall >= 0.0 && m_callWall < spacingMs &&
+                   (m_callStart < 0.0 || nowMs - m_callStart < spacingMs);
+        }
+
+        // boss-delay-1217, the GS thread, before an in-between (which never waits for room): false = skip it, cap + 1 shows already wait.
+        bool betweenRoom(uint32_t cap)
+        {
+            if (cap == 0u)
+                return true;
+            {
+                std::lock_guard<std::mutex> lk(m_mu);
+                if (queued() < cap + 1u)
+                    return true;
+            }
+            stats.betweenSkips.fetch_add(1, std::memory_order_relaxed);
+            return false;
+        }
+
         // The GS thread, after it submitted the show's commands for `job.image`.
         void post(const ShowJob &jobIn)
         {
             ShowJob job = jobIn;
             job.postMs = m_hooks.nowMs ? m_hooks.nowMs() : 0.0;
             size_t depth;
+            uint32_t waiting = 0;
             {
                 std::lock_guard<std::mutex> lk(m_mu);
                 m_jobs.push_back(job);
                 depth = m_jobs.size();
+                waiting = queued();
+            }
+            {
+                uint64_t top = stats.realMax.load(std::memory_order_relaxed);
+                while (waiting > top && !stats.realMax.compare_exchange_weak(top, waiting, std::memory_order_relaxed))
+                {
+                }
+                noteSkip(job.postMs, static_cast<double>(waiting), 'Q'); // stamp: shows waiting with this one
             }
             stats.posted.fetch_add(1, std::memory_order_relaxed);
             uint64_t seen = stats.depthMax.load(std::memory_order_relaxed);
@@ -253,7 +328,9 @@ namespace toa::render
         }
 
         // The GS thread: an in-between show it skipped (no image was ready), at `nowMs`, for target `targetMs`.
-        // kind 'S': no image was ready; 'L': the late-show policy (F2) did not make the show.
+        // kind 'S': no image was ready; 'L': the late-show policy (F2) did not make the show. boss-delay-1217: 'Q' a show posted (second
+        // column = shows waiting with it), 'T' waitRoom timed out and went on, 'K' timed out and skipped the show (second column = wait start),
+        // 'B' an in-between skipped by betweenRoom().
         void noteSkip(double nowMs, double targetMs, char kind = 'S')
         {
             if (!m_logOn.load(std::memory_order_relaxed))
@@ -310,6 +387,7 @@ namespace toa::render
                         {
                             job = m_jobs.front();
                             m_jobs.pop_front();
+                            m_taken = true; // waitRoom: counted until its present call ends
                             m_waiting = true; // taken, not started yet (predictStart)
                             m_waitingTarget = job.targetMs;
                             have = true;
@@ -438,10 +516,31 @@ namespace toa::render
             {
                 std::lock_guard<std::mutex> lk(m_mu);
                 m_startedGrid = m_gridAt;
+                m_callStart = startMs;
                 m_waiting = false;
             }
             const ShowPresentResult r = m_hooks.present(job, wall, cpu);
             m_lastEnd = m_hooks.nowMs();
+            {
+                std::lock_guard<std::mutex> lk(m_mu);
+                m_taken = false;
+                m_callStart = -1.0;
+                m_callWall = wall;
+                stats.callEnds.fetch_add(1, std::memory_order_relaxed);
+                if (r == ShowPresentResult::OutOfDate)
+                {
+                    stats.outOfDate.fetch_add(1, std::memory_order_relaxed);
+                    m_dirty.store(true);
+                    m_blocked = true;
+                }
+                else if (r != ShowPresentResult::Ok && r != ShowPresentResult::Suboptimal)
+                {
+                    stats.failures.fetch_add(1, std::memory_order_relaxed);
+                    m_failed.store(true);
+                    m_blocked = true;
+                }
+            }
+            m_ready.notify_all(); // waitRoom, takeReady (an error is published before the wake)
             if (job.endGrid) // N1b: the usual present call time (moving mean)
             {
                 const double callMs = std::max(0.0, m_lastEnd - startMs);
@@ -479,24 +578,14 @@ namespace toa::render
             {
                 stats.suboptimal.fetch_add(1, std::memory_order_relaxed);
                 m_subopt.store(true);
-                return;
             }
-            std::lock_guard<std::mutex> lk(m_mu);
-            if (r == ShowPresentResult::OutOfDate)
-            {
-                stats.outOfDate.fetch_add(1, std::memory_order_relaxed);
-                m_dirty.store(true);
-            }
-            else
-            {
-                stats.failures.fetch_add(1, std::memory_order_relaxed);
-                m_failed.store(true);
-            }
-            m_blocked = true;
-            m_ready.notify_all();
         }
 
+        // m_mu held: shows posted and not presented yet (waitRoom).
+        uint32_t queued() const { return static_cast<uint32_t>(m_jobs.size()) + (m_taken ? 1u : 0u); }
+
         mutable std::mutex m_mu;
+        bool m_taken = false; // m_mu: the job taken last has not finished its present call
         std::condition_variable m_work, m_ready;
         std::thread m_thread;
         Hooks m_hooks;
@@ -505,6 +594,7 @@ namespace toa::render
         bool m_waiting = false;        // m_mu: h (b), a job was taken and its show has not started
         double m_waitingTarget = -1.0; // m_mu: that job's target
         double m_startedGrid = -1.0;   // m_mu: m_gridAt of the last started show (< 0: none)
+        double m_callStart = -1.0, m_callWall = -1.0; // pace-b-1220, m_mu: call in progress and last finished call (ms)
         uint32_t m_depth = 1;
         double m_minGap = 0.0;
         ps2x::present_stats::Window m_pstats{"native show thread", "post to present"}; // worker only (fps-cap-1214)

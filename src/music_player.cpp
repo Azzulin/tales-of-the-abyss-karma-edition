@@ -18,6 +18,7 @@
 #include "music_deck.h"
 #include "music_source.h"
 #include "ps2_runtime.h"
+#include "ps2x/iop/audio_volume.h"
 #include "ps2_runtime_macros.h"
 #include "runtime/ps2_audio_sink.h"
 
@@ -529,6 +530,7 @@ void whileHeld(void *, float *out, uint32_t frames)
     static int16_t from[2]{}, to[2]{};
     const uint32_t rate = ps2_audio_sink::sampleRate();
     const double step = rate != 0u ? 48000.0 / rate : 1.0;
+    const float loud = static_cast<float>(ps2x::audio_volume::gain(ps2x::audio_volume::Music)) / ps2x::audio_volume::kUnity; // the Music slider
     for (uint32_t i = 0; i < frames; ++i)
     {
         for (at += step; at >= 1.0; at -= 1.0)
@@ -537,7 +539,7 @@ void whileHeld(void *, float *out, uint32_t frames)
             music_deck::takeFrom(kPreview, to, 1u);
         }
         for (uint32_t c = 0; c < 2u; ++c)
-            out[i * 2u + c] = static_cast<float>(from[c] + (to[c] - from[c]) * at) / 32768.0f;
+            out[i * 2u + c] = static_cast<float>(from[c] + (to[c] - from[c]) * at) / 32768.0f * loud;
     }
 }
 } // namespace

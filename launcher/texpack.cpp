@@ -20,7 +20,10 @@
 #include <thread>
 
 #ifdef _WIN32
+#include <fcntl.h>
 #include <io.h>
+#include <share.h>
+#include <sys/stat.h>
 #else
 #include <fcntl.h>
 #include <unistd.h>
@@ -65,7 +68,16 @@ namespace toa::texpack
         File openWrite(const fs::path &path)
         {
 #ifdef _WIN32
-            return File(_wfopen(path.c_str(), L"wbx"));
+            // The UCRT's fopen has no "x" mode (it raises the invalid parameter handler, which ends the launcher):
+            // create the file with _O_EXCL and wrap the descriptor.
+            int fd = -1;
+            if (_wsopen_s(&fd, path.c_str(), _O_WRONLY | _O_CREAT | _O_EXCL | _O_BINARY | _O_NOINHERIT, _SH_DENYNO,
+                          _S_IREAD | _S_IWRITE) != 0)
+                return File();
+            std::FILE *file = _fdopen(fd, "wb");
+            if (!file)
+                _close(fd);
+            return File(file);
 #else
             const int fd = ::open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0644);
             if (fd < 0)
@@ -550,18 +562,52 @@ namespace toa::texpack
             return ext == ".png" || ext == ".dds";
         }
 
-        // A name from the zip for a message: printable ASCII only, at most 80 characters.
         std::string files(size_t n)
         {
             return std::to_string(n) + (n == 1 ? " file" : " files");
         }
 
+        // A name for a message, at most 80 characters: printable ASCII and well-formed UTF-8 letters (a folder named
+        // in Japanese or with accents reads as it is); control characters, text-direction marks and bytes that are no
+        // UTF-8 (a zip name) show as '?'.
         std::string shown(std::string_view raw)
         {
             std::string out;
-            for (const char ch : raw.substr(0, 80))
-                out += (ch >= 0x20 && ch < 0x7F) ? ch : '?';
-            if (raw.size() > 80)
+            size_t i = 0;
+            for (int count = 0; i < raw.size() && count < 80; ++count)
+            {
+                const unsigned char c = static_cast<unsigned char>(raw[i]);
+                if (c >= 0x20 && c < 0x7F)
+                {
+                    out += static_cast<char>(c);
+                    ++i;
+                    continue;
+                }
+                const size_t len = c >= 0xC2 && c <= 0xDF ? 2 : c >= 0xE0 && c <= 0xEF ? 3 : c >= 0xF0 && c <= 0xF4 ? 4 : 0;
+                bool ok = len != 0 && i + len <= raw.size();
+                uint32_t cp = ok ? c & (0xFFu >> (len + 1)) : 0;
+                for (size_t k = 1; ok && k < len; ++k)
+                {
+                    const unsigned char t = static_cast<unsigned char>(raw[i + k]);
+                    ok = (t & 0xC0) == 0x80;
+                    cp = (cp << 6) | (t & 0x3F);
+                }
+                static constexpr uint32_t kMin[5] = {0, 0, 0x80, 0x800, 0x10000};
+                ok = ok && cp >= kMin[len] && cp <= 0x10FFFF && !(cp >= 0xD800 && cp <= 0xDFFF) && cp >= 0xA0 &&
+                     !(cp >= 0x200B && cp <= 0x200F) && !(cp >= 0x202A && cp <= 0x202E) &&
+                     !(cp >= 0x2066 && cp <= 0x2069) && cp != 0xFEFF;
+                if (ok)
+                {
+                    out.append(raw.substr(i, len));
+                    i += len;
+                }
+                else
+                {
+                    out += '?';
+                    ++i;
+                }
+            }
+            if (i < raw.size())
                 out += "...";
             return out;
         }
@@ -677,14 +723,38 @@ namespace toa::texpack
             return 0;
         }
 
-        bool finish(Plan &plan, std::vector<std::vector<std::string>> &parts, const fs::path &texRoot, std::string &error)
+        // PCSX2 layout (a textures/<serial> folder as PCSX2 keeps it: replacements/ next to dumps/, which PCSX2 wrote and
+        // never loads, and loose files): only files below a "replacements" folder are imported, each under its path after
+        // the first "replacements" folder of that path; dumps/ is not entered; everything else counts as skipped.
+        // Index of the first folder (not the file name) of path named "replacements" in any letter case, or npos.
+        size_t replacementsAt(const std::vector<std::string> &path)
+        {
+            for (size_t k = 0; k + 1 < path.size(); ++k)
+                if (lower(path[k]) == "replacements")
+                    return k;
+            return std::string::npos;
+        }
+
+        // PCSX2 layout: drops a path outside any replacements folder (false) or cuts it to the part after the first one.
+        bool keepReplacement(std::vector<std::string> &path)
+        {
+            const size_t k = replacementsAt(path);
+            if (k == std::string::npos)
+                return false;
+            path = std::vector<std::string>(path.begin() + static_cast<std::ptrdiff_t>(k + 1), path.end()); // exact size held
+            return true;
+        }
+
+        // trimmed: the paths are already cut by keepReplacement (no shared prefix is stripped then).
+        bool finish(Plan &plan, std::vector<std::vector<std::string>> &parts, const fs::path &texRoot, std::string &error,
+                    bool trimmed = false)
         {
             if (plan.entries.empty())
             {
                 error = plan.zip ? "The zip has no .png or .dds files." : "The folder has no .png or .dds files.";
                 return false;
             }
-            const size_t strip = sharedPrefix(parts);
+            const size_t strip = trimmed ? 0 : sharedPrefix(parts);
             std::set<std::string> seen;
             const fs::path replacements = texRoot / "replacements";
             for (size_t i = 0; i < plan.entries.size(); ++i)
@@ -827,6 +897,19 @@ namespace toa::texpack
                 error = "The zip file cannot be read.";
                 return false;
             }
+            // PCSX2 layout when any name has a "replacements" folder: one pass over the names only (a damaged list ends
+            // it; the main loop below reports the damage).
+            bool pcsx2 = false;
+            for (size_t at = 0, k = 0; !pcsx2 && k < entries && at + 46 <= cd.size() && le32(&cd[at]) == 0x02014B50u; ++k)
+            {
+                const size_t len = le16(&cd[at] + 28);
+                if (at + 46 + len > cd.size())
+                    break;
+                std::string nm = "/" + lower(std::string(reinterpret_cast<const char *>(&cd[at] + 46), len));
+                std::replace(nm.begin(), nm.end(), '\\', '/');
+                pcsx2 = nm.find("/replacements/") != std::string::npos;
+                at += 46 + len + le16(&cd[at] + 30) + le16(&cd[at] + 32);
+            }
             std::vector<std::vector<std::string>> parts;
             size_t pos = 0;
             for (uint64_t n = 0; n < entries; ++n)
@@ -883,7 +966,7 @@ namespace toa::texpack
                 }
                 if (directory)
                     continue;
-                if (appleJunk(path))
+                if (appleJunk(path) || (pcsx2 && !keepReplacement(path)))
                 {
                     ++plan.skipped;
                     continue;
@@ -930,7 +1013,7 @@ namespace toa::texpack
                 if (!addTexture(plan, parts, std::move(entry), std::move(path), error))
                     return false;
             }
-            return finish(plan, parts, texRoot, error);
+            return finish(plan, parts, texRoot, error, pcsx2);
         }
 
         // ---- folder ---------------------------------------------------------------------------------------------
@@ -941,6 +1024,42 @@ namespace toa::texpack
                 if (c == child.end() || *c != *p)
                     return false;
             return true;
+        }
+
+        // PCSX2 layout of a picked folder: a real "replacements" folder (any letter case; links not followed) in it or at
+        // most 2 levels down (the picked folder is <serial>, textures or the folder above), dumps/ and __MACOSX not entered
+        // (as the walk). pickedName = the last part of the path as picked (before canonical: a link named replacements
+        // counts); a picked folder named replacements is not PCSX2 layout (its files are the pack). Own budget of
+        // kMaxLayoutScan entries (the walk's kMaxWalk stays as it was): over it = not PCSX2 layout.
+        constexpr size_t kMaxLayoutScan = 100000;
+        bool pcsx2Folder(const fs::path &root, const std::string &pickedName)
+        {
+            std::error_code ec;
+            if (lower(pickedName) == "replacements")
+                return false;
+            size_t seen = 0;
+            std::vector<fs::path> level{root};
+            for (int depth = 0; depth < 3 && !level.empty(); ++depth)
+            {
+                std::vector<fs::path> next;
+                for (const fs::path &dir : level)
+                    for (fs::directory_iterator d(dir, fs::directory_options::skip_permission_denied, ec), end; !ec && d != end;
+                         d.increment(ec))
+                    {
+                        if (++seen > kMaxLayoutScan)
+                            return false;
+                        std::error_code st;
+                        if (!fs::is_directory(d->symlink_status(st)) || st)
+                            continue;
+                        const std::string name = lower(utf8(d->path().filename()));
+                        if (name == "replacements")
+                            return true;
+                        if (depth < 2 && name != "dumps" && name != "__macosx")
+                            next.push_back(d->path());
+                    }
+                level = std::move(next);
+            }
+            return false;
         }
 
         bool scanFolder(Plan &plan, const fs::path &texRoot, std::string &error)
@@ -960,6 +1079,10 @@ namespace toa::texpack
             }
             std::vector<std::vector<std::string>> parts;
             size_t walked = 0;
+            fs::path picked = plan.source;
+            if (!picked.has_filename())
+                picked = picked.parent_path();
+            const bool pcsx2 = pcsx2Folder(root, utf8(picked.filename()));
             fs::recursive_directory_iterator it(root, fs::directory_options::skip_permission_denied, ec), end;
             if (ec)
             {
@@ -989,7 +1112,15 @@ namespace toa::texpack
                 const std::string name = utf8(it->path().filename());
                 if (fs::is_directory(st))
                 {
-                    if (lower(name) == "__macosx")
+                    std::string up;
+                    if (pcsx2 && lower(name) == "dumps")
+                    {
+                        up = "/" + lower(utf8(it->path().lexically_relative(root)));
+                        std::replace(up.begin(), up.end(), '\\', '/');
+                    }
+                    // PCSX2 layout: dumps/ outside any replacements folder holds PCSX2's own dumped pictures (often more
+                    // files than any pack): never entered
+                    if (lower(name) == "__macosx" || (!up.empty() && up.find("/replacements/") == std::string::npos))
                     {
                         ++plan.skipped;
                         it.disable_recursion_pending();
@@ -1008,6 +1139,11 @@ namespace toa::texpack
                     error = "The folder has a file name the game folder cannot take (" + shown(rel) + ").";
                     return false;
                 }
+                if (pcsx2 && !keepReplacement(path))
+                {
+                    ++plan.skipped;
+                    continue;
+                }
                 Entry entry;
                 entry.source = it->path();
                 entry.size = it->file_size(ec);
@@ -1019,7 +1155,7 @@ namespace toa::texpack
                 if (!addTexture(plan, parts, std::move(entry), std::move(path), error))
                     return false;
             }
-            return finish(plan, parts, texRoot, error);
+            return finish(plan, parts, texRoot, error, pcsx2);
         }
 
         // ---- copy -----------------------------------------------------------------------------------------------

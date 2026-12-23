@@ -18,6 +18,7 @@
 #include "../memcard.h"
 #include "../quiver.h"
 #include "../release.h"
+#include "../save_import.h"
 #include "../saves.h"
 #include "../texpack.h"
 #include "../util.h"
@@ -36,6 +37,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <clocale>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -70,9 +72,9 @@ namespace
 
     constexpr const char *kOverrides[] = {"TOA_ISO",          "PS2X_GS_SCALE",   "PS2X_PCSX2_VSYNC",
                                           "PS2X_ASPECT",      "PS2X_PCSX2_FXAA", "PS2X_PCSX2_ANISOTROPY",
-                                          "PS2X_SHOW_FPS",    "PS2X_GS_RENDERER", "PS2X_AUDIO_MUTE",
-                                          "PS2X_FAST_LOAD", "PS2X_SKIP_INTRO", "PS2X_SPU2_INTERP",
-                                          "PS2X_ADX_RESAMPLE", "PS2X_PAD1", "PS2X_FRAME_RATE",
+                                          "PS2X_SHOW_FPS",    "PS2X_GS_RENDERER", "PS2X_AUDIO_MUTE", "PS2X_AUDIO_VOL_MUSIC", "PS2X_AUDIO_VOL_EFFECTS", "PS2X_AUDIO_VOL_VOICE", "PS2X_AUDIO_VOL_MOVIE",
+                                          "PS2X_FAST_LOAD", "PS2X_SKIP_INTRO", "PS2X_EXTRA_ARTES", "PS2X_L2_SWITCH", "PS2X_SPU2_INTERP",
+                                          "PS2X_ADX_RESAMPLE", "PS2X_PAD1", "PS2X_FRAME_RATE", "PS2X_FIELD_60",
                                           "PS2X_NATIVE_FXAA", "PS2X_NATIVE_ANISOTROPY", "PS2X_PCSX2_TEXTURES",
                                           "PS2X_PCSX2_TEXTURE_PRECACHE", "PS2X_PCSX2_TEXTURE_DUMP",
                                           "PS2X_NATIVE_TEXTURE_PACK", "PS2X_WIDESCREEN", "TOA_KARMA"};
@@ -271,15 +273,41 @@ namespace
 
     // ---- Messages to the page -------------------------------------------------------------------------------------
 
+    // The page shows it when it cannot start (bridge.js).
+    void tellFault(const std::string &text)
+    {
+        Value message = Value::object();
+        message.set("fault", text);
+        const std::string script = "window.__toaDeliver(" + json::dump(message) + ")";
+        webkit_web_view_evaluate_javascript(g.webview, script.c_str(), static_cast<gssize>(script.size()), nullptr, nullptr,
+                                            nullptr, nullptr, nullptr);
+    }
+
+    void onDelivered(GObject *view, GAsyncResult *result, gpointer)
+    {
+        GError *problem = nullptr;
+        if (JSCValue *value = webkit_web_view_evaluate_javascript_finish(WEBKIT_WEB_VIEW(view), result, &problem))
+            g_object_unref(value);
+        if (problem)
+        {
+            std::fprintf(stderr, "toa_launcher: message to the page failed: %s\n", problem->message);
+            tellFault(problem->message);
+        }
+        g_clear_error(&problem);
+    }
+
     // The shim in the page (kShim) hands the object to bridge.js as event.data, like PostWebMessageAsJson.
-    // The shim in the page (kShim) hands the object to bridge.js as event.data, like PostWebMessageAsJson.
+    // A message that does not arrive leaves a line on stderr (only its start: the id or the event name).
     void postToPage(const std::string &message)
     {
         if (!g.webview || !g.pageLoaded)
+        {
+            std::fprintf(stderr, "toa_launcher: message to the page dropped, no page yet: %.32s\n", message.c_str());
             return;
+        }
         const std::string script = "window.__toaDeliver(" + message + ")";
         webkit_web_view_evaluate_javascript(g.webview, script.c_str(), static_cast<gssize>(script.size()), nullptr, nullptr,
-                                            nullptr, nullptr, nullptr);
+                                            nullptr, onDelivered, nullptr);
     }
 
     void reply(double id, Value result)
@@ -1150,7 +1178,13 @@ namespace
 
     using Command = void (*)(double id, const Value &args);
 
-    void cmdInit(double id, const Value &) { reply(id, initJson()); }
+    void cmdInit(double id, const Value &)
+    {
+        const gint64 start = g_get_monotonic_time();
+        Value init = initJson();
+        std::fprintf(stderr, "toa_launcher: start data ready in %d ms\n", static_cast<int>((g_get_monotonic_time() - start) / 1000));
+        reply(id, std::move(init));
+    }
 
     // toa.ini's settings again (the game's settings panel writes it while the launcher is open, overlay-1212).
     void cmdSettings(double id, const Value &)
@@ -1403,6 +1437,7 @@ namespace
             result.set("system", Value::object().set("exists", system.exists).set("bytes", system.size).set("modified", system.modifiedMs));
         }
         result.set("parked", std::move(parked));
+        const std::string autosave = saveimport::autosaveFile(folder, release()); // the game's lists mark the same save
         for (const fs::path &path : slots)
         {
             const std::string name = utf8(path.filename());
@@ -1410,6 +1445,8 @@ namespace
             Value item = Value::object();
             item.set("slot", static_cast<int>(std::strtol(name.substr(5, 3).c_str(), nullptr, 10)));
             item.set("file", name).set("bytes", info.size).set("modified", info.modifiedMs);
+            if (name == autosave)
+                item.set("autosave", true);
             fs::path picture = path;
             picture.replace_extension(".png");
             item.set("thumb", fileInfo(picture).size > 0u);
@@ -1544,6 +1581,72 @@ namespace
             if (!saves::swapSystem(g.exeDir, release().serial, file, kept, error))
                 return Value();
             return Value::object().set("used", file).set("kept", kept);
+        });
+    }
+
+    std::optional<fs::path> pickSaves(bool folder)
+    {
+        GtkFileChooserNative *dialog = gtk_file_chooser_native_new(
+            folder ? "Import PCSX2 saves: choose a folder card or a save folder" : "Import PCSX2 saves: choose a memory card or a .psu save",
+            g.window, folder ? GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER : GTK_FILE_CHOOSER_ACTION_OPEN, "_Open", "_Cancel");
+        GtkFileChooser *chooser = GTK_FILE_CHOOSER(dialog);
+        gtk_file_chooser_set_current_folder(chooser, g_get_home_dir()); // not the Recent list
+        if (!folder)
+        {
+            GtkFileFilter *filter = gtk_file_filter_new();
+            gtk_file_filter_set_name(filter, "PS2 saves (.ps2, .psu)");
+            gtk_file_filter_add_pattern(filter, "*.[pP][sS]2");
+            gtk_file_filter_add_pattern(filter, "*.[pP][sS][uU]");
+            gtk_file_chooser_add_filter(chooser, filter);
+        }
+        std::optional<fs::path> result;
+        if (gtk_native_dialog_run(GTK_NATIVE_DIALOG(dialog)) == GTK_RESPONSE_ACCEPT)
+            if (gchar *file = gtk_file_chooser_get_filename(chooser))
+            {
+                result = fs::path(file);
+                g_free(file);
+            }
+        g_object_unref(dialog);
+        return result;
+    }
+
+    // Saves > Import PCSX2 saves (save_import.h): the picked path stays here, so the page never names one.
+    void cmdImportSaves(double id, const Value &args)
+    {
+        if (const std::string locked = savesLocked(); !locked.empty())
+        {
+            fail(id, locked);
+            return;
+        }
+        if (effectiveSaveFormat(config::load(iniPath())) == "card")
+        {
+            fail(id, "Importing needs one file per save ([Game] SaveFormat = toasave).");
+            return;
+        }
+        const bool folder = args["kind"].string() == "folder";
+        const auto path = pickSaves(folder);
+        if (!path)
+        {
+            reply(id, Value::object().set("cancelled", true));
+            return;
+        }
+        // the game may have been started while the dialog was open
+        if (const std::string locked = savesLocked(); !locked.empty())
+        {
+            fail(id, locked);
+            return;
+        }
+        runJob(id, [source = *path](std::string &error) -> Value
+        {
+            saveimport::Result result;
+            if (!saveimport::run(source, g.exeDir, release(), result, error))
+                return Value();
+            Value items = Value::array();
+            for (const saveimport::Item &item : result.items)
+                items.push(Value::object().set("name", item.name).set("status", item.status).set("from", item.from).set("to", item.to)
+                               .set("place", item.place).set("reason", item.reason));
+            return Value::object().set("source", utf8(source.filename())).set("items", std::move(items)).set("others", result.others)
+                .set("cardInFolder", result.cardInFolder).set("backup", result.backup);
         });
     }
 
@@ -2045,7 +2148,7 @@ namespace
         {"init", cmdInit},         {"settings", cmdSettings},         {"saveSettings", cmdSaveSettings}, {"savePad", cmdSavePad},       {"chooseIso", cmdChooseIso},
         {"disc", cmdDisc},         {"play", cmdPlay},                 {"stop", cmdStop}, {"game", cmdGame},             {"saves", cmdSaves},
         {"backup", cmdBackup},     {"formatCard", cmdFormatCard}, {"restore", cmdRestore},
-        {"open", cmdOpen},         {"thumb", cmdThumb},               {"swapSystem", cmdSwapSystem}, {"shortcut", cmdShortcut},
+        {"open", cmdOpen},         {"thumb", cmdThumb},               {"swapSystem", cmdSwapSystem}, {"importSaves", cmdImportSaves}, {"shortcut", cmdShortcut},
         {"cacheInfo", cmdCacheInfo}, {"texPackInfo", cmdTexPackInfo}, {"cheats", cmdCheats}, {"texImportPick", cmdTexImportPick}, {"texImportRun", cmdTexImportRun}, {"texImportCancel", cmdTexImportCancel}, {"texImportProgress", cmdTexImportProgress}, {"texImportDiscard", cmdTexImportDiscard}, {"clearCache", cmdClearCache},   {"keepOpen", cmdKeepOpen},     {"quit", cmdQuit},
         {"ready", cmdReady},
     };
@@ -2194,10 +2297,17 @@ namespace
     {
         const char *page = g.webview ? webkit_web_view_get_uri(g.webview) : nullptr;
         if (!page || !g_str_has_prefix(page, "toa-app://app/"))
+        {
+            std::fprintf(stderr, "toa_launcher: message ignored, not from the launcher's page\n");
             return;
+        }
         JSCValue *value = webkit_javascript_result_get_js_value(result);
         if (!value || !jsc_value_is_string(value))
+        {
+            std::fprintf(stderr, "toa_launcher: message ignored, not a text\n");
             return;
+        }
+        g.pageLoaded = true; // the page is there and waits for the reply, also when LOAD_FINISHED comes later (issue 16)
         gchar *text = jsc_value_to_string(value);
         if (text)
             onMessage(text);
@@ -2298,6 +2408,7 @@ namespace
             quitApp();
             return;
         }
+        std::fprintf(stderr, "toa_launcher: %s, %s\n", kVersion, webkitVersion().c_str());
         WebKitWebContext *context = webkit_web_context_new_ephemeral();
         webkit_web_context_register_uri_scheme(context, kScheme, onSchemeRequest, nullptr, nullptr);
         WebKitSecurityManager *security = webkit_web_context_get_security_manager(context);
@@ -2476,6 +2587,8 @@ int main(int argc, char *argv[])
             g_error_free(problem);
         return 1;
     }
+    // GTK has set the user's locale by now. Its dialogs keep the language; numbers are read and written with a '.'.
+    setlocale(LC_NUMERIC, "C");
     if (!g_application_get_is_remote(G_APPLICATION(g_app)))
     {
         // One launcher per data root (two would write toa.ini and the saves together), also without a session bus.

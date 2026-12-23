@@ -31,4 +31,11 @@ namespace ps2_host_input
     // menu has the input.
     using ButtonSource = uint16_t (*)(uint64_t fieldTick);
     void setButtonSource(ButtonSource source);
+
+    // Player 1's buttons as the game will get them (cutscene-skip-1214): called on every poll of that pad, from the IOP's
+    // thread, after every other source, with the PadButton bits the player presses now (keyboard, pads, the pad script,
+    // the ButtonSource); returns the bits the game gets. Called while the in-game menu has the input too (with what the
+    // game gets then), so a filter sees every poll. nullptr = none.
+    using ButtonFilter = uint16_t (*)(uint16_t buttons);
+    void setButtonFilter(ButtonFilter filter);
 }

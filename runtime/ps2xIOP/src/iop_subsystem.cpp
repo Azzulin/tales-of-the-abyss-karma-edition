@@ -54,6 +54,7 @@ namespace ps2x::iop
     namespace
     {
         std::atomic<uint64_t> g_eeJoinSpinNs{0u}; // IopSubsystem::eeJoinSpinNs()
+        std::atomic<bool> g_inlineBatches{false}; // IopSubsystem::setInlineBatches
         std::atomic<uint64_t> g_eeJoinWaitNs{0u}; // IopSubsystem::eeJoinWaitNs(): the whole wait, spin and sleeps
     }
     namespace
@@ -398,7 +399,7 @@ namespace ps2x::iop
             // deferred and drained at the same join), so the IOP meets the EE at the same EE times either way; only the
             // thread differs. The worker sleeps meanwhile.
             const IopWaitPolicy &policy = iopWaitPolicy();
-            if (policy.inlineAlways)
+            if (policy.inlineAlways || g_inlineBatches.load(std::memory_order_relaxed))
             {
                 // PS2X_IOP_INLINE_BATCH=2: the batch the worker would run, run here: same cycles, effects deferred and
                 // drained at the next join as in the threaded mode, so the emulation is the same; no handover.
@@ -676,6 +677,7 @@ namespace ps2x::iop
 
     IopSubsystem *IopSubsystem::current() noexcept { return g_currentSubsystem.load(std::memory_order_acquire); }
     uint64_t IopSubsystem::eeJoinSpinNs() noexcept { return g_eeJoinSpinNs.load(std::memory_order_relaxed); }
+    void IopSubsystem::setInlineBatches(bool on) noexcept { g_inlineBatches.store(on, std::memory_order_relaxed); }
     uint64_t IopSubsystem::eeJoinWaitNs() noexcept { return g_eeJoinWaitNs.load(std::memory_order_relaxed); }
 
     IopSubsystem::IopSubsystem(IopHost &host)

@@ -73,6 +73,18 @@
 
 namespace ps2x::toasave
 {
+    // A path as UTF-8 text, for logs and notes. path::string() converts to the Windows code page there and throws on
+    // a name that page cannot hold (a save folder under a non-ASCII user name, a stray file in it).
+    inline std::string pathText(const std::filesystem::path &path)
+    {
+        const std::u8string text = path.u8string();
+        return std::string(reinterpret_cast<const char *>(text.data()), text.size());
+    }
+    inline bool asciiName(std::string_view name)
+    {
+        return std::all_of(name.begin(), name.end(), [](char c) { return static_cast<unsigned char>(c) < 0x80u; });
+    }
+
     inline constexpr std::string_view kGameCode = TOA_S("SLUS-21386");
     inline constexpr std::string_view kSlotPrefix = TOA_S("BASLUS-21386_TOA_");
     inline constexpr std::string_view kSystemDir = TOA_S("BASLUS-21386_TOASYS");
@@ -101,6 +113,10 @@ namespace ps2x::toasave
     inline constexpr uint16_t kVersion = 1u;
     inline constexpr uint32_t kEntryData = 1u;
     inline constexpr uint32_t kNoSlot = 0xFFFFFFFFu;
+    inline constexpr uint32_t kGameSlots = 50u; // the saves the game lists (sub_002E08E0 sets the count, the same in both releases), numbered from 0 in the directory names
+    // The number the game's autosave writes to (autosave_card.h kSlot, the last row of the Load list). It stays off while a save of the
+    // player's is there, so an import leaves it free. The Japanese release has no autosave.
+    inline constexpr uint32_t kAutosaveSlot = kGameCode.substr(0, 4) == "SLUS" ? kGameSlots - 1u : kNoSlot;
     inline constexpr uint64_t kMaxFile = 32ull << 20; // a card holds 8 MB; anything larger is not a save file
 
     inline bool enabled()
@@ -352,15 +368,34 @@ namespace ps2x::toasave
         return file.compare(0, 5, "save-") == 0 ? uint32_t(std::stoul(file.substr(5, 3))) : kNoSlot;
     }
 
+    // The directory name of the lowest free number, the autosave's only when no other one is free; empty: all are taken.
+    // taken(file name): that save file, or what is left of one, is there.
+    template <typename Taken>
+    std::string freeSlotName(const Taken &taken)
+    {
+        for (const bool autosave : {false, true})
+            for (uint32_t n = 0u; n < kGameSlots; ++n)
+            {
+                char number[12];
+                std::snprintf(number, sizeof(number), "%03u", n);
+                const std::string name = std::string(kSlotPrefix) + number;
+                if ((n == kAutosaveSlot) == autosave && !taken(fileNameFor(name)))
+                    return name;
+            }
+        return {};
+    }
+
     // ---- reading a card image ------------------------------------------------------------------------------------
     class CardView
     {
     public:
-        CardView(const uint8_t *data, size_t size) : m_d(data), m_n(size) {}
+        // rawPage / pages: the game's card (8 MB with ECC) unless the launcher's import reads another size.
+        CardView(const uint8_t *data, size_t size, uint32_t rawPage = kRawPage, uint32_t pages = kPages)
+            : m_d(data), m_n(size), m_raw(rawPage), m_pages(pages) {}
 
         bool parse()
         {
-            if (m_n < kImageSize || std::memcmp(m_d, "Sony PS2 Memory Card Format ", 28) != 0)
+            if (m_n < uint64_t{m_raw} * m_pages || std::memcmp(m_d, "Sony PS2 Memory Card Format ", 28) != 0)
                 return false;
             const uint8_t *sb = m_d;
             if (rd16(sb + 0x28) != kPage || rd16(sb + 0x2A) != 2u || rd16(sb + 0x2C) != 16u)
@@ -373,7 +408,7 @@ namespace ps2x::toasave
             // alloc_end is relative to the allocation start on a 1.0 card (8135 of 8192 clusters) but an absolute end on the
             // 1.1.0.0 cards PCSX2 makes (8176 with alloc_offset 41), so it is only held to the card size; every cluster
             // index that is read is bounded by inRange() instead (an index past the file fails that one read).
-            if (m_clusters == 0u || m_clusters > kClusters || m_allocOffset >= m_clusters || m_allocEnd > m_clusters ||
+            if (m_clusters == 0u || m_clusters > m_pages / 2u || m_allocOffset >= m_clusters || m_allocEnd > m_clusters ||
                 !inRange(m_root))
                 return false;
             for (uint32_t i = 0; i < 32u; ++i)
@@ -386,7 +421,7 @@ namespace ps2x::toasave
 
         uint32_t root() const { return m_root; }
         uint32_t allocEnd() const { return m_allocEnd; }
-        const uint8_t *page(uint32_t p) const { return p < kPages ? m_d + size_t{p} * kRawPage : nullptr; }
+        const uint8_t *page(uint32_t p) const { return p < m_pages ? m_d + size_t{p} * m_raw : nullptr; }
         const uint8_t *half(uint32_t rel, uint32_t index) const { return page((rel + m_allocOffset) * 2u + index); }
 
         // A non-erased first page in backup block 2: mcman was in the middle of a block rewrite.
@@ -452,6 +487,17 @@ namespace ps2x::toasave
             return true;
         }
 
+        // What the console's card driver gives out: it fills a card up to whole thousands of clusters (8000 of the 8135 on
+        // an 8 MB card), the rest stays free for good. A game is told this number.
+        uint32_t freeClusters() const
+        {
+            const uint32_t usable = m_allocEnd / 1000u * 1000u;
+            uint32_t used = 0u, v = 0u;
+            for (uint32_t c = 0; inRange(c); ++c)
+                used += !fat(c, v) || (v & 0x80000000u) != 0u;
+            return usable > used ? usable - used : 0u;
+        }
+
     private:
         bool word(uint32_t cluster, uint32_t index, uint32_t &v) const
         {
@@ -469,6 +515,7 @@ namespace ps2x::toasave
 
         const uint8_t *m_d;
         size_t m_n;
+        uint32_t m_raw, m_pages;
         uint32_t m_clusters = 0u, m_allocOffset = 0u, m_allocEnd = 0u, m_root = 0u, m_backup2 = 0u;
         std::array<uint32_t, 32> m_ifc{};
     };
@@ -1361,7 +1408,7 @@ namespace ps2x::toasave
 #if defined(_WIN32)
         const int fd = _wopen(temporary.c_str(), _O_WRONLY | _O_CREAT | _O_TRUNC | _O_BINARY, _S_IREAD | _S_IWRITE);
         if (fd < 0)
-            return why = "create " + temporary.string() + ": " + errnoText(), false;
+            return why = "create " + pathText(temporary) + ": " + errnoText(), false;
         for (size_t at = 0; ok && at < bytes.size();)
         {
             const int done = _write(fd, bytes.data() + at, unsigned((std::min)(bytes.size() - at, size_t{1} << 30)));
@@ -1370,7 +1417,7 @@ namespace ps2x::toasave
         }
         ok = ok && _commit(fd) == 0;
         if (!ok)
-            why = "write " + temporary.string() + ": " + errnoText();
+            why = "write " + pathText(temporary) + ": " + errnoText();
         ok = _close(fd) == 0 && ok;
 #else
         int fd;
@@ -1378,7 +1425,7 @@ namespace ps2x::toasave
             fd = ::open(temporary.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
         while (fd < 0 && errno == EINTR);
         if (fd < 0)
-            return why = "create " + temporary.string() + ": " + errnoText(), false;
+            return why = "create " + pathText(temporary) + ": " + errnoText(), false;
         for (size_t at = 0; ok && at < bytes.size();)
         {
             const ssize_t done = ::write(fd, bytes.data() + at, bytes.size() - at);
@@ -1393,7 +1440,7 @@ namespace ps2x::toasave
         while (ok && synced != 0 && errno == EINTR);
         ok = ok && synced == 0;
         if (!ok)
-            why = "write " + temporary.string() + ": " + errnoText();
+            why = "write " + pathText(temporary) + ": " + errnoText();
         ok = ::close(fd) == 0 && ok;
 #endif
         std::error_code error;
@@ -1401,19 +1448,146 @@ namespace ps2x::toasave
         {
             std::filesystem::remove(temporary, error); // our own partial temp file
             if (why.empty())
-                why = "close " + temporary.string() + " failed";
+                why = "close " + pathText(temporary) + " failed";
             return false;
         }
         std::filesystem::rename(temporary, path, error);
         if (error)
         {
-            why = "rename " + temporary.string() + ": " + error.message();
+            why = "rename " + pathText(temporary) + ": " + error.message();
             std::filesystem::remove(temporary, error);
             return false;
         }
         syncFolder(path.parent_path());
         return true;
     }
+
+    // ---- the autosave's slot: whose save is in it -----------------------------------------------------------------
+    // The game writes the autosave to slot kAutosaveSlot and records in autosave.json (next to the saves) the hash of
+    // what it wrote: "sha256", and while a write is on its way also "next" with "pending": true. The slot's file is the
+    // autosave when its content hash is one of those; anything else (a save the player made there, an imported one) is
+    // the player's. The game (which save it may write over, the "Autosave" mark in its lists) and the launcher (the mark
+    // in its Saves page) both decide with autosaveOwns, so they always agree.
+    namespace autosave
+    {
+        inline constexpr const char *kNoteName = "autosave.json";
+
+        inline std::string hexOf(const std::array<uint8_t, 32> &digest)
+        {
+            static const char *digits = "0123456789abcdef";
+            std::string hex;
+            for (const uint8_t b : digest)
+            {
+                hex += digits[b >> 4];
+                hex += digits[b & 15u];
+            }
+            return hex;
+        }
+
+        // Of what a slot's file holds, without its time and its place on the card: both change when the same save is
+        // written again (the card puts a save at free clusters when an imported one has taken its own). Empty: not a
+        // whole save file.
+        inline std::string contentHash(const std::vector<uint8_t> &file)
+        {
+            Dir dir;
+            FileInfo info;
+            std::string why;
+            if (!decodeFile(file, dir, info, why))
+                return {};
+            Sha256 sha;
+            sha.update(file.data() + kHeaderSize, size_t(info.contentSize));
+            return hexOf(sha.finish());
+        }
+
+        struct Note
+        {
+            std::string sha256; // of what the slot file held after the last write; empty: none yet
+            bool pending = false;
+            std::string next; // pending: of the slot file that goes to the disk now
+        };
+
+        inline Note parseNote(const std::string &s)
+        {
+            const auto hash = [&s](std::string_view key) -> std::string
+            {
+                const size_t at = s.find(key);
+                const size_t from = at + key.size();
+                return at != std::string::npos && s.size() >= from + 64u && s.find('"', from) == from + 64u ? s.substr(from, 64u) : std::string();
+            };
+            Note note;
+            note.sha256 = hash("\"sha256\": \"");
+            note.next = hash("\"next\": \"");
+            note.pending = s.find("\"pending\": true") != std::string::npos;
+            return note;
+        }
+
+        inline bool owns(const Note &note, const std::string &hash)
+        {
+            return hash.size() == 64u && (hash == note.sha256 || (note.pending && hash == note.next));
+        }
+
+        inline std::filesystem::path slotPath(const std::filesystem::path &folder)
+        {
+            char name[32];
+            std::snprintf(name, sizeof name, "save-%03u.toasave", kAutosaveSlot);
+            return folder / name;
+        }
+
+        // True: the autosave slot's file in `folder` is the autosave. The answer is kept with the size and time of the
+        // slot file and of the note and a sum of the slot file; while none changes, the hash is not worked out again.
+        // Thread-safe. A release without an autosave slot never has one.
+        inline bool autosaveOwns(const std::filesystem::path &folder)
+        {
+            if constexpr (kAutosaveSlot == kNoSlot)
+                return (void)folder, false;
+            struct Stamp
+            {
+                uint64_t size = ~uint64_t{0};
+                std::filesystem::file_time_type time{};
+                bool operator==(const Stamp &o) const { return size == o.size && time == o.time; }
+            };
+            const auto stamp = [](const std::filesystem::path &path)
+            {
+                std::error_code error;
+                Stamp s;
+                const uint64_t size = std::filesystem::file_size(path, error);
+                if (error)
+                    return Stamp{};
+                const auto time = std::filesystem::last_write_time(path, error);
+                if (error)
+                    return Stamp{};
+                s.size = size;
+                s.time = time;
+                return s;
+            };
+            static std::mutex m;
+            static std::filesystem::path cachedFolder;
+            static Stamp cachedSlot, cachedNote;
+            static uint64_t cachedSum = 0u;
+            static bool cachedAnswer = false;
+            const std::filesystem::path slot = slotPath(folder), notePath = folder / kNoteName;
+            const Stamp slotStamp = stamp(slot), noteStamp = stamp(notePath);
+            std::lock_guard<std::mutex> guard(m);
+            if (slotStamp.size == ~uint64_t{0} || noteStamp.size == ~uint64_t{0})
+                return cachedFolder.clear(), false; // no slot file or no note: not ours
+            // The slot file is read every time (a player save of the same size and time would keep the stamp): only its
+            // cheap sum decides whether the note's hash is worked out again.
+            std::vector<uint8_t> file, text;
+            std::string why;
+            if (!readFile(slot, file, 8u << 20, why))
+                return cachedFolder.clear(), false;
+            uint64_t sum = 0xCBF29CE484222325ull; // FNV-1a
+            for (const uint8_t byte : file)
+                sum = (sum ^ byte) * 0x100000001B3ull;
+            if (folder == cachedFolder && slotStamp == cachedSlot && noteStamp == cachedNote && sum == cachedSum)
+                return cachedAnswer;
+            bool answer = false;
+            if (readFile(notePath, text, 64u * 1024u, why))
+                answer = owns(parseNote(std::string(text.begin(), text.end())), contentHash(file));
+            cachedFolder = folder, cachedSlot = slotStamp, cachedNote = noteStamp, cachedSum = sum, cachedAnswer = answer;
+            return answer;
+        }
+    } // namespace autosave
 
     // The slot's save-NNN.json in `folder` (PS2X_SAVE_JSON): written for a readable slot, removed otherwise. Display
     // only: a failure is logged and never changes the save.
@@ -1456,7 +1630,7 @@ namespace ps2x::toasave
         std::error_code error;
         std::filesystem::rename(from, to, error);
         if (error)
-            return why = "rename " + from.string() + ": " + error.message(), false;
+            return why = "rename " + pathText(from) + ": " + error.message(), false;
         syncFolder(to.parent_path());
         return true;
     }
@@ -1482,7 +1656,9 @@ namespace ps2x::toasave
         std::filesystem::directory_iterator it(folder, error), end;
         for (; !error && it != end; it.increment(error))
         {
-            const std::string name = it->path().filename().string();
+            const std::string name = pathText(it->path().filename());
+            if (!asciiName(name))
+                continue; // not a name this store writes (all ASCII), and not one to make a path from again
             std::error_code typeError;
             if (name.size() <= kExtension.size() || name.compare(name.size() - kExtension.size(), kExtension.size(), kExtension) != 0 ||
                 !it->is_regular_file(typeError))
@@ -1546,7 +1722,7 @@ namespace ps2x::toasave
     {
         std::error_code error;
         if (!std::filesystem::is_directory(folder, error))
-            return why = folder.string() + " does not exist", false;
+            return why = pathText(folder) + " does not exist", false;
         const std::vector<LoadedSlot> slots = loadSlots(folder, true);
         const std::vector<const LoadedSlot *> good = cardOrder(slots);
         std::vector<const Dir *> dirs;
@@ -1647,6 +1823,53 @@ namespace ps2x::toasave
     }
 
     // The store behind one card: builds its image, writes back what the game changed.
+    // What the caller says about a slot's file right before it goes to the disk.
+    enum class FileStep
+    {
+        Write,
+        Keep,  // the file on the disk stays, and these bytes are not offered again
+        Refuse // as a disk that refuses: the commit failed, the next one tries again
+    };
+
+    // A save that the card worker writes (iop_memcard.h finishCardSaveInBackground).
+    struct CardSave
+    {
+        bool failed = false; // the game's job did not end well: no file goes, and `keep` is not written at all
+        std::string keep;
+        std::function<FileStep(const std::string &file, const std::vector<uint8_t> &bytes)> beforeFile;
+        std::function<void()> late;                              // the disk refused, and a later commit wrote the files
+        std::function<void(bool written, bool waits)> after;     // waits: the disk refused, the next commit tries again
+    };
+
+    // The new content may take the place of the one in the file: no entry of it is broken, and every file of the old save is
+    // there, not empty (a save of one slot always has the same files) and, after a save job that failed, not cut short. An
+    // old one that is broken itself gives way to anything.
+    inline bool mayReplace(const Dir &old, const Dir &now, bool failed)
+    {
+        const auto broken = [](const Dir &d)
+        {
+            for (size_t i = 2; i < d.entries.size(); ++i)
+                if (const uint16_t mode = rd16(d.entries[i].raw.data()); (mode & kExists) && (mode & kDirectory))
+                    return true;
+            return false;
+        };
+        if (broken(old))
+            return true;
+        if (broken(now))
+            return false;
+        for (const Entry &was : old.entries)
+        {
+            if (!(was.flags & kEntryData))
+                continue;
+            const std::string name = entryName(was.raw.data());
+            const size_t least = failed ? was.data.size() : (std::min)(was.data.size(), size_t{1});
+            if (std::none_of(now.entries.begin(), now.entries.end(), [&](const Entry &e)
+                             { return (e.flags & kEntryData) && e.data.size() >= least && entryName(e.raw.data()) == name; }))
+                return false;
+        }
+        return true;
+    }
+
     class SaveStore
     {
     public:
@@ -1657,6 +1880,12 @@ namespace ps2x::toasave
             uint32_t skipped = 0u;  // directories that did not decode (kept as last written)
             bool unformatted = false;
             bool backupPending = false;
+            bool background = false; // in: on the card worker; no picture is asked from the game then
+            bool failed = false;     // in: the game's save job failed: a directory that is gone was deleted to be written again
+            std::string keep;        // in: this file stays as it is
+            std::function<FileStep(const std::string &file, const std::vector<uint8_t> &bytes)> beforeFile; // in
+            uint32_t kept = 0u;      // files that stay although the card holds something else now
+            uint32_t broken = 0u;    // ... of these, because the card's save is not whole (see mayReplace)
             std::string error;
         };
 
@@ -1729,13 +1958,22 @@ namespace ps2x::toasave
                 else
                     log("no room on the 8 MB card for %s: the game does not see it (the file is kept)", good[i]->file.c_str());
             }
-            log("%s: %zu save file%s on the card%s", m_folder.string().c_str(), placed, placed == 1u ? "" : "s",
+            log("%s: %zu save file%s on the card%s", pathText(m_folder).c_str(), placed, placed == 1u ? "" : "s",
                 slots.size() > placed ? " (others refused, see above)" : "");
             return std::move(built.image);
         }
 
+        // The next commit looks at this file's save again, also when the card still holds what was left out before.
+        void forgetRefused(const std::string &file)
+        {
+            if (const auto it = m_slots.find(file); it != m_slots.end())
+                it->second.refused.clear();
+        }
+
         bool commit(const uint8_t *image, size_t size, CommitInfo &info)
         {
+            m_background = info.background;
+            m_beforeFile = info.beforeFile;
             const Decoded card = decodeCard(image, size);
             info.backupPending = card.backupPending;
             if (!card.formatted)
@@ -1755,9 +1993,24 @@ namespace ps2x::toasave
                 Slot &slot = m_slots[file];
                 if (slot.onCard && slot.good && slot.payload == payload && slot.layout.samePlace(card.layouts[i]))
                     continue;
+                if (!slot.refused.empty() && slot.refused == payload)
+                    continue; // said once
+                if (file == info.keep || !mayFollow(slot, dir, info.failed))
+                {
+                    info.broken += file != info.keep;
+                    if (file != info.keep)
+                        log("%s: the card holds a broken save now: the file keeps the whole one", file.c_str());
+                    slot.refused = std::move(payload);
+                    ++info.kept;
+                    continue;
+                }
+                m_keptByCaller = false;
                 if (!writeSlot(file, dir, card.layouts[i], card.order[i], std::move(payload), slot, now, info.error))
                 {
-                    ok = false;
+                    if (m_keptByCaller)
+                        ++info.kept;
+                    else
+                        ok = false;
                     continue;
                 }
                 ++info.written;
@@ -1771,8 +2024,15 @@ namespace ps2x::toasave
             {
                 for (auto &[file, slot] : m_slots)
                 {
-                    if (!slot.onCard || present.count(file))
+                    if (!slot.onCard || present.count(file) || slot.missing)
                         continue;
+                    if (info.failed || file == info.keep)
+                    {
+                        log("%s: the save that was to take its place failed: the file stays", file.c_str());
+                        slot.missing = true;
+                        ++info.kept;
+                        continue;
+                    }
                     std::string why;
                     if (!renameDurable(m_folder / file, m_folder / (file + ".bak"), why))
                     {
@@ -1805,7 +2065,20 @@ namespace ps2x::toasave
             std::vector<uint8_t> bytes;
             std::vector<uint8_t> payload; // the directory's content
             Layout layout;                // where the card holds it
+            std::vector<uint8_t> refused; // what the card holds and the file must not get
+            bool missing = false;         // the card lost the directory in a save that failed, the file stays
         };
+
+        // (bytes are what the file holds)
+        bool mayFollow(const Slot &slot, const Dir &dir, bool failed) const
+        {
+            if (!slot.onDisk || !slot.good)
+                return true;
+            Dir old;
+            FileInfo info;
+            std::string why;
+            return !decodeFile(slot.bytes, old, info, why) || mayReplace(old, dir, failed);
+        }
 
         // A burst of commits (the game writes a save with several card commands) is one version: the .bak is taken
         // from the file as it was before the burst, not from an in-between state.
@@ -1826,7 +2099,7 @@ namespace ps2x::toasave
                 if (!renameDurable(main, aside, why))
                     return false;
                 log("%s did not check out and the game saved over it: the old file is kept as %s", file.c_str(),
-                    aside.filename().string().c_str());
+                    pathText(aside.filename()).c_str());
                 slot.onDisk = false;
             }
             else if (slot.onDisk && slot.good && (!slot.wroteThisRun || now - slot.lastWrite > kBurst))
@@ -1839,6 +2112,18 @@ namespace ps2x::toasave
             }
             const int64_t savedAt = static_cast<int64_t>(std::time(nullptr));
             std::vector<uint8_t> bytes = encodeFile(dir, where, order, savedAt);
+            const FileStep say = m_beforeFile ? m_beforeFile(file, bytes) : FileStep::Write;
+            if (say == FileStep::Keep)
+            {
+                m_keptByCaller = true;
+                slot.refused = std::move(payload);
+                return false;
+            }
+            if (say == FileStep::Refuse)
+            {
+                why = "the note of the autosave was not written";
+                return false;
+            }
             if (!writeAtomic(main, bytes, why))
                 return false;
             const char *pictureKind = writePicture(file, tookBackup);
@@ -1849,6 +2134,8 @@ namespace ps2x::toasave
             slot.bytes = std::move(bytes);
             slot.payload = std::move(payload);
             slot.layout = where;
+            slot.refused.clear();
+            slot.missing = false;
             return true;
         }
 
@@ -1869,7 +2156,7 @@ namespace ps2x::toasave
                     source = picture::source();
                 }
                 kind = "menu";
-                if (!source || !source(frame))
+                if (m_background || !source || !source(frame))
                     return nullptr;
             }
             if (frame.width == 0u || frame.height == 0u || frame.rgb.size() != size_t{frame.width} * frame.height * 3u)
@@ -1954,7 +2241,9 @@ namespace ps2x::toasave
             std::error_code error;
             for (std::filesystem::directory_iterator it(m_folder, error), end; !error && it != end; it.increment(error))
             {
-                const std::string name = it->path().filename().string();
+                const std::string name = pathText(it->path().filename());
+                if (!asciiName(name))
+                    continue;
                 if (name.size() <= kParkedExt.size() || name.compare(name.size() - kParkedExt.size(), kParkedExt.size(), kParkedExt) != 0 ||
                     name.compare(0, stem.size(), stem) != 0)
                     continue;
@@ -1976,7 +2265,7 @@ namespace ps2x::toasave
             std::snprintf(card, sizeof(card), "%04u-%02u-%02u %02u:%02u:%02u", unsigned(e[6] | e[7] << 8), unsigned(e[5]), unsigned(e[4]),
                           unsigned(e[3]), unsigned(e[2]), unsigned(e[1]));
             std::string text = "{\n  \"kind\": \"parked\",\n  \"directory\": \"" + dirName + "\",\n  \"source\": \"card\",\n  \"card\": \"" +
-                               m_import.filename().string() + "\",\n  \"card_entry_modified\": \"" + card +
+                               pathText(m_import.filename()) + "\",\n  \"card_entry_modified\": \"" + card +
                                "\",\n  \"parked_at\": \"" + isoTime(importedAt) + "\",\n  \"parked_at_unix\": " +
                                std::to_string(static_cast<long long>(importedAt)) + "\n}\n";
             std::string why;
@@ -1993,8 +2282,10 @@ namespace ps2x::toasave
             if (error || it == std::filesystem::directory_iterator())
                 return true; // missing or empty: nothing to lose
             const std::string stamp = std::to_string(static_cast<long long>(std::time(nullptr)));
-            const std::filesystem::path done = m_folder.parent_path() / (m_folder.filename().string() + ".pre-import-" + stamp);
-            const std::filesystem::path tmp = done.string() + ".tmp";
+            std::filesystem::path done = m_folder.parent_path() / m_folder.filename();
+            done += ".pre-import-" + stamp;
+            std::filesystem::path tmp = done;
+            tmp += ".tmp";
             std::filesystem::remove_all(tmp, error);
             std::filesystem::copy(m_folder, tmp, std::filesystem::copy_options::recursive, error);
             if (error)
@@ -2009,7 +2300,7 @@ namespace ps2x::toasave
                 why = "backup rename: " + error.message();
                 return false;
             }
-            log("import: savedata copied to %s before the first merge write", done.string().c_str());
+            log("import: savedata copied to %s before the first merge write", pathText(done).c_str());
             return true;
         }
 
@@ -2022,7 +2313,7 @@ namespace ps2x::toasave
             std::string why;
             if (!readFile(m_import, image, kImageSize, why) || image.size() != kImageSize)
             {
-                log("%s not imported (%s): the file is left as it is", m_import.string().c_str(),
+                log("%s not imported (%s): the file is left as it is", pathText(m_import).c_str(),
                     why.empty() ? "not an 8 MB card" : why.c_str());
                 return;
             }
@@ -2042,7 +2333,7 @@ namespace ps2x::toasave
             const Decoded card = decodeCard(image.data(), image.size());
             if (!card.formatted)
             {
-                log("%s is not a formatted card: nothing imported; the file is left as it is", m_import.string().c_str());
+                log("%s is not a formatted card: nothing imported; the file is left as it is", pathText(m_import).c_str());
                 return;
             }
             // the saves already in savedata (for "same content")
@@ -2134,19 +2425,12 @@ namespace ps2x::toasave
                     }
                     else
                     {
-                    std::string freeName;
-                    for (uint32_t n = 0u; n < 1000u && freeName.empty(); ++n)
-                    {
-                        char text[32];
-                        std::snprintf(text, sizeof(text), "%03u", n);
-                        const std::string candidate = fileNameFor(std::string(kSlotPrefix) + text);
-                        if (!slotTaken(m_folder, candidate, claimed))
-                            freeName = std::string(kSlotPrefix) + text;
-                    }
+                    const std::string freeName = freeSlotName([&](const std::string &f) { return slotTaken(m_folder, f, claimed); });
                     if (freeName.empty())
                     {
-                        log("import: %s (%s): no free slot: skipped", file.c_str(), name.c_str());
-                        ++skipped;
+                        // not counted as done: the card is checked again at the next start, when a number may be free
+                        log("import: %s (%s): all %u save numbers are taken: left on the card, the next start tries again", file.c_str(),
+                            name.c_str(), kGameSlots);
                         continue;
                     }
                     dir = renamedDir(std::move(dir), name, freeName);
@@ -2162,7 +2446,7 @@ namespace ps2x::toasave
                     std::filesystem::create_directories(m_folder, error);
                     if (error)
                     {
-                        log("import of %s failed (%s): the card file is left as it is", m_import.string().c_str(),
+                        log("import of %s failed (%s): the card file is left as it is", pathText(m_import).c_str(),
                             error.message().c_str());
                         return;
                     }
@@ -2173,7 +2457,7 @@ namespace ps2x::toasave
                     if (!backupFolder(why))
                     {
                         log("import of %s stopped (%s): savedata is unchanged, the next start tries again",
-                            m_import.string().c_str(), why.c_str());
+                            pathText(m_import).c_str(), why.c_str());
                         return;
                     }
                     backedUp = true;
@@ -2182,7 +2466,7 @@ namespace ps2x::toasave
                 if (!writeAtomic(m_folder / file, encodeFile(dir, where, card.order[i], savedAt), why))
                 {
                     log("import of %s failed at %s (%s): the card file is left as it is, and the next start tries again",
-                        m_import.string().c_str(), file.c_str(), why.c_str());
+                        pathText(m_import).c_str(), file.c_str(), why.c_str());
                     break; // no card marker; the lines of the directories that went in are written below
                 }
                 if (parkedCopy)
@@ -2198,7 +2482,7 @@ namespace ps2x::toasave
                     ++parkedCount;
             }
             for (const std::string &name : card.damaged)
-                log("%s on %s does not read back: not imported", name.c_str(), m_import.string().c_str());
+                log("%s on %s does not read back: not imported", name.c_str(), pathText(m_import).c_str());
             if (foldered)
                 syncFolder(m_folder);
             const bool all = (imported + skipped) == card.dirs.size();
@@ -2206,7 +2490,7 @@ namespace ps2x::toasave
             if (!text.empty() && text.back() != '\n')
                 text += '\n';
             if (all)
-                text += "sha256 " + sha + "\ncard " + m_import.filename().string() + "\ntime " +
+                text += "sha256 " + sha + "\ncard " + pathText(m_import.filename()) + "\ntime " +
                         std::to_string(static_cast<long long>(std::time(nullptr))) + "\nimported " + std::to_string(imported) +
                         " renamed " + std::to_string(renamed) + " skipped " + std::to_string(skipped) + "\n";
             text += newLines;
@@ -2221,11 +2505,14 @@ namespace ps2x::toasave
                     log("import marker not written (%s): the import is checked again at the next start", why.c_str());
             }
             log("merged %zu save director%s from %s (left unchanged) into %s, %zu renamed to a free slot, %zu kept aside (system data), %zu skipped", imported,
-                imported == 1u ? "y" : "ies", m_import.string().c_str(), m_folder.string().c_str(), renamed, parkedCount, skipped);
+                imported == 1u ? "y" : "ies", pathText(m_import).c_str(), pathText(m_folder).c_str(), renamed, parkedCount, skipped);
         }
 
         std::filesystem::path m_folder;
         std::filesystem::path m_import;
+        bool m_background = false; // the commit that runs is the card worker's
+        std::function<FileStep(const std::string &, const std::vector<uint8_t> &)> m_beforeFile; // CommitInfo::beforeFile of that commit
+        bool m_keptByCaller = false; // ... said Keep
         std::map<std::string, Slot> m_slots;
         bool m_json = jsonEnabled();
     };

@@ -14,7 +14,7 @@
 #include <unordered_map>
 
 #include "battle_files.h"
-#include "side_quests.h"
+#include "quest_journal.h"
 
 namespace toa::story_index
 {
@@ -414,7 +414,7 @@ constexpr uint32_t kFirstQuestFlag = 100u;
 
 void sideEvents(const std::map<int32_t, Script> &scripts, Index &index)
 {
-    const std::vector<side_quests::Text> &rows = side_quests::table();
+    const std::vector<quest_journal::Text> &rows = quest_journal::table();
     struct Found
     {
         Event event;
@@ -650,7 +650,7 @@ void make(const std::vector<std::string> &names, Index &index)
 uint32_t tableMark() // changes with the side quests' table
 {
     uint32_t h = 2166136261u;
-    for (const side_quests::Text &t : side_quests::table())
+    for (const quest_journal::Text &t : quest_journal::table())
         for (uint32_t v : {t.function, t.a, t.b})
             h = (h ^ v) * 16777619u;
     return h;

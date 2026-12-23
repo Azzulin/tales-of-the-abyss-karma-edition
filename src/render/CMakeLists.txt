@@ -30,6 +30,7 @@ set(toa_render_fxaa_spirv ON) # gs_fxaa_cs_spirv.h exists (the same rule)
 set(toa_render_texels_mean_spirv ON) # gs_texels_mean_cs_spirv.h exists (the same rule)
 set(toa_render_sharp_spirv ON) # gs_sharp_cs_spirv.h exists (the same rule)
 set(toa_render_warp_near_spirv ON) # gs_warp_near_spirv.h exists (the same rule)
+set(toa_render_a4k_spirv ON) # gs_anime4k_cs_spirv.h exists (the same rule)
 if(NOT CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_HOST_WIN32)
     if(APPLE AND EXISTS "${TOA_RENDER_PREBUILT_SHADERS}/gs_draw_vs_spirv.h" )
         set(toa_render_prebuilt ON)
@@ -47,6 +48,10 @@ if(NOT CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_HOST_WIN32)
         if(NOT EXISTS "${TOA_RENDER_PREBUILT_SHADERS}/gs_fxaa_cs_spirv.h")
             set(toa_render_fxaa_spirv OFF)
             message(STATUS "toa_render: ${TOA_RENDER_PREBUILT_SHADERS} lacks gs_fxaa_cs_spirv.h; PS2X_NATIVE_FXAA is left out (refresh the prebuilt dir)")
+        endif()
+        if(NOT EXISTS "${TOA_RENDER_PREBUILT_SHADERS}/gs_anime4k_cs_spirv.h")
+            set(toa_render_a4k_spirv OFF)
+            message(STATUS "toa_render: ${TOA_RENDER_PREBUILT_SHADERS} lacks gs_anime4k_cs_spirv.h; PS2X_MOVIE_UPSCALE is left out (refresh the prebuilt dir)")
         endif()
         if(NOT EXISTS "${TOA_RENDER_PREBUILT_SHADERS}/gs_sharp_cs_spirv.h")
             set(toa_render_sharp_spirv OFF)
@@ -174,6 +179,10 @@ toa_render_shader(gs_sharp_cs_spirv cs_6_0 cs_sharp kGsSharpCsSpirv -spirv -fspv
 # PS2X_NATIVE_PRESENT_SHARP_FAST (on by default): gs_sharp.hlsl with -DSHARP_F16 (an unclamped float16 picture for the blit to
 # magnify).
 toa_render_shader(gs_sharp_f16_cs_spirv cs_6_0 cs_sharp kGsSharpF16CsSpirv -spirv -fspv-target-env=vulkan1.3 -DSHARP_F16=1)
+# anime4k/gs_anime4k.hlsl: Anime4K mode A on the movies (PS2X_MOVIE_UPSCALE, Vulkan only; port of bloc97/Anime4K, MIT,
+# anime4k/LICENSE).
+set(shader "${CMAKE_CURRENT_SOURCE_DIR}/anime4k/gs_anime4k.hlsl")
+toa_render_shader(gs_anime4k_cs_spirv cs_6_0 cs_anime4k kGsAnime4kCsSpirv -spirv -fspv-target-env=vulkan1.3)
 
 # gs_esrgan.hlsl: the item picture's network (PS2X_NATIVE_TEX_UPSCALE=esrgan, Vulkan compute on the upscale worker; not on macOS).
 # SPIR-V 1.3 (vulkan1.1): its own device asks for Vulkan 1.1 only.
@@ -208,6 +217,9 @@ if(NOT toa_render_warp_near_spirv)
 endif()
 if(NOT toa_render_fxaa_spirv)
     target_compile_definitions(toa_render PRIVATE TOA_RENDER_NO_FXAA_SPIRV=1)
+endif()
+if(NOT toa_render_a4k_spirv)
+    target_compile_definitions(toa_render PRIVATE TOA_RENDER_NO_A4K_SPIRV=1)
 endif()
 if(NOT toa_render_sharp_spirv)
     target_compile_definitions(toa_render PUBLIC TOA_RENDER_NO_SHARP_SPIRV=1) # main.cpp: no Sharp default without the shader

@@ -13,7 +13,7 @@ Since 2026-12-21, asked for by the owner: Luke accepts that he is a replica, and
 - **Texts** are the port's, in English as the game's, without voices (many of the game's side quests have none).
 - **Light**: the arte's two waves join the scenes, drawn by the port (`battle_roster::showLight`) while script variable 0xF00 is 1 (gather) or 2 (open).
 - **Inside the link**: the two stand 20,000 under the map, where nothing else is drawn.
-- **Journal and marks**: `Finder::mirror` in `src/side_quests.cpp`; `about` is the short description under the title.
+- **Journal and marks**: `Finder::mirror` in `src/quest_journal.cpp`; `about` is the short description under the title.
 - Tests: `TOA_RESONANCE=1` gives the arte without the quest (also for `tools/battle_stress.py`), `0` turns it off. `!poke8 6D2A48 N`: 1 begun, 3 learned.
 
 Checked on 2026-12-21, from the owner's save at 3031080: both parts played in one run through the pad FIFO, from the sword to the notice, then control back;

@@ -38,6 +38,8 @@ public:
     // Any thread: the host overlays drawn over the GS image (top: message box with background rgba and fade; bottom:
     // the FPS line). Empty = none.
     static void SetOsd(const char *top, uint32_t topRgba, float topAlpha, const char *bottom);
+    // Any thread: the save icon on or off (nothing when the library has no pcsx2gs_set_save_icon).
+    static void SetSaveIcon(bool on);
     // Any thread: the in-game menu (pcsx2gs_api.h set_menu: draw is a Pcsx2GsMenuFn, NULL hides it) and its input
     // (a Pcsx2GsMenuInput).
     static void SetMenu(void *draw, void *user);

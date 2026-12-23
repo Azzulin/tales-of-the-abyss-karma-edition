@@ -82,7 +82,11 @@ namespace toa::interp
                 return m_spacing;
             }
             const double hz = env > 0.0 ? env : displayHz;
-            m_displayHz = hz >= 20.0 && hz <= 1000.0 && (periodMs > 0.0 || presentsWait) ? hz : 0.0;
+            // hz-over-1218 B2: with FollowDisplayWhenUnlocked (the native renderer's warp path) unlocked (period 0) follows the display
+            // when its rate is known: the in-between slots get the display's spacing, as at Auto; without it every slot sat at "now" and
+            // the late-show rule dropped them all (60/s on a 144 Hz panel). A frame rate (period > 0), FIFO and the PCSX2 GS path (no
+            // flag) are unchanged; an unknown display rate (0) keeps the old unlocked spacing of 0.
+            m_displayHz = hz >= 20.0 && hz <= 1000.0 && (periodMs > 0.0 || presentsWait || m_unlockedFollowsDisplay) ? hz : 0.0;
             m_base = std::max(periodMs, m_displayHz > 0.0 ? 1000.0 / m_displayHz : 0.0);
             if (m_widened > 0.0 && nowMs - m_lastBlock > m_holdMs)
             {
@@ -129,7 +133,28 @@ namespace toa::interp
         void Refused(Refusal why) { ++m_win.refused[why]; }
 
         // A state load or a restart of the interpolator: no measured times, no widening, a new log window.
-        void Reset() { *this = PresentBudget{}; }
+        void Reset()
+        {
+            const bool follow = m_unlockedFollowsDisplay;
+            *this = PresentBudget{};
+            m_unlockedFollowsDisplay = follow;
+        }
+
+        // hz-over-1218 B2: see Spacing (set once by the native renderer).
+        void FollowDisplayWhenUnlocked(bool on) { m_unlockedFollowsDisplay = on; }
+
+        // hz-over-1218: the frame rate changed at run time (the settings panel): a widening the guard built up for the old rate
+        // ends now instead of after its hold (2-32 s).
+        void EndWidening(double nowMs)
+        {
+            if (m_widened > 0.0)
+            {
+                m_win.widenedMs += std::max(nowMs - std::max(m_widenedAt, m_winStart), 0.0);
+                m_widened = 0.0;
+                m_narrowedAt = nowMs;
+            }
+            m_holdMs = kHoldMs;
+        }
 
         // One line per 10 s (tag: "native" or "pcsx2"); passEmaMs = the caller's pass cost (send + present call).
         void MaybeLog(const char *tag, double nowMs, double passEmaMs)
@@ -167,6 +192,7 @@ namespace toa::interp
         double m_winStart = -1.0;
         double m_displayHz = 0.0, m_base = 0.0, m_spacing = 0.0;
         double m_sendEma = 0.0, m_callEma = 0.0, m_gapEma = 0.0, m_lastDone = -1.0;
+        bool m_unlockedFollowsDisplay = false;
         double m_widened = 0.0, m_widenedAt = -1.0, m_lastBlock = -1.0, m_narrowedAt = -1.0, m_holdMs = kHoldMs;
     };
 } // namespace toa::interp

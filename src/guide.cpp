@@ -346,7 +346,7 @@ void sides(View &v, uint32_t scene, bool world, float x, float z)
     static uint32_t frames = 0u;
     if (frames++ % 30u == 0u)
     {
-        side_quests::State state;
+        quest_journal::State state;
         state.step = storyStep();
         state.map = static_cast<int32_t>(r32(kMap));
         const uint32_t G = r32(kGamePtr), variables = r32(kVariables);
@@ -357,9 +357,9 @@ void sides(View &v, uint32_t scene, bool world, float x, float z)
             state.titles.push_back(r32(G + 0x690u + c * 0x350u + 0x14u));
         state.recipes = r32(G + 0x2110u);
         state.items.assign(g_rdram + ((G + 0x3DFu) & PS2_RAM_MASK), g_rdram + ((G + 0x3DFu) & PS2_RAM_MASK) + 632u);
-        side_quests::update(state);
+        quest_journal::update(state);
     }
-    v.sides = side_quests::get();
+    v.sides = quest_journal::get();
     if (!v.sides || (!world && !pointer(scene)))
         return;
     const int32_t map = story_index::worldScript(static_cast<int32_t>(r32(kMap)));
@@ -371,10 +371,10 @@ void sides(View &v, uint32_t scene, bool world, float x, float z)
     const bool looked = since == 60u;
     for (size_t i = 0; i < v.sides->size(); ++i)
     {
-        const side_quests::Quest &q = (*v.sides)[i];
-        if (q.status != side_quests::Status::Open)
+        const quest_journal::Quest &q = (*v.sides)[i];
+        if (q.status != quest_journal::Status::Open)
             continue;
-        for (const side_quests::Where &w : q.where)
+        for (const quest_journal::Where &w : q.where)
         {
             if (w.map != map || w.trigger == story_index::Arrival)
                 continue;
@@ -394,7 +394,7 @@ void sides(View &v, uint32_t scene, bool world, float x, float z)
 // The places with open side quests inside, for the maps of the world: the way in is the world map's own.
 void towns(View &v)
 {
-    static std::shared_ptr<const side_quests::List> made;
+    static std::shared_ptr<const quest_journal::List> made;
     static int32_t madeOn = -1;
     static std::vector<View::Town> kept;
     const story_index::Index *index = story_index::get();
@@ -404,10 +404,10 @@ void towns(View &v)
         made = v.sides, madeOn = map;
         kept.clear();
         const uint32_t step = storyStep();
-        std::map<std::string, std::set<const side_quests::Quest *>> open; // by area
-        for (const side_quests::Quest &q : *v.sides)
-            if (q.status == side_quests::Status::Open)
-                for (const side_quests::Where &w : q.where)
+        std::map<std::string, std::set<const quest_journal::Quest *>> open; // by area
+        for (const quest_journal::Quest &q : *v.sides)
+            if (q.status == quest_journal::Status::Open)
+                for (const quest_journal::Where &w : q.where)
                     if (w.map >= 0 && w.map < static_cast<int32_t>(index->areas.size()))
                         open[index->areas[w.map]].insert(&q);
         for (const story_index::Exit &e : index->exits)

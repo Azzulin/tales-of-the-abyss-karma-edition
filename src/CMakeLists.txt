@@ -97,10 +97,17 @@ if(NOT EXISTS "${TOA_GENERATED_DIR}/ee_native/ee_native_gen.inc")
     message(FATAL_ERROR "generated/ee_native/ee_native_gen.inc is missing: run build.bat (or tools/generate.sh) "
                         "again; it writes generated/ from your disc")
 endif()
-add_executable(toa main.cpp elf_digest.cpp overlays.cpp hle.cpp status.cpp ee_native.cpp se_bank_guard.cpp save_thumb.cpp se_bank_ready.cpp wm_music.cpp fast_load.cpp title_scene.cpp battle_panels.cpp battle_free_run.cpp battle_general.cpp battle_guest.cpp extended_ram.cpp battle_files.cpp battle_roster.cpp script_events.cpp mirror_quest.cpp asch_story.cpp legretta_story.cpp story_memory.cpp music_deck.cpp music_source.cpp music_player.cpp story_index.cpp side_quests.cpp guide.cpp achievements.cpp ram_guard.cpp undub_talk.cpp state_image.cpp skip_intro.cpp field60.cpp cheats.cpp cpu_check.cpp
+add_executable(toa main.cpp elf_digest.cpp overlays.cpp hle.cpp status.cpp ee_native.cpp se_bank_guard.cpp save_thumb.cpp se_bank_ready.cpp wm_music.cpp cutscene_skip.cpp fast_load.cpp save_commit.cpp autosave.cpp autosave_card.cpp title_labels.cpp ng_plus.cpp title_menu.cpp undub_talk.cpp state_image.cpp skip_intro.cpp field60.cpp cheats.cpp mult_cheats.cpp cpu_check.cpp
+    # Karma Edition
+    title_scene.cpp battle_panels.cpp battle_free_run.cpp battle_general.cpp battle_guest.cpp extended_ram.cpp battle_files.cpp battle_roster.cpp script_events.cpp mirror_quest.cpp asch_story.cpp legretta_story.cpp story_memory.cpp music_deck.cpp music_source.cpp music_player.cpp story_index.cpp quest_journal.cpp guide.cpp achievements.cpp ram_guard.cpp
     overlay/port_overlay.cpp overlay/panel_raster.cpp)
 # The in-game settings panel (overlay-1212) writes toa.ini with the launcher's allowlist: the same source in both.
 target_sources(toa PRIVATE "${CMAKE_SOURCE_DIR}/launcher/config.cpp")
+target_sources(toa PRIVATE extra_artes.cpp) # second page of artes (issue 12), off by default
+target_sources(toa PRIVATE l2_switch.cpp) # L2 + D-pad character switch in battle, off by default
+target_sources(toa PRIVATE battle_subs.cpp) # subtitles for battle voices, on by default; without generated/battle_subs_text.inc nothing is bound
+target_sources(toa PRIVATE npc_unstick.cpp) # GitHub #23: a held scene's NPC stuck short of its walk target
+target_sources(toa PRIVATE side_quests.cpp) # side-quest markers (toasts, area notes, the panel's Side quests tab)
 # imstb_truetype.h for the panel raster only: the rest of toa (host_ui.cpp, the debug panel) uses the runtime's imgui.h.
 set_source_files_properties(overlay/panel_raster.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_SOURCE_DIR}/thirdparty/pcsx2/3rdparty/imgui/include")
 if(APPLE)
@@ -308,8 +315,25 @@ if(TOA_REGION STREQUAL "JP")
     # the source list (USA link order unchanged), not compiled; undub_talk_jp.cpp gives the no-op install().
     set_source_files_properties(undub_talk.cpp PROPERTIES HEADER_FILE_ONLY ON)
     target_sources(toa PRIVATE undub_talk_jp.cpp)
+    # Autosave, title menu, New Game+: USA code so far, in the same way; autosave_title_jp.cpp has the no-ops.
+    set_source_files_properties(autosave.cpp autosave_card.cpp title_labels.cpp ng_plus.cpp title_menu.cpp PROPERTIES HEADER_FILE_ONLY ON)
+    target_sources(toa PRIVATE autosave_title_jp.cpp)
+    # extra artes (issue 12) wraps USA functions: not compiled here; extra_artes_jp.cpp gives the no-op install().
+    set_source_files_properties(extra_artes.cpp PROPERTIES HEADER_FILE_ONLY ON)
+    target_sources(toa PRIVATE extra_artes_jp.cpp)
+    set_source_files_properties(l2_switch.cpp PROPERTIES HEADER_FILE_ONLY ON) # USA functions too: no-op install()
+    target_sources(toa PRIVATE l2_switch_jp.cpp)
+    set_source_files_properties(battle_subs.cpp PROPERTIES HEADER_FILE_ONLY ON) # USA functions too: no-op install()
+    target_sources(toa PRIVATE battle_subs_jp.cpp)
+    set_source_files_properties(npc_unstick.cpp PROPERTIES HEADER_FILE_ONLY ON) # USA mover: no-op install()
+    target_sources(toa PRIVATE npc_unstick_jp.cpp)
+    set_source_files_properties(side_quests.cpp PROPERTIES HEADER_FILE_ONLY ON) # USA reader and table: no-op stubs
+    target_sources(toa PRIVATE side_quests_jp.cpp)
     # cheats-jp: the CRC guard of the player's .pnach files (a USA file never runs on the Japanese disc).
     target_sources(toa PRIVATE cheats_crc_jp.cpp)
+    # The battle multipliers (issue 4) wrap USA functions: not compiled here; mult_cheats_jp.cpp gives the no-op.
+    set_source_files_properties(mult_cheats.cpp PROPERTIES HEADER_FILE_ONLY ON)
+    target_sources(toa PRIVATE mult_cheats_jp.cpp)
     # Every guest address of the host code has a JP value or a reviewed reason (tools/region_lint.py): none may quietly
     # stay USA.
     find_package(Python3 COMPONENTS Interpreter REQUIRED)

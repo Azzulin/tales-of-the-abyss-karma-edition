@@ -14,6 +14,7 @@
 #include "player.h"
 
 #include "ps2_runtime.h"
+#include "runtime/ps2_movie_view.h"
 
 #include <algorithm>
 #include <atomic>
@@ -95,7 +96,48 @@ namespace toa::fmv
             std::unique_ptr<Player> player;
             Player::Status reported = Player::Status::Preparing;
             uint32_t frames = 0; // handed to the game
+            ps2_movie_view::Rows picture{0, ps2_movie_view::kFrameRows}; // the rows that are not black bars
         };
+
+        // The rows of the 512x448 frames that hold the picture; the rest is black in every frame. Measured over the
+        // USA and Japanese discs' files; the size is part of the key, so a replaced file (subtitles in the bars) is shown
+        // whole. AS_009, the ending, is not here: the game draws the staff roll over it.
+        struct PictureRows
+        {
+            const char *name;
+            uint64_t usa, japan; // file size in bytes
+            uint16_t first, last;
+        };
+        constexpr PictureRows kPictureRows[] = {
+            {"AS_001.SFD", 91332608u, 91256832u, 55, 393}, {"AS_002.SFD", 37468160u, 37470208u, 55, 391},
+            {"AS_003.SFD", 20928512u, 20930560u, 55, 393}, {"AS_004.SFD", 22964224u, 22972416u, 55, 393},
+            {"AS_005.SFD", 49664000u, 49664000u, 55, 393}, {"AS_006.SFD", 83867648u, 83871744u, 49, 398},
+            {"AS_007.SFD", 47884288u, 47888384u, 53, 391}, {"AS_008.SFD", 83339264u, 83347456u, 55, 391},
+            {"S_101.SFD", 12863488u, 12863488u, 45, 418},  {"S_102.SFD", 9328640u, 9328640u, 45, 418},
+            {"S_103.SFD", 16988160u, 16988160u, 45, 418},  {"S_104.SFD", 6119424u, 6119424u, 45, 418},
+            {"S_105.SFD", 11163648u, 11163648u, 45, 418},  {"S_106.SFD", 10573824u, 10573824u, 45, 418},
+            {"S_107.SFD", 11001856u, 11001856u, 45, 418},  {"S_108.SFD", 7718912u, 7718912u, 45, 418},
+            {"S_109.SFD", 4083712u, 4083712u, 45, 418},    {"OP.SFD", 108126208u, 108126208u, 48, 399},
+        };
+
+        ps2_movie_view::Rows pictureRows(const std::string &name, uint64_t size)
+        {
+            for (const PictureRows &p : kPictureRows)
+                if (name == p.name && (size == p.usa || size == p.japan))
+                    return {p.first, p.last - p.first + 1u};
+            return {0, ps2_movie_view::kFrameRows};
+        }
+
+        // TOA_MOVIE_VIEW=0 (tests): the movies as the game's own picture, bars and the aspect setting included.
+        bool movieView()
+        {
+            static const bool on = []
+            {
+                const char *v = std::getenv("TOA_MOVIE_VIEW");
+                return !v || *v != '0';
+            }();
+            return on;
+        }
 
         std::mutex g_mutex; // the wrappers run on guest threads
         std::map<uint32_t, Movie> g_movies;
@@ -246,6 +288,7 @@ namespace toa::fmv
                         for (auto &[old, movie] : g_movies)
                             stale.push_back(std::move(movie.player));
                         g_movies.clear();
+                        ps2_movie_view::clear();
                         g_serial = (g_serial + 1u) & 0xFFFFu;
                         handle = kHandleTag | g_serial << 4u;
                         Movie &movie = g_movies[handle];
@@ -372,6 +415,8 @@ namespace toa::fmv
                 }
                 if (movie.player)
                 {
+                    if (movie.width == 512u && movie.height == ps2_movie_view::kFrameRows)
+                        movie.picture = pictureRows(name, disc.size);
                     // Without the stream (another movie still holds it) the player's clock gives up on the sound
                     // after 0.5 s and runs on its own.
                     const bool attached = audio::available() && audio::attach(*movie.player);
@@ -419,9 +464,11 @@ namespace toa::fmv
                 const size_t capacity = size_t(movie.width) * movie.height * 4u;
                 uint8_t *buffer = guestRange(rdram, movie.frameBuffer, capacity);
                 Player::Frame frame;
+                ps2_movie_view::touch();
                 if (buffer && movie.player->takeFrame(buffer, capacity, frame))
                 {
-                    ++movie.frames;
+                    if (++movie.frames == 1u && movieView())
+                        ps2_movie_view::set(movie.picture.top, movie.picture.count);
                     put32(record + 0x00, movie.frameBuffer);
                     put32(record + 0x04, movie.frames);
                     put32(record + 0x0C, frame.width);
@@ -522,6 +569,7 @@ namespace toa::fmv
                         std::cout << "[fmv] " << movie.file << " stopped: " << movie.player->summary() << std::endl;
                     player = std::move(movie.player);
                     g_movies.erase(found);
+                    ps2_movie_view::clear();
                 }
             }
             destroyPlayer(std::move(player));
@@ -536,6 +584,7 @@ namespace toa::fmv
                 for (auto &[handle, movie] : g_movies)
                     players.push_back(std::move(movie.player));
                 g_movies.clear();
+                ps2_movie_view::clear();
             }
             for (auto &player : players)
                 destroyPlayer(std::move(player));

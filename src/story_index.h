@@ -55,7 +55,7 @@ struct Event
     uint8_t trigger = Arrival;
     uint16_t id = 0u;
     uint32_t function = 0u;
-    std::vector<uint16_t> rewards;  // rows of side_quests::table()
+    std::vector<uint16_t> rewards;  // rows of quest_journal::table()
     std::vector<uint16_t> sets;     // flags it can set
     std::vector<uint16_t> asks;     // flags it or what it calls tests
     std::vector<uint32_t> steps;    // steps of the story it names

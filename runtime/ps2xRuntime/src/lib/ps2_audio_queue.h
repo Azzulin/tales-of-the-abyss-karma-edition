@@ -33,6 +33,8 @@ namespace ps2_audio
         // card takes and the queue drains every few seconds at speed 1.000).
         std::atomic<uint64_t> drainStarts{0u};
         std::atomic<uint32_t> speedPermille{1000u}; // smoothed SPU2 output per real second / 48000, in 1/1000
+        std::atomic<uint32_t> queuedSamples{0u};    // the level after the last submit / pull (interleaved, 96 per ms)
+        std::atomic<uint32_t> targetSamples{0u};    // the level it steers to; 0: nothing submitted yet
     };
     inline HealthCounters g_health;
 
@@ -407,10 +409,27 @@ namespace ps2_audio
                     statsStart = now;
                 }
             }
+            g_health.targetSamples.store(static_cast<uint32_t>(m_target), std::memory_order_relaxed);
+            publishLevel();
         }
 
         // The sound card's callback: `frames` stereo frames into output (already zeroed).
         // The output as interleaved s16 (the sound card's rate is 48 kHz, or setOutputRate's).
+        // After a cutscene skip (the sound was dropped and the queue emptied, the device played silence): silence up to the
+        // target, so the queue goes on at its normal level, not at the small refill it would resume at (field60's entry
+        // waits for that level). The first pull fades in from it as after any reset.
+        void fillSilence()
+        {
+            const size_t ringSamples = m_ring.size();
+            const size_t want = std::min(static_cast<size_t>(m_target) & ~size_t{1}, ringSamples);
+            if (m_queued >= want)
+                return;
+            const size_t write = (m_read + m_queued) % ringSamples;
+            for (size_t i = 0u; i < want - m_queued; ++i)
+                m_ring[(write + i) % ringSamples] = 0;
+            m_queued = want;
+            publishLevel();
+        }
         void pull(int16_t *output, size_t frames) { pullCore<false>(output, frames); }
 
         // The same read as float in [-1, 1] (lowlat's sink): the sinc read, the resume fade and the sink's mix are not
@@ -603,7 +622,10 @@ namespace ps2_audio
                     output[frame * 2u + 1u] = m_lastOutput[1];
                 }
             }
+            publishLevel();
         }
+
+        void publishLevel() { g_health.queuedSamples.store(static_cast<uint32_t>(m_queued), std::memory_order_relaxed); }
 
     public:
 

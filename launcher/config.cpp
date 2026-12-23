@@ -1,6 +1,7 @@
 #include "config.h"
 #include "update.h"
 
+#include "number.h"
 #include "util.h"
 #include "../src/cheats_list.h" // the [Cheats] lists, shared with toa.exe
 
@@ -43,10 +44,8 @@ namespace toa::config
             for (const char ch : value)
                 if (!std::isdigit(static_cast<unsigned char>(ch)) && ch != '.')
                     return false;
-            const std::string text(value);
-            char *end = nullptr;
-            const double number = std::strtod(text.c_str(), &end);
-            return end && *end == '\0' && std::isfinite(number) && number >= low && number <= high;
+            const std::optional<double> number = parseNumber(value);
+            return number && std::isfinite(*number) && *number >= low && *number <= high;
         }
 
         // Keyboard names of runtime/ps2xRuntime/src/lib/ps2_host_input.cpp (keyCode), lower case.
@@ -187,6 +186,13 @@ namespace toa::config
             {"Game", "QuickMenu", "1"},
             {"Game", "KarmaTitle", "1"},
             {"Game", "Guide", "1"}, // the older key for Markers and Journal together; only read
+            {"Game", "Autosave", "on"},       // on | off: a game save into slot 50 after map changes (toa.exe: TOA_AUTOSAVE). No row in the page: toa.ini takes a hand-written off
+            {"Game", "TitleMenu", "on"},      // on | off: Continue, New Game+ and Load Game in the title menu. No row in the page: toa.ini takes a hand-written off
+            {"Game", "NewGamePlusGrade", "10000"}, // Grade the New Game+ shop shows (0-9999999). No row in the page
+            {"Game", "ExtraArtes", "0"}, // 1: a second page of artes and shortcuts (toa.exe: PS2X_EXTRA_ARTES; on only when "1"; USA disc)
+            {"Game", "L2Switch", "0"}, // 1: L2 + D-pad left / right changes the character in battle (toa.exe: PS2X_L2_SWITCH; on only when "1"; USA disc)
+            {"Game", "Field60", "1"}, // towns, dungeons and the world map at 60 game ticks (toa.exe: PS2X_FIELD_60=2); 0: off. Karma Edition keeps it on (Rebirth PC: off since its GitHub issue 25)
+            {"Game", "SideQuestMarkers", ""}, // empty: off with Karma Edition's markers, else missable. off | missable | all: side-quest toasts and the panel's Side quests tab (toa.exe: PS2X_SIDEQUEST_MARKERS; USA disc; no launcher row)
             {"Game", "SaveFormat", "toasave"}, // toasave (default since 2026-11-17): one file per save in savedata/SLUS-21386 (+ json); card: memcards/Mcd001.ps2. No row in the page: toa.ini still takes a hand-written card
             {"Display", "Scale", "auto"}, // auto = from the monitor (default since disp-auto); an explicit 1-8 in toa.ini stays
             {"Display", "FrameRate", "auto"}, // default auto since 0.5.0: 60 | 120 (in-between frames on any monitor) | auto (from the monitor: 60 / 120 / 144 / 240)
@@ -216,9 +222,18 @@ namespace toa::config
             // HD audio (the page's "Audio quality"): HD = Interp=sinc16 + AdxResample=sinc, Original = gauss + off.
             {"Audio", "Interp", "sinc16"},
             {"Audio", "AdxResample", "sinc"},
+            // Volume per class, 0-100 (toa: PS2X_AUDIO_VOL_*; audio-vol-1214). 100 = the sound as without the setting.
+            {"Audio", "MusicVolume", "100"},
+            {"Audio", "EffectsVolume", "100"},
+            {"Audio", "VoiceVolume", "100"},
+            {"Audio", "MovieVolume", "100"},
             {"Input", "ButtonIcons", "playstation"}, // button icons: playstation (the game's own) | auto (last device used) | xbox | keyboard
             {"Cheats", "Builtin", ""}, // ids of cheats/builtin.pnach, comma separated (src/cheats.cpp; cheats-1211)
             {"Cheats", "Files", ""}, TOA_CHEATS_JP_KEYS // the player's .pnach files in <data folder>/cheats, ';' separated
+            {"Cheats", "ExpMultiplier", "1"}, // 1 | 2 | 4 | 8 | 16: battle rewards times N (src/mult_cheats.h; USA disc)
+            {"Cheats", "GaldMultiplier", "1"},
+            {"Cheats", "ArteUsageMultiplier", "1"},
+            {"Cheats", "NoEncounters", "0"}, // 1: enemies in towns and dungeons start no battle (src/mult_cheats.h; USA disc)
             {"Launcher", "Theme", "system"},
             {"Launcher", "Resume", "0"},
             {"Launcher", "State", "quick.state"},
@@ -317,15 +332,22 @@ namespace toa::config
             return validPadSetting(key, value);
         if (section == "Game" && key == "Iso")
             return value.empty() || validIsoPath(value);
-        if (section == "Game" && (key == "FastLoad" || key == "SkipIntro"))
+        if (section == "Game" && (key == "FastLoad" || key == "SkipIntro" || key == "ExtraArtes" || key == "L2Switch" || key == "Field60"))
             return oneOf(value, {"0", "1"});
         if (section == "Game" && key == "FreeRun")
             return oneOf(value, {"0", "1", "original"});
         if (section == "Game" && (key == "KarmaEdition" || key == "Party" || key == "MirrorQuest" || key == "AschStory" || key == "LegrettaStory" ||
                                   key == "Markers" || key == "Journal" || key == "Music" || key == "Achievements" || key == "QuickMenu" || key == "KarmaTitle" || key == "Guide"))
             return oneOf(value, {"0", "1"});
+        if (section == "Game" && key == "SideQuestMarkers")
+            return oneOf(value, {"off", "missable", "all"});
         if (section == "Game" && key == "SaveFormat")
             return oneOf(value, {"card", "toasave"});
+        if (section == "Game" && (key == "Autosave" || key == "TitleMenu"))
+            return oneOf(value, {"on", "off"});
+        if (section == "Game" && key == "NewGamePlusGrade")
+            return !value.empty() && value.size() <= 7u &&
+                   std::all_of(value.begin(), value.end(), [](char ch) { return ch >= '0' && ch <= '9'; });
         if (section == "Display")
         {
             if (key == "Scale")
@@ -362,6 +384,14 @@ namespace toa::config
         }
         if (section == "Audio" && key == "Mute")
             return oneOf(value, {"0", "1"});
+        if (section == "Audio" && (key == "MusicVolume" || key == "EffectsVolume" || key == "VoiceVolume" || key == "MovieVolume"))
+        {
+            // a whole number 0..100 without leading zeros (what toa.exe takes; the page moves in steps of 5)
+            if (value.empty() || value.size() > 3 || (value.size() > 1 && value[0] == '0') ||
+                value.find_first_not_of("0123456789") != std::string::npos)
+                return false;
+            return std::stoi(std::string(value)) <= 100;
+        }
         // Every value toa.exe takes (snd_engine.cpp, adx_hd_upsampler.h), so a hand-written one is kept, not rejected.
         if (section == "Audio" && key == "Interp")
             return oneOf(value, {"gauss", "hermite", "sinc", "sinc8", "sinc16"});
@@ -369,6 +399,10 @@ namespace toa::config
             return oneOf(value, {"sinc", "off", "linear"});
         if (section == "Cheats" && (key == "Builtin" || key == "Files" TOA_CHEATS_JP_KEY_OK(key)))
             return cheats::validCheatsValue(std::string(value)); // entries are checked one by one (src/cheats.cpp, the page)
+        if (section == "Cheats" && (key == "ExpMultiplier" || key == "GaldMultiplier" || key == "ArteUsageMultiplier"))
+            return cheats::validMultiplier(std::string(value));
+        if (section == "Cheats" && key == "NoEncounters")
+            return oneOf(value, {"0", "1"});
         if (section == "Input" && key == "ButtonIcons")
             return oneOf(value, {"playstation", "auto", "xbox", "keyboard"});
         if (section == "Launcher")
@@ -563,7 +597,24 @@ namespace toa::config
                 ++i;
             }
             if (!replaced)
+            {
                 lines.insert(lines.begin() + static_cast<std::ptrdiff_t>(lastContent + 1u), entry);
+                ++end;
+            }
+            // A hand-made toa.ini can have the section twice. toa.exe (and load() above) take the last line of a
+            // key, so the key goes from every later section of the same name: the line written here is the one read.
+            bool same = false;
+            for (size_t i = end; i < lines.size();)
+            {
+                if (const std::string name = sectionOf(lines[i]); !name.empty())
+                    same = name == update.section;
+                else if (same && keyOf(lines[i]) == update.key)
+                {
+                    lines.erase(lines.begin() + static_cast<std::ptrdiff_t>(i));
+                    continue;
+                }
+                ++i;
+            }
         }
         std::string text;
         for (const std::string &line : lines)

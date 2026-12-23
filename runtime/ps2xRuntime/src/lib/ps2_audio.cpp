@@ -1,4 +1,5 @@
 #include "runtime/ps2_audio.h"
+#include "runtime/ps2_audio_level.h"
 #include "runtime/ps2_memory.h"
 #include "ps2_host_backend.h"
 #include "raylib.h"
@@ -6,6 +7,7 @@
 #include "runtime/ps2_audio_sink.h"
 #include "ThreadPriority.h"
 #include "runtime/ps2_fast_forward.h"
+#include "ps2x/iop/audio_volume.h"
 #include <string_view>
 #include <algorithm>
 #include <cmath>
@@ -16,6 +18,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <atomic>
+#include <mutex>
 #include <thread>
 #include <vector>
 
@@ -101,6 +104,7 @@ struct PS2AudioBackend::Impl
     bool streamReady = false;
     int sinkSource = -1; // PS2X_AUDIO_LOWLAT: this backend as a pull source of ps2_audio_sink
     bool ffDropping = false; // under pcmMutex
+    bool ffSkipDrop = false; // under pcmMutex: a cutscene skip dropped the sound (not the fast-forward key alone)
     // PS2X_AUDIO_DUMP_OUT=<file.wav>: what the sound card (or the null sink) got, after the queue (rate control,
     // time-stretch, gaps). PS2X_AUDIO_DUMP, what the SPU2 made before it, is written by IopSpu2 alone.
     std::FILE *dumpOut = nullptr;
@@ -369,6 +373,8 @@ PS2AudioBackend::Impl *PS2AudioBackend::Impl::streamOwner = nullptr;
 
 PS2AudioBackend::PS2AudioBackend() : m_impl(std::make_unique<Impl>())
 {
+    static std::once_flag volumeOnce; // audio-vol-1214: the four class volumes, once per process
+    std::call_once(volumeOnce, [] { ps2x::audio_volume::loadFromEnv(); });
 }
 
 PS2AudioBackend::~PS2AudioBackend()
@@ -480,11 +486,24 @@ void PS2AudioBackend::submitPcm(std::span<const int16_t> samples)
         if (!m_impl->ffDropping)
         {
             m_impl->ffDropping = true;
+            m_impl->ffSkipDrop = false;
             m_impl->queue.reset();
         }
+        m_impl->ffSkipDrop = m_impl->ffSkipDrop || ps2x::ff::skipping();
         return;
     }
-    m_impl->ffDropping = false;
+    if (m_impl->ffDropping)
+    {
+        m_impl->ffDropping = false;
+        // A skip's end: the queue starts at its target (silence), not at the small refill. TOA_CUTSCENE_SKIP_FILL=0 (tests): as before.
+        static const bool fill = []
+        {
+            const char *v = std::getenv("TOA_CUTSCENE_SKIP_FILL");
+            return !(v && *v == '0');
+        }();
+        if (fill && m_impl->ffSkipDrop)
+            m_impl->queue.fillSilence();
+    }
     m_impl->queue.submit(samples, std::chrono::steady_clock::now());
 }
 
@@ -734,4 +753,12 @@ ps2_audio::HealthSnapshot ps2_audio::health()
     h.stretchStarts = g_health.stretchStarts.load(std::memory_order_relaxed);
     h.speed = static_cast<double>(g_health.speedPermille.load(std::memory_order_relaxed)) / 1000.0;
     return h;
+}
+
+ps2_audio::QueueLevel ps2_audio::queueLevel()
+{
+    QueueLevel q;
+    q.queuedMs = static_cast<double>(g_health.queuedSamples.load(std::memory_order_relaxed)) / 96.0;
+    q.targetMs = static_cast<double>(g_health.targetSamples.load(std::memory_order_relaxed)) / 96.0;
+    return q;
 }

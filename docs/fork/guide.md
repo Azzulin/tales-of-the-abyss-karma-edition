@@ -65,9 +65,9 @@ newest first, only as far as the story has come. The side quests are asked for a
 
 `[Game] Markers = 0` and `Journal = 0` (`TOA_MARKERS=0`, `TOA_JOURNAL=0`) turn one of the two off, `Guide = 0` (`TOA_GUIDE=0`) both. `TOA_GUIDE_LOG=1` logs each plan.
 
-## Side quests (`src/side_quests.*`)
+## Side quests (`src/quest_journal.*`)
 
-`side_quests.inc` is the only part written by hand: 108 rows {library function, a, b, title, reward, hint}. The reward is what the scripts give by
+`quest_journal.inc` is the only part written by hand: 108 rows {library function, a, b, title, reward, hint}. The reward is what the scripts give by
 a call that can be recognised: a title (75: character, title), an arte (85), a recipe (126), an item (58, 66), gald (62). The text is ours;
 where, when and whether come from the scripts.
 

@@ -303,6 +303,12 @@ inline bool validCheatsValue(const std::string &value)
     return value.size() <= 8192u && std::none_of(value.begin(), value.end(), [](char c) { return static_cast<unsigned char>(c) < 0x20u || c == 0x7f; });
 }
 
+// toa.ini [Cheats] ExpMultiplier / GaldMultiplier / ArteUsageMultiplier (mult_cheats.h): the five values the page offers.
+inline bool validMultiplier(const std::string &value)
+{
+    return value == "1" || value == "2" || value == "4" || value == "8" || value == "16";
+}
+
 // The player's .pnach files in folder that ownFile accepts, sorted by name; the first 200 of at most 4096 entries looked
 // at (a missing folder: none).
 inline std::vector<std::string> listOwnFiles(const fs::path &folder)

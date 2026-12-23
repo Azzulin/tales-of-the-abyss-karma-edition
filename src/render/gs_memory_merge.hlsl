@@ -20,11 +20,16 @@ struct Constants
 static const uint kMerge = (4u << 20u) + 4096u, kMergeSlot = 16384u, kMergeSlots = 32u;
 
 [numthreads(8, 8, 1)]
-void cs_merge(uint3 id : SV_DispatchThreadID)
+void cs_merge(uint3 id : SV_DispatchThreadID, uint3 group : SV_GroupID)
 {
     if (id.x >= 2048u || id.y >= pc.size.y || id.y >= kMergeSlots)
         return;
-    const uint packed = pc.pages[id.y >> 3u][(id.y >> 1u) & 3u];
+    // A push constant may only be indexed with a value that is the same for the whole group (Vulkan). The row of four
+    // is, the word in it is not, so it is picked from a copy: a driver that takes one index per group put every slot
+    // on the same two pages (issue 18, Steam Deck: only the movie's last 128 columns, at the left edge).
+    const uint4 row = pc.pages[group.y];
+    const uint word = (id.y >> 1u) & 3u;
+    const uint packed = word == 0u ? row.x : word == 1u ? row.y : word == 2u ? row.z : row.w;
     const uint page = (packed >> ((id.y & 1u) * 16u)) & 511u;
     const uint src = kMerge + id.y * kMergeSlot + id.x * 4u;
     const uint mask = mem.Load(src + 8192u);

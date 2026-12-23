@@ -2,6 +2,12 @@
 // Most are empty: no OSD, no dumps, no video capture, no texture replacement yet. PCSX2 is GPL-3; so is this file.
 #include "pcsx2gs_host.h"
 #include "ps2_fps_bar.h"
+#include "ps2_save_icon.h"
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cmath>
 
 #include "Config.h"
 #include "Counters.h"
@@ -253,6 +259,17 @@ void pcsx2gs::MenuInput(const Pcsx2GsMenuInput *input)
     std::lock_guard<std::mutex> lock(g_menuMutex);
     g_menuWheel += input->wheel;
     g_menuInput = *input;
+}
+
+namespace
+{
+    std::atomic<bool> g_saveIcon{false};
+    const std::chrono::steady_clock::time_point g_saveIconClock = std::chrono::steady_clock::now();
+}
+
+void pcsx2gs::SetSaveIcon(bool on)
+{
+    g_saveIcon.store(on, std::memory_order_relaxed);
 }
 
 void pcsx2gs::SetOsd(const char *top, uint32_t topRgba, float topAlpha, const char *bottom)
@@ -776,6 +793,32 @@ void ImGuiManager::RenderOSD()
                                                         ImVec2(static_cast<float>(x1), static_cast<float>(y1)),
                                                         IM_COL32(rgb >> 16u, (rgb >> 8u) & 0xFFu, rgb & 0xFFu, 255));
                                 });
+    }
+    // The save icon (ps2_save_icon.h): the same squares as the other renderers, bottom right; above the port's panel
+    // image (the cutscene skip plate) while that sits in its place.
+    if (g_saveIcon.load(std::memory_order_relaxed))
+    {
+        ps2_save_icon::Clear clear;
+        {
+            std::lock_guard<std::mutex> lock(g_panelMutex);
+            // only the skip plate: a low image in the bottom-right corner (not the settings panel or the notice card)
+            const ImVec2 display = ImGui::GetIO().DisplaySize;
+            const int64_t right = int64_t(g_panelX) + g_panelWidth, bottom = int64_t(g_panelY) + g_panelHeight;
+            if (g_panelWidth && g_panelHeight && g_panelY > 0 && g_panelHeight * 10.0f <= display.y &&
+                right <= int64_t(display.x) && right * 10 >= int64_t(display.x) * 9 && bottom * 10 >= int64_t(display.y) * 9)
+                clear = {g_panelY, static_cast<int>(right)};
+        }
+        ImDrawList *list = ImGui::GetForegroundDrawList();
+        const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - g_saveIconClock).count();
+        ps2_save_icon::layout(static_cast<int>(ImGui::GetIO().DisplaySize.x), static_cast<int>(ImGui::GetIO().DisplaySize.y), seconds,
+                              [&](int x0, int y0, int x1, int y1, uint32_t rgb, float alpha)
+                              {
+                                  list->AddRectFilled(ImVec2(static_cast<float>(x0), static_cast<float>(y0)),
+                                                      ImVec2(static_cast<float>(x1), static_cast<float>(y1)),
+                                                      IM_COL32(rgb >> 16u, (rgb >> 8u) & 0xFFu, rgb & 0xFFu,
+                                                               static_cast<int>(std::lround(std::clamp(alpha, 0.0f, 1.0f) * 255.0f))));
+                              },
+                              clear);
     }
     DrawPanel(); // the settings panel over everything, the FPS bar included
 }

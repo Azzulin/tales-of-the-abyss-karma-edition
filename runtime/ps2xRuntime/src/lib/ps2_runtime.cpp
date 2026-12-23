@@ -3,6 +3,7 @@
 #include "ps2_runtime.h"
 #include "runtime/ps2_audio_sink.h"
 #include "runtime/ps2_save_state.h"
+#include "ps2_save_icon.h"
 #include "runtime/ps2_pnach.h"
 #include "runtime/ps2_game_menu.h"
 #include "runtime/ps2_hold.h"
@@ -225,6 +226,7 @@ namespace ps2_host_display
 {
     std::atomic<float> displayAspect{4.0f / 3.0f};
     std::atomic<float> windowAspect{4.0f / 3.0f};
+    std::atomic<float> aspectCapValue{0.0f};
     std::atomic<bool> fitWindow{false};
     bool startMaximized = false;
     bool startFullscreen = false;
@@ -237,9 +239,21 @@ namespace ps2_host_display
 
     float aspect()
     {
-        return fitWindow.load(std::memory_order_relaxed)
-                   ? windowAspect.load(std::memory_order_relaxed)
-                   : displayAspect.load(std::memory_order_relaxed);
+        const float a = fitWindow.load(std::memory_order_relaxed)
+                            ? windowAspect.load(std::memory_order_relaxed)
+                            : displayAspect.load(std::memory_order_relaxed);
+        const float cap = aspectCapValue.load(std::memory_order_relaxed);
+        return cap > 0.0f && a > cap ? cap : a;
+    }
+
+    void setAspectCap(float cap)
+    {
+        aspectCapValue.store(cap > 0.0f ? cap : 0.0f, std::memory_order_relaxed);
+    }
+
+    float aspectCap()
+    {
+        return aspectCapValue.load(std::memory_order_relaxed);
     }
 
     void setFitWindow(bool enabled)
@@ -3642,6 +3656,7 @@ void PS2Runtime::run()
                 topRgba = 0xCC3721BEu; // raylib MAROON (190, 33, 55), 80%
             }
             GSPcsx2Backend::SetOsd(top.c_str(), topRgba, topAlpha, fpsOverlay.visible ? fpsOverlay.text.c_str() : "");
+            GSPcsx2Backend::SetSaveIcon(ps2x::savestate::saveIconVisible());
         }
         else
             UploadFrame(frameTex, this, presentWidth, presentHeight, hashImages, sharedFrame);
@@ -3737,6 +3752,15 @@ void PS2Runtime::run()
             screenshotFields.pop_back();
         }
         fpsOverlay.draw(!selfPresents || pcsx2Gs);
+        // The save icon on the built-in renderer's frame (the native renderer and PCSX2 GS draw their own).
+        if (!selfPresents && ps2x::savestate::saveIconVisible())
+        {
+            static const auto iconClock = std::chrono::steady_clock::now();
+            const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - iconClock).count();
+            ps2_save_icon::layout(hostWindowWidth(), hostWindowHeight(), seconds,
+                                  [](int x0, int y0, int x1, int y1, uint32_t rgb, float alpha)
+                                  { hostLegacyDrawRect(x0, y0, x1 - x0, y1 - y0, rgb == 0u ? HostColor::Black : HostColor::White, alpha); });
+        }
         }
         const auto swapStart = tracingFrames ? PresentClock::now() : presentStart;
         if (hostPresents)
@@ -3863,6 +3887,9 @@ void PS2Runtime::run()
     {
         gameThread.join();
     }
+    // A state file still being written is finished before the process goes (the window closed while
+    // the save icon showed). A killed process leaves at most file.tmp beside the untouched old file.
+    ps2x::savestate::flushWrites();
     if (stallWatch)
         stallWatch->stop();
 

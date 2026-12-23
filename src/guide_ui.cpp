@@ -193,24 +193,24 @@ struct Block // of a page
     float indent = 0.0f, after = 0.0f;
 };
 
-std::string places(const side_quests::Quest &q)
+std::string places(const quest_journal::Quest &q)
 {
     std::string out;
     std::set<std::string> said;
-    for (const side_quests::Where &w : q.where)
+    for (const quest_journal::Where &w : q.where)
         if (std::string n = placeName(w.map); !n.empty() && said.size() < 3u && said.insert(n).second)
             out += (out.empty() ? "" : ",  or ") + n;
     return out;
 }
 
 // page 1: what can be done now; 2: what something else has to open first; 3: done and missed.
-std::vector<Block> sidePage(size_t page, const side_quests::List *sides)
+std::vector<Block> sidePage(size_t page, const quest_journal::List *sides)
 {
-    using side_quests::Status;
+    using quest_journal::Status;
     std::vector<Block> out;
     if (!sides)
         return {{"Looking through the side quests...", 25.0f, kInkSoft}};
-    auto add = [&](const side_quests::Quest &q) {
+    auto add = [&](const quest_journal::Quest &q) {
         out.push_back({q.text->title, 28.0f, kInk, 0.0f, 1.0f});
         out.push_back({q.text->reward, 22.0f, kGoldDark, 0.0f, 2.0f});
         if (q.text->about)
@@ -236,7 +236,7 @@ std::vector<Block> sidePage(size_t page, const side_quests::List *sides)
         out.back().after = 15.0f;
     };
     auto all = [&](Status status, int pass) { // pass 0: those that end soon, 1: the others, 2: all
-        for (const side_quests::Quest &q : *sides)
+        for (const quest_journal::Quest &q : *sides)
             if (q.status == status && (pass == 2 || q.soon == (pass == 0)))
                 add(q);
     };
@@ -256,11 +256,11 @@ std::vector<Block> sidePage(size_t page, const side_quests::List *sides)
     return out;
 }
 
-std::string countOf(const side_quests::List *sides, side_quests::Status status)
+std::string countOf(const quest_journal::List *sides, quest_journal::Status status)
 {
     if (!sides) // still being counted
         return "...";
-    return std::to_string(std::count_if(sides->begin(), sides->end(), [&](const side_quests::Quest &q) { return q.status == status; }));
+    return std::to_string(std::count_if(sides->begin(), sides->end(), [&](const quest_journal::Quest &q) { return q.status == status; }));
 }
 
 void drawMusic(ImDrawList &list, float x, float y, float w, float bottom, float u, float a)
@@ -352,7 +352,7 @@ void drawMusic(ImDrawList &list, float x, float y, float w, float bottom, float 
     }
 }
 
-void drawJournal(ImDrawList &list, const Picture &p, const Story &story, const side_quests::List *sides)
+void drawJournal(ImDrawList &list, const Picture &p, const Story &story, const quest_journal::List *sides)
 {
     const float a = g_shown * g_shown * (3.0f - 2.0f * g_shown), u = p.h / 1080.0f;
     list.AddRectFilled(ImVec2(p.x, p.y), ImVec2(p.x + p.w, p.y + p.h), fade(IM_COL32(12, 8, 16, 150), a));
@@ -380,7 +380,7 @@ void drawJournal(ImDrawList &list, const Picture &p, const Story &story, const s
         const ImU32 tint = i == 0u ? kGreen : i == musicPage() ? kGoldDark : kTealDark;
         if (on)
             list.AddRectFilled(ImVec2(x + 30.0f * u, ry), ImVec2(split - 14.0f * u, ry + rowH - 4.0f * u), fade(special ? tint : kFrame, a), 5.0f * u);
-        using side_quests::Status;
+        using quest_journal::Status;
         std::string name = i == 0u   ? "What is next"
                            : i == 1u ? "Side quests: open  (" + countOf(sides, Status::Open) + ")"
                            : i == 2u ? "Side quests: not ready  (" + countOf(sides, Status::Unready) + ")"
@@ -599,13 +599,13 @@ void drawMap(ImDrawList &list, const Picture &p, const View &v, const View::Map 
 // A side quest the next events of the story will close: told once.
 void warn(const View &v)
 {
-    static std::set<const side_quests::Text *> warned;
-    static std::shared_ptr<const side_quests::List> seen;
+    static std::set<const quest_journal::Text *> warned;
+    static std::shared_ptr<const quest_journal::List> seen;
     if (!v.roaming || !v.sides || v.sides == seen)
         return;
     seen = v.sides;
-    for (const side_quests::Quest &q : *v.sides)
-        if (q.status == side_quests::Status::Open && q.soon && warned.insert(q.text).second)
+    for (const quest_journal::Quest &q : *v.sides)
+        if (q.status == quest_journal::Status::Open && q.soon && warned.insert(q.text).second)
             g_warnings.push_back(std::string("Last chance: ") + q.text->title + "  (" + places(q) + ")");
 }
 
@@ -713,7 +713,7 @@ void draw(ImDrawList &list, float width, float height)
         drawTold(list, p, *g_now.story, g_now.roaming);
     if (g_shown > 0.0f)
     {
-        const std::shared_ptr<const side_quests::List> newest = side_quests::get(); // the view stands still with the game: not its own
+        const std::shared_ptr<const quest_journal::List> newest = quest_journal::get(); // the view stands still with the game: not its own
         drawJournal(list, p, *g_now.story, newest.get());
     }
 }

@@ -32,6 +32,12 @@ namespace ps2x::savestate
                                       const char *liveElfSha1, char *reason, size_t reasonSize, const char **refusedMessage);
     void registerLoadCheck(LoadCheckFn check);
 
+    // Asked before a state is written (internal hook, one slot; EE thread, between two runs of guest code). nullptr: save
+    // now. A static text: the machine is in the middle of something the file cannot hold; the save waits for the next
+    // safe point, as with the runtime's own blockers. Not asked for loads and holds.
+    using SaveCheckFn = const char *(*)();
+    void registerSaveCheck(SaveCheckFn check);
+
     // The running executable's digest (40 lower-case hex, es-core-1214), written into every saved state as an
     // optional footer after its END section ("ELFC" + the digest + "2XFT"): older builds stop at END and ignore it,
     // and a state without it loads here as before. Empty: no footer.
@@ -40,6 +46,31 @@ namespace ps2x::savestate
     void setQuickSlotPath(std::filesystem::path path);
     [[nodiscard]] std::filesystem::path quickSlotPath();
     void requestSave(std::filesystem::path path);
+    // How a save is written. The state is built on the EE thread at a safe point (as always) and written
+    // by one writer thread (file.tmp, then renamed over the file), so the game goes on while the file is written.
+    // quiet: no "State saved" line. done: called on the writer thread once the file is in place (ok) or the write
+    // failed (also when a newer request replaced this one before it ran).
+    struct SaveOptions
+    {
+        bool quiet = false;
+        std::function<void(bool ok, const std::string &error)> done;
+    };
+    void requestSave(std::filesystem::path path, SaveOptions options);
+    // A state file is being written, or the last write started less than kSaveIconMinSeconds ago (the save icon).
+    inline constexpr double kSaveIconMinSeconds = 1.0;
+    [[nodiscard]] bool saveIconVisible();
+    // One more source of the save icon (toa: the autosave's card write, src/autosave.cpp): while it returns true, and for
+    // at least kSaveIconMinSeconds from when it turned true. Any thread may call it; set once at start.
+    void setIconSource(bool (*source)());
+    // Waits until the state file being written (if any) is in place; for shutdown. Safe from any thread but the writer.
+    void flushWrites();
+    // One function called on the EE thread once per field, before the field's save / load request is
+    // looked at (toa: src/autosave.cpp). It may read guest memory and post requests; it must not write guest memory.
+    using FieldHookFn = void (*)(uint64_t field, const uint8_t *rdram);
+    void registerFieldHook(FieldHookFn hook);
+    // A reason why the present moment cannot go into a state file (nullptr: none), EE thread. The save waits for a later
+    // field. For work whose host side a state does not hold (toa: the autosave at an event's start).
+    void setSaveBlocker(const char *(*reason)());
     void requestLoad(std::filesystem::path path);
     void requestQuickSave();
     void requestQuickLoad();

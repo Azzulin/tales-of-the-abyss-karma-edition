@@ -6,6 +6,7 @@
 #include "adx_hd_upsampler.h"
 
 #include "ps2_runtime.h"
+#include "ps2x/iop/audio_volume.h"
 #include "ps2x/iop/cri_mixer.h"
 #include "ps2x/iop/iop_subsystem.h"
 #include "runtime/ps2_audio_sink.h"
@@ -23,6 +24,7 @@
 #include <map>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -109,6 +111,46 @@ namespace toa::cri_audio
             return {false, why ? text : ""};
         }
 
+        // audio-vol-1214: the volume class of the stream behind a ring SJ, from the file its ADXT reads: the ADXT's stream
+        // handle (+8) keeps the name at +0x50 ("bgm:toa_sfxbgm_b012.adx", "EV:SCE_01.afs", "BTL:BTL.afs"; read in 1042
+        // states of both discs). bgm: = Music (also the three BGM files without a loop), SE.AFS = Effects, any other AFS
+        // (event, skit, system and battle voices) = Voice. Any other name: kByChannels, so a stream always has a slider.
+        // kNoName: no ADXT or no readable name (the caller keeps the class it has). Reads guest RAM only.
+        constexpr int kByChannels = -1, kNoName = -2;
+        int streamVolumeClass(uint32_t sj, std::string &name)
+        {
+            namespace vol = ps2x::audio_volume;
+            constexpr uint32_t kAdxt = TOA_A(0x0050C6B0u), kAdxtSize = 200u, kAdxtCount = 16u;
+            const auto inRam = [](uint32_t a) { return a >= 0x00100000u && a < PS2_RAM_SIZE - 256u; };
+            for (uint32_t i = 0; i < kAdxtCount; ++i)
+            {
+                const uint32_t a = kAdxt + i * kAdxtSize;
+                if (r8(a) == 0u || r32(a + 0x18u) != sj)
+                    continue;
+                const uint32_t stream = r32(a + 8u);
+                const uint32_t text = inRam(stream) ? r32(stream + 0x50u) : 0u;
+                if (!inRam(text))
+                    return kNoName;
+                for (uint32_t k = 0; k < 64u; ++k)
+                {
+                    const uint8_t c = r8(text + k);
+                    if (c == 0u)
+                        break;
+                    name += static_cast<char>(c >= 'A' && c <= 'Z' ? c + 32 : c);
+                }
+                const auto endsWith = [&name](std::string_view tail)
+                { return name.size() >= tail.size() && name.compare(name.size() - tail.size(), tail.size(), tail) == 0; };
+                if (name.rfind("bgm:", 0) == 0)
+                    return vol::Music;
+                if (endsWith(":se.afs") || endsWith("/se.afs"))
+                    return vol::Effects;
+                if (endsWith(".afs"))
+                    return vol::Voice;
+                return name.empty() ? kNoName : kByChannels;
+            }
+            return kNoName;
+        }
+
         // A ring-buffer SJ (SJRBF): +0x0c data (lane 1), +0x10 room (lane 0), +0x14 / +0x18 the lanes' positions,
         // +0x1c buffer, +0x20 size, +0x24 the extra bytes past the end (PutChunk keeps them equal to the start),
         // +0x28 / +0x30 taken from lane 0 / 1, +0x2c / +0x34 put to lane 0 / 1.
@@ -188,6 +230,8 @@ namespace toa::cri_audio
             // class not known) stays on SPU2 core 0 in game time. playedFrames: output frames mixed from it since then.
             bool realTime = false;
             bool looping = false; // the class itself (stats: also without the knob)
+            int volumeClass = -1; // audio-vol-1214: streamVolumeClass, kept while the stream has no name; -1 = by channels
+            std::string volumeName;  // the file that class came from (the log line at a change)
             uint64_t playedFrames = 0u;
             std::chrono::steady_clock::time_point playStart{}; // host time at the play switch (stats or the knob)
         };
@@ -630,6 +674,24 @@ namespace toa::cri_audio
                     }
                     if (earlyVerifyFromEnv() && ch == 0u)
                         logFirstSound(address, voice, upsample, pass16, pass32);
+                    {
+                        // audio-vol-1214: the stream's volume (its file's class; without a name stereo = Music, mono =
+                        // Voice), on the voice's own samples before the slot's scale, so both pulls (real time and SPU2
+                        // core 0) follow. Skipped at unity.
+                        namespace vol = ps2x::audio_volume;
+                        const int32_t g = vol::gain(voice.volumeClass >= 0      ? static_cast<vol::Class>(voice.volumeClass)
+                                                    : voice.channels >= 2u ? vol::Music
+                                                                           : vol::Voice);
+                        if (g != vol::kUnity)
+                        {
+                            if (upsample)
+                                for (int32_t &x : pass32)
+                                    x = vol::scale(x, g);
+                            else
+                                for (int16_t &x : pass16)
+                                    x = vol::scale16(x, g);
+                        }
+                    }
                     if (upsample)
                         wideInputs.push_back(pass32);
                     else if (hd)
@@ -1096,6 +1158,26 @@ namespace toa::cri_audio
                 const bool wasPlay = voice->play;
                 voice->play = r8(address + 0x50u) == 1u;
                 voice->rate = r32(address + 0x30u);
+                if (ps2x::audio_volume::anyScaled()) // audio-vol-1214: at every ExecServer, also before the play switch
+                {
+                    std::string name;
+                    const int c = streamVolumeClass(sj[0], name);
+                    if (c != kNoName && (c != voice->volumeClass || name != voice->volumeName))
+                    {
+                        voice->volumeClass = c;
+                        voice->volumeName = name;
+                        static constexpr const char *kClassNames[] = {"Music", "Effects", "Voice"};
+                        static int logged = 0;
+                        if (logged < 200)
+                        {
+                            ++logged;
+                            for (char &x : name)
+                                x = (x >= ' ' && x <= '~') ? x : '?';
+                            std::fprintf(stderr, "[audio] stream %s (%u ch): %s volume\n", name.c_str(), channels,
+                                         c >= 0 ? kClassNames[c] : channels >= 2u ? "Music (by channels)" : "Voice (by channels)");
+                        }
+                    }
+                }
                 voice->volume = s32(address + 0x38u);
                 voice->balance = s32(address + 0x5Cu);
                 for (uint32_t ch = 0; ch < channels; ++ch)

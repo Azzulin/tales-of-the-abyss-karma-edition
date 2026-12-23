@@ -115,6 +115,7 @@ namespace toa::render
             // n4-b b6: GPU decodes by reason (no texture yet / GS memory newer / other: another area, the source drew),
             // and the pixels written through GS memory, of them leaving the bytes as they were (setSameWrites).
             uint32_t decodeWhy[3] = {};
+            uint32_t decodesAhead = 0, aheadUsed = 0; // setDecodeAhead: textures decoded before their draw, and those a draw then took
             uint32_t decodeMemoryBy[4] = {}; // b7: of decodeWhy[1], newest page by a write / a write into a captured page / a GPU store / a load
             uint64_t memoryWrites = 0, unchangedWrites = 0;
             // n5: the knobs on (bit 0 fast upload, bit 1 palette cache, bit 2 vertex direct), pixels the fast upload path
@@ -222,6 +223,9 @@ namespace toa::render
         uint32_t height() const { return m_mainHeight * m_scale; }
         uint32_t scale() const { return m_scale; }
         const Stats &stats() const { return m_stats; }
+        // Draw calls so far into the colour targets at this frame buffer (block, width in 64-pixel units); a target made
+        // again starts from 0. A stopped movie's frame left on screen keeps its rows until the game draws (ps2_movie_view.h).
+        uint64_t drawsInto(uint32_t block, uint32_t bw) const;
         size_t targetCount() const { return m_targets.size(); }
         // Where each target sits in GS memory (diagnostics: shadow mode's comparison per target).
         struct TargetInfo
@@ -261,6 +265,10 @@ namespace toa::render
         // refilled into a spare of it). PS2X_NATIVE_SCOPE_DEFER=0: every draw is recorded at once and each of those
         // ops ends the scope, as before (A/B). On by default; set before the first draw.
         void setScopeDefer(bool on) { m_scopeDefer = on; }
+        // PS2X_NATIVE_DECODE_AHEAD (with setScopeDefer off): an indexed texture that is decoded again because the GPU drew
+        // its pages takes along the other ones of its kind (same size, format and palette) whose pages are newer too. An
+        // effect that reads a whole frame back as tiles then ends the render scope once, not once per tile.
+        void setDecodeAhead(bool on) { m_decodeAhead = on; }
         // PS2X_NATIVE_DRAW_TRACE=<field> (test, default off; the backend turns scope defer off): for the draws that arrive while the backend's
         // field counter is `field`, one line per draw: the target, the area the draw may touch (its scissor), how many pixels of it changed since the last
         // look, their mean RGBA, a hash of the area, and the draw's state words. Numbers only; the same field on two machines gives comparable lines
@@ -393,6 +401,7 @@ namespace toa::render
             std::bitset<512> stale;           // its pages written through GS memory since (refresh: GS memory into it)
             uint64_t used = 0;                // m_field when last drawn or read
             uint64_t id = 0, version = 0;     // which target, and a count of its content changes (textures made from it)
+            uint64_t draws = 0;               // draw calls into it (drawsInto)
         };
         static constexpr uint32_t kTexelSources = 4; // n4-b b7: targets one texture is made from at most
         struct CachedTexture
@@ -410,6 +419,8 @@ namespace toa::render
             std::array<Part, kTexelSources> parts{}; // texelSources' targets (the first partCount)
             uint32_t partCount = 0;
             bool decoded = false;                   // the other texels are GS memory's at `version`
+            uint64_t aheadVersion = 0;              // setDecodeAhead: `texture` holds the texels of this version already (0: no)
+            uint8_t aheadWaste = 0;                 // how often in a row no draw took them
             bool storage = false;                   // made gpuWritten: the GPU can decode into it (B5)
             uint32_t scale = 1;                     // scale-native: texels per GS texel (m_scale for a scaled one)
             bool fromTarget = false;                // anisotropy: some texels were drawn by the GS (kept for the draws: never filtered)
@@ -532,6 +543,9 @@ namespace toa::render
         // The texture a refill of `slot` writes: its own, or its spare when the kept draws read it and the refill writes
         // every texel (`whole`); else the scope ends first. nullptr: error.
         Texture *refillTexture(CachedTexture &slot, bool whole);
+        // setDecodeAhead: the textures like `key` (just decoded with op's constants, its palette still the last one
+        // written) whose pages are newer than their texels, decoded too. False on a device error.
+        bool decodeAhead(const std::vector<uint64_t> &key, GsMemoryOp op);
         void emit(const Draw &draw); // to the device, or kept for the scope's end (setScopeDefer)
         void traceDraw(const Draw &draw); // PS2X_NATIVE_DRAW_TRACE: the draw's effect on its target, read back (numbers only)
 
@@ -556,6 +570,8 @@ namespace toa::render
         uint64_t m_lastScopeTarget = 0;                // Stats::sameTargetScopes
         uint32_t m_scopeDraws = 0;                     // Stats::draws when the scope opened
         bool m_scopeDefer = true;
+        bool m_decodeAhead = false;
+        uint32_t m_aheadMost = 0; // the largest group so far (the log names each new one)
         bool m_zJoin = true; // setZJoin
         bool m_vertexDirect = false; // setVertexDirect
         size_t m_batchStart = 0;     // setVertexDirect: the pending batch's first vertex in m_pendingVertices
@@ -658,6 +674,22 @@ namespace toa::render
         uint32_t m_mainWidth = 0, m_mainHeight = 0;
         bool m_haveMain = false;
         std::map<std::vector<uint64_t>, CachedTexture> m_textures;
+        // gscost-1219 lever 2 (PS2X_NATIVE_TEX_MEMO, default on, =0 off; =2 also runs the plain path and stops on a difference):
+        // texture()'s page set per (psm, tbp0, tbw, w, h) memoised with its page list (GSMemory::pagesOf is a pure function
+        // of them), the write count taken over that list only, and the key built in a kept vector (no allocation).
+        struct PagesMemo
+        {
+            uint64_t tag = 0;
+            bool valid = false;
+            uint8_t count = 0; // pages in list; 0xFF: more than kMemoPages (version() over the bit set)
+            static constexpr uint32_t kMemoPages = 32;
+            uint16_t list[kMemoPages] = {};
+            std::bitset<512> pages;
+        };
+        std::array<PagesMemo, 64> m_pagesMemo{};
+        std::vector<uint64_t> m_keyKept;
+        uint32_t m_textureDepth = 0;
+        const PagesMemo &pagesMemo(uint8_t psm, uint32_t tbp0, uint32_t tbw, uint32_t w, uint32_t h);
         size_t m_textureBytes = 0;
         GSDrawState m_state{};
         bool m_haveState = false;

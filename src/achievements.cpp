@@ -18,6 +18,7 @@
 
 #include "../launcher/ra_account.h"
 #include "feature_switch.h"
+#include "mult_cheats.h"
 #include "ps2_runtime.h"
 #include "rc_client.h"
 #include "rhash/md5.h"
@@ -252,7 +253,7 @@ void field()
         g_aside = false; // seen again below, with the progress of the state
     }
     static bool cheated = false; // a cheat turned on meanwhile: nothing more is followed in this run
-    if (cheated || ps2x::pnach::active())
+    if (cheated || ps2x::pnach::active() || cheats::gameplayChanged())
     {
         if (!std::exchange(cheated, true))
             g_status = Status::Off, g_message = "Off while a cheat is on. Start the game without it to go on.";
@@ -319,7 +320,7 @@ void install(PS2Runtime &runtime, const std::filesystem::path &dataDir)
         std::fprintf(stderr, "[achievements] %s\n", g_message.c_str());
         return;
     }
-    if (ps2x::pnach::active())
+    if (ps2x::pnach::active() || cheats::gameplayChanged())
     {
         g_message = "Off while a cheat is on.";
         std::fprintf(stderr, "[achievements] %s\n", g_message.c_str());

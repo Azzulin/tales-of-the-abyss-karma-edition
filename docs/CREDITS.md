@@ -11,12 +11,13 @@ project is not affiliated with them.
 ## The port
 
 **[Tales of the Abyss: Rebirth PC](https://github.com/LostTheCodeInside/tales-of-the-abyss-rebirth-pc)** by
-**[LostTheCodeInside](https://github.com/LostTheCodeInside)** is the base of this fork (version 0.5.0, commit `f7b111c`,
+**[LostTheCodeInside](https://github.com/LostTheCodeInside)** is the base of this fork (version 0.7.0, commit `939e834`,
 GPL-3.0-or-later). Their work includes:
 
 - the recompiler set-up for this game, the boot, the overlays and the documented [findings](findings/);
 - the native Vulkan renderer, widescreen, 60 fps and above, and texture upscaling;
 - the launcher, saves, save states, cheats, texture packs and the settings panel;
+- the autosave, the title menu with New Game+, skipping cutscenes, volume sliders and the import of PCSX2 saves;
 - the Japanese disc, Linux and macOS;
 - the program's icon and most of the documents in this repository.
 
@@ -53,6 +54,7 @@ You can support their work on [Ko-fi](https://ko-fi.com/lostthecodeinside).
 | [libmpeg2](https://libmpeg2.sourceforge.io/) 0.5.1 | Aaron Holtzman, Michel Lespinasse, Sam Hocevar, Christophe Massiot and contributors | the movies' video (`src/fmv`) | GPL-2.0-or-later, `licenses/libmpeg2-GPL-2.0.txt` |
 | [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) | Xintao Wang and contributors | the network weights of "AI" texture upscaling (`models/`) | BSD-3-Clause, `licenses/Real-ESRGAN-BSD-3.txt` |
 | [xBRZ](https://sourceforge.net/projects/xbrz/) 1.9 | Zenju | texture upscaling (`thirdparty/xbrz`) | GPL-3.0 with the author's exception, `licenses/xBRZ-GPL-3.0.txt` |
+| [Anime4K](https://github.com/bloc97/Anime4K), commit `7684e95` | bloc97 | sharper movies (`src/render/anime4k`: its GLSL networks ported to HLSL, weights unchanged) | MIT, `licenses/Anime4K-MIT.txt` |
 | [zlib](https://github.com/madler/zlib) 1.3.1 | Jean-loup Gailly, Mark Adler | texture packs (`thirdparty/zlib`) | zlib, `licenses/zlib-Zlib.txt` |
 | [dr_libs](https://github.com/mackron/dr_libs) | David Reid | Karma Edition's music player: MP3, FLAC, WAV | public domain or MIT-0, `licenses/dr_libs-PublicDomain-or-MIT0.txt` |
 | [stb](https://github.com/nothings/stb) | Sean Barrett | Karma Edition's music player: Ogg Vorbis | MIT or public domain, `licenses/stb-MIT-or-PublicDomain.txt` |
@@ -60,6 +62,7 @@ You can support their work on [Ko-fi](https://ko-fi.com/lostthecodeinside).
 | [WebView2 SDK](https://www.nuget.org/packages/Microsoft.Web.WebView2) | Microsoft | the launcher's window | BSD-3-Clause, `licenses/WebView2-SDK-LICENSE.txt` |
 | [Material Icons](https://fonts.google.com/icons) | Google | the launcher's icons (`launcher/ui/icons.svg`) | Apache-2.0, `licenses/Material-Icons-APACHE-2.0.txt` |
 | [Roboto](https://github.com/googlefonts/roboto) | Christian Robertson, Google | the text of the panels over the game | Apache-2.0, `licenses/Roboto-APACHE-2.0.txt` |
+| [Noto Serif](https://github.com/notofonts/latin-greek-cyrillic) | Google | the autosave notice's text | OFL-1.1, `licenses/NotoSerif-OFL.txt` |
 | [Vulkan Headers](https://github.com/KhronosGroup/Vulkan-Headers) | The Khronos Group | the renderers | Apache-2.0 or MIT, `licenses/Vulkan-Headers.txt` |
 | [Vulkan Memory Allocator](https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator), [D3D12 Memory Allocator](https://github.com/GPUOpen-LibrariesAndSDKs/D3D12MemoryAllocator) | AMD | the renderers | MIT, `licenses/VulkanMemoryAllocator-MIT.txt`, `licenses/D3D12MemoryAllocator-MIT.txt` |
 | [DirectX-Headers](https://github.com/microsoft/DirectX-Headers), [WIL](https://github.com/microsoft/wil) | Microsoft | PCSX2's Direct3D renderer | MIT, `licenses/DirectX-Headers-MIT.txt`, `licenses/WIL-MIT.txt` |

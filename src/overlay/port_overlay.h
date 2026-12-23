@@ -17,6 +17,10 @@ namespace toa::overlay
         bool sharp = true;          // PS2X_NATIVE_PRESENT_SHARP as resolved
         std::string texUpscale;     // PS2X_NATIVE_TEX_UPSCALE as resolved (off, xbrz2, hybrid2, esrgan)
         // Settings the environment gave before toa.ini (they win at every start; the panel still writes toa.ini).
+        // Show the autosave notice at boot (every start while Autosave is on; TOA_AUTOSAVE_NOTICE=0 never, 1 always).
+        bool autosaveNotice = false;
+        // The notice says instead why there are no autosaves: slot 50 holds another save.
+        bool autosaveSlotTaken = false;
         bool envFrameRate = false, envScale = false, envTexUpscale = false, envSharp = false, envFps = false, envRenderer = false,
              envWidescreen = false;
     };
@@ -24,4 +28,6 @@ namespace toa::overlay
     // While the game is held (ps2_hold.h) no field comes: shows the last picture again, with the overlays as they are now.
     void showHeldPicture();
     void install(const Start &start);
+    // The boot's autosave notice is not shown (autosaves are not available in this run). Any thread.
+    void dropAutosaveNotice();
 }

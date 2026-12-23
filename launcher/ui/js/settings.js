@@ -4,6 +4,7 @@ import { state, setSetting, rerender, open } from './app.js';
 import { call, on } from './bridge.js';
 import { h, icon, clear, host, snackbar, dialog, paragraphs, plural } from './ui.js';
 import { createModel, applyLine, applyStatus, describe } from './prebake.js';
+import { parseBinding, keyLabel, padLabel, padFamily, firstPad } from './input.js';
 
 const SCALE_HINTS = { 1: 'PS2 resolution', 2: '≈ 720p', 3: '≈ 1080p', 4: '≈ 1440p', 5: '≈ 1800p', 6: '≈ 4K', 7: '≈ 2520p', 8: '≈ 5K' };
 const ASPECTS = [['4:3', '4:3'], ['16:9', '16:9'], ['stretch', 'Fill window']];
@@ -45,6 +46,7 @@ const TEX_UPSCALE_HINTS = {
 const ANISOTROPY = [['0', 'Off'], ['2', '2×'], ['4', '4×'], ['8', '8×'], ['16', '16×']];
 // Environment variables that win over a setting (launcher.cpp kOverrides).
 const OVERRIDES = {
+  'Game.ExtraArtes': 'PS2X_EXTRA_ARTES', 'Game.L2Switch': 'PS2X_L2_SWITCH', 'Game.Field60': 'PS2X_FIELD_60',
   'Display.Scale': 'PS2X_GS_SCALE', 'Display.FrameRate': 'PS2X_FRAME_RATE', 'Display.Vsync': 'PS2X_PCSX2_VSYNC', 'Display.Aspect': 'PS2X_ASPECT', 'Display.Widescreen': 'PS2X_WIDESCREEN',
   'Display.FXAA': 'PS2X_PCSX2_FXAA', 'Display.Anisotropy': 'PS2X_PCSX2_ANISOTROPY', 'Display.FpsCounter': 'PS2X_SHOW_FPS',
   'Display.NativeFXAA': 'PS2X_NATIVE_FXAA', 'Display.NativeAnisotropy': 'PS2X_NATIVE_ANISOTROPY', 'Display.NativeHdText': 'PS2X_NATIVE_HD_TEXT',
@@ -53,6 +55,8 @@ const OVERRIDES = {
   'Display.TexturePack': 'PS2X_PCSX2_TEXTURES', 'Display.TexturePrecache': 'PS2X_PCSX2_TEXTURE_PRECACHE', 'Display.TextureDump': 'PS2X_PCSX2_TEXTURE_DUMP',
   'Display.Renderer': 'PS2X_GS_RENDERER', 'Audio.Mute': 'PS2X_AUDIO_MUTE',
   'Game.KarmaEdition': 'TOA_KARMA', 'Game.SkipIntro': 'PS2X_SKIP_INTRO', 'Input.ButtonIcons': 'PS2X_BUTTON_ICONS', 'Audio.Interp': 'PS2X_SPU2_INTERP', 'Audio.AdxResample': 'PS2X_ADX_RESAMPLE',
+  'Audio.MusicVolume': 'PS2X_AUDIO_VOL_MUSIC', 'Audio.EffectsVolume': 'PS2X_AUDIO_VOL_EFFECTS', 'Audio.VoiceVolume': 'PS2X_AUDIO_VOL_VOICE',
+  'Audio.MovieVolume': 'PS2X_AUDIO_VOL_MOVIE',
 };
 
 // "Auto (monitor)": what the launcher window's monitor gives (launcher.cpp displayJson, src/display_auto.h: the same formulas as
@@ -241,10 +245,15 @@ function karmaRows() {
     rerender('settings');
     document.querySelector('#page-settings [aria-labelledby="label-Game.KarmaEdition"]')?.focus({ preventScroll: true });
   });
+  const party = toggle('Game.Party', off);
+  party.addEventListener('change', () => { // Quick character switch waits for it
+    rerender('settings');
+    document.querySelector('#page-settings [aria-labelledby="label-Game.Party"]')?.focus({ preventScroll: true });
+  });
   return [
     row('Game.KarmaEdition', 'Use what Karma Edition adds', jpDisc() ? 'USA disc only.'
       : off ? 'Everything below is left out: the game plays as in the original.' : 'Turn this off to leave out everything below at once.', whole, { disabled: jpDisc() }),
-    ...KARMA.map(([key, title, text]) => (title ? row(key, title, text, toggle(key, off), { disabled: off }) : h('div', { class: 'list__subheader' }, key))),
+    ...KARMA.map(([key, title, text]) => (title ? row(key, title, text, key === 'Game.Party' ? party : toggle(key, off), { disabled: off }) : h('div', { class: 'list__subheader' }, key))),
     ...(host.game === 'toa.exe' ? achievementRows(off) : []),
   ];
 }
@@ -310,6 +319,63 @@ function group(key, options, disabled = false, shown = state.settings[key]) {
         rerender('settings');
       },
     }, icon('check', 'icon--sm'), label)));
+}
+
+// What L3 and L1 are on the player's own controls (toa.ini [Pad1]): "L3 is F on your keyboard and LS on an Xbox gamepad."
+function shoulderText(name, own) {
+  const { keys, pad, other } = parseBinding(state.pad?.[name]);
+  if (!keys.length && !pad.length && !other.length) return `${name} has no key or button yet: set one on the Controls page.`;
+  const connected = firstPad(), family = padFamily(connected);
+  const buttons = family === 'ps' ? pad.filter((item) => item !== own) : pad; // on a PlayStation pad it is the button itself
+  const places = [];
+  if (keys.length) places.push(`${keys.map(keyLabel).join(' or ')} on your keyboard`);
+  if (buttons.length) places.push(`${buttons.map((item) => padLabel(item, family)).join(' or ')} on ${connected ? 'your' : 'an Xbox'} gamepad`);
+  return places.length ? `${name} is ${places.join(' and ')}.` : '';
+}
+function extraArtesRow() {
+  const off = jpDisc();
+  return row('Game.ExtraArtes', 'Second artes page', off ? 'Not available on the Japanese disc yet.'
+    : ['In the artes menu, press L3 to open a second page of artes and shortcuts. In battle, hold L1 to use it.',
+      shoulderText('L3', 'LeftStick'), shoulderText('L1', 'LeftShoulder')].filter(Boolean).join(' '),
+  toggle('Game.ExtraArtes', off), { disabled: off });
+}
+function l2SwitchRow() {
+  const party = state.settings['Game.KarmaEdition'] !== '0' && state.settings['Game.Party'] !== '0';
+  const off = jpDisc() || party;
+  return row('Game.L2Switch', 'Quick character switch', jpDisc() ? 'Not available on the Japanese disc yet.'
+    : party ? 'L2 already brings in the whole party (Karma Edition, below). Turn that off to use this instead.'
+    : ['In battle, hold L2 and press left or right on the D-pad to play as the previous or next character. '
+      + 'You need the Moon Selector, as in the battle menu. If free run is on L2 in the game\'s button settings, '
+      + 'left and right on the D-pad no longer steer it; the left stick still does.', shoulderText('L2', '+LeftTrigger')].filter(Boolean).join(' '),
+  toggle('Game.L2Switch', off), { disabled: off });
+}
+
+// Volume per class (audio-vol-1214): 0-100 in steps of 5, 100 = the sound as without the setting. Mute wins over all four.
+function volumeText(value) { return value === 0 ? 'Off' : `${value}%`; }
+function volumeRow(key, title, supporting) {
+  const muted = state.settings['Audio.Mute'] === '1';
+  const stored = Number.parseInt(state.settings[key] ?? '100', 10);
+  const value = Number.isFinite(stored) ? Math.min(100, Math.max(0, stored)) : 100;
+  const output = h('strong', {}, volumeText(value));
+  const slider = h('input', {
+    class: 'slider', type: 'range', min: '0', max: '100', step: '5', value: String(value), disabled: muted,
+    'aria-labelledby': `label-${key}`, 'aria-valuetext': value === 0 ? 'off' : `${value} percent`,
+  });
+  const paint = (current) => {
+    slider.style.setProperty('--fill', `${current}%`);
+    output.textContent = volumeText(current);
+    slider.setAttribute('aria-valuetext', current === 0 ? 'off' : `${current} percent`);
+  };
+  paint(value);
+  slider.addEventListener('input', () => paint(Number(slider.value)));
+  slider.addEventListener('change', () => setSetting(key, slider.value));
+  return h('div', { class: `row row--slider row--volume ${muted ? 'is-disabled' : ''}` },
+    h('div', {},
+      h('div', { class: 'row__title', id: `label-${key}` }, title),
+      supportingText(supporting),
+      overrideNote(key)),
+    h('div', { class: 'scale-value volume-value' }, output),
+    slider);
 }
 
 function scaleRow(disabled) {
@@ -939,6 +1005,9 @@ export function renderSettings(section) {
         : row('Display.Aspect', 'Aspect ratio', 'The game draws 4:3. 16:9 and Fill window stretch it.',
           group('Display.Aspect', ASPECTS, builtin), { disabled: builtin }),
       frameRateRow(builtin),
+      row('Game.Field60', '60 FPS in towns and dungeons',
+        'Towns, dungeons and the world map run at 60 frames a second instead of 30. Turn it off if a scene there misbehaves.',
+        toggle('Game.Field60')),
       row('Display.FpsCounter', 'Frame rate counter', 'F3 shows or hides it in the game.', toggle('Display.FpsCounter')),
       isPcsx2() ? row('Display.Vsync', 'Vertical sync', VSYNC_HINTS[vsync], group('Display.Vsync', VSYNC), { variants: Object.values(VSYNC_HINTS) }) : null), // PCSX2 GS's own setting
     card('upscaling', 'Upscaling', 'Makes the game look sharper than it did on a PS2.',
@@ -976,10 +1045,19 @@ export function renderSettings(section) {
     card('game', 'Game', '',
       row('Game.SkipIntro', 'Skip intro', 'Skips the company logos at start-up. Once you have a save, the opening movie is skipped too.',
         toggle('Game.SkipIntro')),
-      buttonIconsRow()),
+      buttonIconsRow(),
+      extraArtesRow(),
+      l2SwitchRow()),
     card('karma', 'Karma Edition', 'All of it is optional. Your saves work either way.', karmaRows()),
-    card('sound', 'Sound', '',
-      row('Audio.Mute', 'Mute', 'Turns all game sound off.', toggle('Audio.Mute'))),
+    card('sound', 'Sound', 'Changes take effect the next time you start the game.',
+      row('Audio.Mute', 'Mute', 'Turns all game sound off.', h('input', {
+        class: 'switch', type: 'checkbox', role: 'switch', 'aria-labelledby': 'label-Audio.Mute', checked: state.settings['Audio.Mute'] === '1',
+        onchange: (event) => { setSetting('Audio.Mute', event.target.checked ? '1' : '0'); rerender('settings'); }, // the sliders follow
+      })),
+      volumeRow('Audio.MusicVolume', 'Music', 'Background music, including the world map theme and short fanfares.'),
+      volumeRow('Audio.EffectsVolume', 'Sound effects', 'Footsteps, attacks, menus and everything else the world makes.'),
+      volumeRow('Audio.VoiceVolume', 'Voices', 'Spoken lines in scenes, skits and battles.'),
+      volumeRow('Audio.MovieVolume', 'Movies', 'The sound of the animated cutscenes.')),
     advanced);
   playMotion(section, oldPanel);
   keepAnchor(section);

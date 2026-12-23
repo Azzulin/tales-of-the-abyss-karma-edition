@@ -66,6 +66,88 @@ async function backupNow() {
   if (result) snackbar(`Backup ${result.name}: ${plural(result.files, 'file')}, ${bytes(result.bytes)}, checked`);
 }
 
+// ---- Import PCSX2 saves (save_import.cpp) ----------------------------------------------------------------------------
+async function importSaves() {
+  if (wantedFormat() === 'card') {
+    await dialog({
+      title: 'Not available with memory card files',
+      iconName: 'info',
+      body: paragraphs('The game keeps its saves on a memory card file here (SaveFormat = card in toa.ini). To use saves from PCSX2, copy its card file into the game\'s folder instead.'),
+      actions: [{ label: 'OK', value: null, kind: 'filled', autofocus: true }],
+      dismissValue: null,
+    });
+    return;
+  }
+  const kind = await dialog({
+    title: 'Import PCSX2 saves',
+    iconName: 'download',
+    body: paragraphs('Choose a memory card file (.ps2) or a .psu save. For a PCSX2 folder card or a single save folder, choose Folder.',
+      'The saves of this game are copied in. Nothing you have is replaced, and the source is only read.'),
+    actions: [
+      { label: 'Cancel', value: null },
+      { label: 'Folder', value: 'folder' },
+      { label: 'File', value: 'file', kind: 'filled', autofocus: true },
+    ],
+    dismissValue: null,
+  });
+  if (!kind) return;
+  const result = await runJob('Reading and importing the saves…', 'importSaves', { kind });
+  if (result && !result.cancelled) await importResult(result);
+}
+
+// The number the game's Load list shows for a save: the list starts at 1, the folder names at 0.
+const saveNumber = (slot) => slot + 1;
+
+// The card folders that are not numbered saves: the progress shared by all saves (BASLUS-21386_TOASYS) and the game's second
+// folder of it (BASLUS-21386TOASB000, same system icon). The JP disc's names end the same way.
+const sharedTitle = (name) => /_TOASYS$/.test(name) ? 'Progress shared by all saves'
+  : /TOASB\d{3}$/.test(name) ? 'Progress shared by all saves · second folder' : '';
+
+// What happened to one save: its name, and the line below it.
+function importLine(item) {
+  const number = item.status === 'skipped' || item.to < 0 ? item.from : item.to;
+  const title = number >= 0 ? `No. ${saveNumber(number)}${item.place ? ` · ${item.place}` : ''}` : sharedTitle(item.name) || item.name;
+  const moved = item.from >= 0 && item.to >= 0 && item.from !== item.to;
+  const text = {
+    imported: !moved ? 'Imported'
+      : item.autosave ? `Imported. No. ${saveNumber(item.from)} is kept for autosave, so it got No. ${saveNumber(item.to)}.`
+        : `Imported. No. ${saveNumber(item.from)} is another save here, so it got No. ${saveNumber(item.to)}.`,
+    same: moved ? `Already here as No. ${saveNumber(item.to)}` : 'Already here',
+    aside: 'You already have this, so yours stays in use. To change to the imported one, choose "Use this one" on this page.',
+    skipped: `Not imported: ${item.reason}`,
+  }[item.status];
+  return h('div', { class: 'item' },
+    icon({ imported: 'check', same: 'save', aside: 'history', skipped: 'warning' }[item.status]),
+    h('div', {}, h('div', { class: 'item__title' }, title), h('div', { class: 'item__meta' }, text)), null);
+}
+
+async function importResult(result) {
+  const items = result.items ?? [];
+  const saves = items.filter((item) => item.status === 'imported' && item.to >= 0).length;
+  const added = items.some((item) => item.status === 'imported' || item.status === 'aside');
+  const shared = items.some((item) => item.to < 0 && sharedTitle(item.name) && (item.status === 'imported' || item.status === 'aside'));
+  const notes = [];
+  if (!items.length) {
+    notes.push(result.cardInFolder
+      ? `${result.source} holds memory card files. Import again and choose File to pick one.`
+      : `There are no saves of this game in ${result.source}.`);
+  }
+  if (result.others) notes.push(`${plural(result.others, 'save')} of other games ${result.others === 1 ? 'was' : 'were'} left out.`);
+  if (result.backup) notes.push('Your saves were backed up first (see Backups).');
+  const order = ['imported', 'aside', 'skipped', 'same'];
+  await dialog({
+    title: saves ? `${plural(saves, 'save')}${shared ? ' and shared progress' : ''} imported` : added ? 'Shared progress imported' : 'Nothing to import',
+    iconName: added ? 'check' : 'info',
+    body: [
+      items.length ? h('div', { class: 'import-list' }, [...items]
+        .sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status) || a.to - b.to || a.from - b.from).map(importLine)) : null,
+      ...paragraphs(...notes),
+    ].filter(Boolean),
+    actions: [{ label: 'Done', value: null, kind: 'filled', autofocus: true }],
+    dismissValue: null,
+  });
+}
+
 function backupDate(name) {
   const match = /^(\d{4})-(\d{2})-(\d{2})_(\d{2})-(\d{2})-(\d{2})/.exec(name);
   if (!match) return name;
@@ -216,8 +298,8 @@ function saveDataCard() {
           (save.party ?? []).map((member) => `${member.name} Lv ${member.level}`).join(', ')].filter(Boolean).join(' · ');
         return h('div', { class: 'save-item' },
           h('div', {},
-            h('div', { class: 'save-item__title' }, save.place || `Save ${save.slot}`),
-            h('div', { class: 'save-item__sub' }, [`No. ${save.slot}`, detail].filter(Boolean).join(' · '))),
+            h('div', { class: 'save-item__title' }, save.place || `Save ${saveNumber(save.slot)}`),
+            h('div', { class: 'save-item__sub' }, [`No. ${saveNumber(save.slot)}`, save.autosave ? 'Autosave' : '', detail].filter(Boolean).join(' · '))),
           h('div', { class: 'save-item__when' }, save.modified ? when(save.modified) : '', h('br'), bytes(save.bytes)));
       });
   return h('div', { class: 'card slot' },
@@ -258,7 +340,7 @@ function backupsCard() {
     backups.length ? backups.map((backup) => h('div', { class: 'item' },
       icon('backup'),
       h('div', {},
-        h('div', { class: 'item__title' }, backupDate(backup.name), backup.name.includes('_before-') ? h('span', { class: 'muted small' }, ' · before a restore') : null),
+        h('div', { class: 'item__title' }, backupDate(backup.name), backup.name.includes('_before-') ? h('span', { class: 'muted small' }, backup.name.includes('_before-import') ? ' · before an import' : ' · before a restore') : null),
         h('div', { class: 'item__meta' }, `${plural(backup.files, 'file')} · ${bytes(backup.bytes)} · SHA-256 list`)),
       h('button', {
         class: 'button button--outlined button--small', type: 'button', disabled: Boolean(data.locked) || Boolean(job),
@@ -298,7 +380,7 @@ function loadPicture(save, frame) {
 function savePicture(save) {
   const frame = h('div', { class: 'save-card__frame' },
     h('div', { class: 'save-card__empty' }, icon('save'), h('span', {}, 'No picture')),
-    h('span', { class: 'save-card__no' }, `No. ${save.slot}`));
+    h('span', { class: 'save-card__no' }, [`No. ${saveNumber(save.slot)}`, save.autosave ? 'Autosave' : ''].filter(Boolean).join(' · ')));
   loadPicture(save, frame);
   return frame;
 }
@@ -312,7 +394,7 @@ function saveCard(save) {
   return h('article', { class: 'card save-card' },
     savePicture(save),
     h('div', { class: 'save-card__body' },
-      h('h3', { class: 'save-card__place' }, save.place || `Save ${save.slot}`),
+      h('h3', { class: 'save-card__place' }, save.place || `Save ${saveNumber(save.slot)}`),
       save.party?.length ? h('ul', { class: 'save-card__party', 'aria-label': 'Party' }, save.party.map(memberChip)) : null,
       h('div', { class: 'save-card__facts' },
         facts.length ? h('span', {}, facts.join(' · ')) : null,
@@ -394,6 +476,7 @@ function renderSavedata(disabled, locked) {
         data ? savedataLedger() : null,
         h('div', { class: 'banner__actions' },
           h('button', { class: 'button button--filled', type: 'button', disabled, onclick: backupNow }, icon('backup'), 'Back up now'),
+          h('button', { class: 'button button--tonal', type: 'button', disabled, onclick: importSaves }, icon('download'), 'Import PCSX2 saves'),
           h('button', { class: 'icon-button', type: 'button', 'aria-label': 'Open the savedata folder', title: 'Open savedata folder', onclick: () => open('savedata') }, icon('folder'))))),
     locked ? h('div', { class: 'notice notice--warning' }, icon('warning'), h('div', {}, locked), null) : null,
     job ? h('div', { class: 'card job' }, h('span', {}, job), h('div', { class: 'progress', role: 'progressbar', 'aria-label': job })) : null,
@@ -430,6 +513,7 @@ function render() {
         data ? ledger() : null,
         h('div', { class: 'banner__actions' },
           h('button', { class: 'button button--filled', type: 'button', disabled, onclick: backupNow }, icon('backup'), 'Back up now'),
+          h('button', { class: 'button button--tonal', type: 'button', disabled, onclick: importSaves }, icon('download'), 'Import PCSX2 saves'),
           h('button', { class: 'icon-button', type: 'button', 'aria-label': 'Open the memory card folder', title: `Open ${cardFolder()} folder`, onclick: () => open('memcards') }, icon('folder')))),
       data ? h('div', { class: 'meters' }, data.cards.map(cardMeter)) : null),
     locked ? h('div', { class: 'notice notice--warning' }, icon('warning'), h('div', {}, locked), null) : null,
