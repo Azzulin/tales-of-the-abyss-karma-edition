@@ -10,7 +10,7 @@
 #   --no-install    do not install packages: only say which are needed
 #   --container     build in an Ubuntu 22.04 container (podman or docker): nothing is installed on this system. The way on SteamOS and
 #                   other systems that cannot install packages, and the one whose result runs on the most distributions
-#   --package V     also make dist/TalesOfTheAbyssKarmaEdition-V-linux-steamdeck.tar.gz (V: a version of CHANGELOG.md)
+#   --package V     also make dist/TalesOfTheAbyssKarmaEdition-V-linux-steamdeck.tar.gz (V: a version of CHANGELOG.md); with --container or on Ubuntu 22.04
 #   --source URL    where your source code is, for the package (GPL-3.0)
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
@@ -26,6 +26,10 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || die "this needs a 64-bit Intel or AMD Linux (on Windows: build_windows.bat, or this script in WSL 2)"
+
+name_disc() { # the launcher and the game start with this disc image; settings that are there stay
+    [[ -z $1 || -e build/linux/bin/toa.ini ]] || printf '[Game]\nIso=%s\n' "$1" > build/linux/bin/toa.ini
+}
 
 # ---- The disc image: needed the first time, and remembered.
 mkdir -p build
@@ -55,12 +59,14 @@ if [[ $container == 1 ]]; then
     "$engine" run --rm --security-opt label=disable "${mount[@]}" docker.io/library/ubuntu:22.04 \
         bash /karma/build_linux.sh "${args[@]}"
     [[ -z $iso ]] || printf '%s\n' "$iso" > build/disc-image.txt
+    name_disc "$iso"
     exit 0
 fi
 
 # ---- Packages.
 . /etc/os-release
 if [[ -n ${KARMA_OWNER:-} ]]; then export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0='*'; fi # Docker's root in the user's folder
+[[ -z $version || "$ID ${VERSION_ID:-}" == "ubuntu 22.04" ]] || die "--package needs --container here: what this system makes would not start on older ones"
 sudo=; [[ $(id -u) == 0 ]] || sudo=sudo
 case " $ID ${ID_LIKE:-} " in
     *" steamos "*) die "SteamOS cannot install the packages: use ./build_linux.sh --container \"$iso\"";;
@@ -140,12 +146,19 @@ if [[ -n $iso ]]; then
     step "Your disc image: $iso"
     python3 tools/disc.py extract "$iso" disc || die "this image cannot be used: it must be the USA release (SLUS-21386) as a plain .iso"
 fi
+# What another system compiled (in a container and out of it, or before an upgrade) cannot be mixed with this one's. bin keeps the saves and settings.
+system="$ID ${VERSION_ID:-}"
+if [[ -d build/linux-tools && $(cat build/linux-system.txt 2>/dev/null) != "$system" ]]; then
+    rm -rf build/linux-tools
+    [[ ! -d build/linux ]] || find build/linux -mindepth 1 -maxdepth 1 ! -name bin -exec rm -rf {} +
+fi
+printf '%s\n' "$system" > build/linux-system.txt
 common=(-G Ninja -DCMAKE_BUILD_TYPE=Release -DTOA_LLVM_ROOT="$llvm" -Wno-dev)
 step "The recompiler"
 cmake -S . -B build/linux-tools "${common[@]}" -DCMAKE_TOOLCHAIN_FILE=cmake/toolchain-linux-clang.cmake > build/linux-tools.log 2>&1 || { tail -20 build/linux-tools.log; die "configuring failed (build/linux-tools.log)"; }
 cmake --build build/linux-tools --target ps2_recomp vu1_recomp -j "$jobs" >> build/linux-tools.log 2>&1 || { grep -E "error|FAILED" build/linux-tools.log | head -20; die "see build/linux-tools.log"; }
 # Again only when the recompiler, its settings or the disc's files changed.
-stamp=$(cat build/linux-tools/bin/ps2_recomp build/linux-tools/bin/vu1_recomp disc/* $(find recomp tools -maxdepth 1 -type f | sort) | sha256sum | cut -d' ' -f1)
+stamp=$(cat build/linux-tools/bin/ps2_recomp build/linux-tools/bin/vu1_recomp disc/* $(find recomp tools -maxdepth 1 -type f \( -path "recomp/*" -o -name "*.py" -o -name generate.sh \) | sort) | sha256sum | cut -d' ' -f1)
 if [[ ! -f generated/register_functions.cpp || $(cat build/generated.stamp 2>/dev/null) != "$stamp" ]]; then
     step "Turning the game's program into C++ (some minutes)"
     TOOLS=build/linux-tools/bin sh tools/generate.sh || die "see build/recomp*.log"
@@ -169,6 +182,7 @@ set -e
 [[ $status == 0 ]] || die "the build stopped (build/linux.log). Out of memory? Try --jobs 2. Run this again: it goes on from where it was"
 [[ -x build/linux/bin/toa && -x build/linux/bin/toa_launcher ]] || die "the build did not finish (build/linux.log)"
 cp tools/release/steam-deck.sh build/linux/bin/
+[[ $iso == /disc.iso ]] || name_disc "$iso"
 python3 tools/icon_png.py resources/toa.ico build/linux/bin/toa.png
 if [[ -n $version ]]; then
     step "The package"

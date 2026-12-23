@@ -63,6 +63,9 @@ Ideas put aside: [fof-design.md](fof-design.md) (elements for the melee fighters
 
 | Tool | What |
 |---|---|
+| `build_windows.bat` (`tools/build_windows.ps1`, `tools/unpack_llvm.py`), `build_linux.sh` | everything from a disc image in one command, the tools included; for players ([BUILDING.md](../BUILDING.md)) |
+| `tools/package_release.ps1`, `tools/package_release_linux.sh` | the two downloads of a release; the Linux one refuses programs that need a glibc newer than 2.35 |
+| `tools/release/steam-deck.sh` | in the Linux download: takes the disc image, writes `toa.ini` and adds the game to Steam |
 | `tools/ra_stand_in.py` | a stand-in for RetroAchievements on this PC (`TOA_RA_HOST`) |
 | `tools/play_plan.py` | plays timed steps in the game (loads, buttons, warps, positions) and takes pictures of the window; `TOA_EXE` names another copy of the game, for tests that write saves |
 | `tools/battle_stress.py` | battles with random swaps and the arte (`TOA_RESONANCE=1`) |

@@ -36,7 +36,7 @@ folder and ends with `build/linux/bin`: start `toa_launcher` there. Run it again
 
 **On a Steam Deck**, and wherever you cannot or do not want to install packages, add `--container`: everything happens in an Ubuntu 22.04 container
 (podman, which SteamOS has, or docker). Then run `build/linux/bin/steam-deck.sh`, which adds the game to Steam. On another PC, copy `build/linux/bin` to
-the Deck, or make the release's archive with `--package 0.7.0-karma.2`. A copy built with `--container` or on Ubuntu 22.04 runs on every newer system; one
+the Deck, or make the release's archive with `--container --package 0.7.0-karma.2`. A copy built with `--container` or on Ubuntu 22.04 runs on every newer system; one
 built directly on a newer system needs that system or a newer one.
 
 On Windows the same script works in WSL 2 (`wsl --install`). Clone into the Linux home folder there, not under `/mnt/c`.

@@ -17,6 +17,7 @@ $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
 $root = Split-Path $PSScriptRoot
 Set-Location $root
+[Environment]::CurrentDirectory = $root # for the .NET calls here and in package_release.ps1
 function Step([string]$text) { Write-Host "`n== $text" -ForegroundColor Cyan }
 function Stop-Build([string]$text) { Write-Host "`nerror: $text" -ForegroundColor Red; exit 1 }
 function Update-Path { # what an installer has just added
@@ -97,7 +98,7 @@ function Get-Checked([string]$url, [string]$file, [string]$sha256) {
     for ($try = 1; $try -le 4; $try++) {
         if ((Test-Path $file) -and (Get-FileHash $file -Algorithm SHA256).Hash -eq $sha256) { return }
         if ($try -eq 3) { Remove-Item $file -Force -ErrorAction SilentlyContinue } # what is there is damaged
-        & curl.exe -fL --retry 5 --retry-delay 3 -C - -o $file $url | Out-Host
+        & curl.exe -fL "-#" --retry 5 --retry-delay 3 -C - -o $file $url | Out-Host
     }
     if ((Test-Path $file) -and (Get-FileHash $file -Algorithm SHA256).Hash -eq $sha256) { return }
     Remove-Item $file -Force -ErrorAction SilentlyContinue
@@ -130,22 +131,24 @@ $env:JOBS = "$Jobs"
 
 # ---- The game's program, from the disc image to C++: again only when the recompiler, its settings or the image changed.
 $text = "$Iso $((Get-Item -LiteralPath $Iso).Length) $((Get-Item -LiteralPath $Iso).LastWriteTimeUtc.Ticks)`n"
-foreach ($f in @(Get-Item "build.bat") + @(Get-ChildItem "recomp", "tools" -File) + @(Get-ChildItem "runtime\ps2xRecomp" -File -Recurse)) { $text += (Get-FileHash -LiteralPath $f.FullName).Hash }
+foreach ($f in @(Get-Item "build.bat") + @(Get-ChildItem "recomp" -File) + @(Get-ChildItem "tools\*.py") + @(Get-ChildItem "runtime\ps2xRecomp" -File -Recurse)) { $text += (Get-FileHash -LiteralPath $f.FullName).Hash }
 $bytes = [Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($text))
 $stamp = [BitConverter]::ToString($bytes)
 if (-not (Test-Path "generated\register_functions.cpp") -or -not (Test-Path "build\generated.stamp") -or (Get-Content "build\generated.stamp" -Raw).Trim() -ne $stamp) {
     Step "Turning the game's program into C++ (about 10 minutes)"
     $env:DISC = $Iso
-    & cmd /c "build.bat generate"
+    & (Join-Path $root "build.bat") generate # the whole path: the current folder may be kept out of the search
     if ($LASTEXITCODE) { Stop-Build "the game's program could not be recompiled: the lines above say why (docs\BUILDING.md, If the build fails)" }
     Set-Content "build\generated.stamp" $stamp -Encoding ascii
 }
 
 Step "Compiling with $Jobs jobs (half an hour to two hours the first time)"
-& cmd /c "tools\clang_build_windows.bat"
+& (Join-Path $PSScriptRoot "clang_build_windows.bat")
 if ($LASTEXITCODE) { Stop-Build "the build stopped. Out of memory? Try -Jobs 2. Start this again: it goes on from where it was" }
+$ini = Join-Path $root "build\clang\bin\toa.ini"
+if (-not (Test-Path $ini)) { [IO.File]::WriteAllText($ini, "[Game]`r`nIso=$Iso`r`n", (New-Object Text.UTF8Encoding $false)) } # the launcher starts with this disc image
 if ($Package) {
     Step "The package"
-    & (Join-Path $PSScriptRoot "package_release.ps1") -Version $Package -Bin "build\clang\bin" -SourceUrl $SourceUrl
+    & (Join-Path $PSScriptRoot "package_release.ps1") -Version $Package -Bin (Join-Path $root "build\clang\bin") -SourceUrl $SourceUrl
 }
 Write-Host "`nDone. Play: $root\build\clang\bin\toa_launcher.exe" -ForegroundColor Green

@@ -1,11 +1,24 @@
 # Fork status
 
-Updated 2026-12-23, twelfth session in this fork. Upstream base: `939e834` (v0.7.0). The map of the documents, features, buttons, switches and tools: [README.md](README.md).
+Updated 2026-12-23, thirteenth session in this fork. Upstream base: `939e834` (v0.7.0). The map of the documents, features, buttons, switches and tools: [README.md](README.md).
 
 ## Resume here
 
 `build/clang/bin/toa.exe` is the newest build (all commits included). **Nothing is half done.** **Next: the owner signs in to RetroAchievements in the launcher and plays**; one real unlock is what is missing. Everything below waits for the owner to play it; what they find comes first, then "Next".
-**Twelfth session (2026-12-23): automatic and faster dialogue**, asked for by the owner: SELECT for automatic lines, R2 held for three times the speed. [dialogue.md](dialogue.md) has how it works. Not in a release yet.
+**Thirteenth session (2026-12-23): Linux and Steam Deck, one-command builds, a notice on the new stories**, asked for by the owner (no macOS). Release `v0.7.0-karma.2`.
+- One download for Linux and Steam Deck, made on Ubuntu 22.04 (glibc 2.35). `steam-deck.sh` in it asks for the disc image and adds the game to Steam. DXC needs glibc 2.38 and stopped the first build:
+  `cmake/dxc_host.cmake` runs it on Ubuntu 24.04's C libraries, unpacked in the build folder.
+- `build_windows.bat` and `build_linux.sh [--container]`: everything from a disc image, tools included ([BUILDING.md](../BUILDING.md)).
+- Asch's and Legretta's stories say before they begin that they are unfinished (`Scene::unfinished`), also in the journal, the launcher and the documents.
+Checked: both notices, in the game, with the choice and the story after them (Legretta's from the Windows zip, unzipped in a folder with a space and accents). The Linux archive on Ubuntu 22.04 (first start from the disc image, the opening movie, a state,
+the launcher) and on 24.04 (`steam-deck.sh` with the path typed, a state in the native renderer's exact mode, as a Deck has it). All of it in WSL with Mesa's software driver: **no real Deck, no Linux graphics card, no sound, no pad, no Game Mode**.
+Checked: `build_windows.bat` from a clean clone (22 minutes with 8 jobs; `generated/` the same as ours, file by file), `build_linux.sh` from a clean clone as a plain user on a new Ubuntu 24.04 (24 minutes), stopped and started again on both.
+Not checked: the scripts installing Visual Studio, Python or CMake with winget; Debian, Fedora, Arch; docker.
+Found by those runs and fixed: `build.bat` was looked for in the current folder only; a relative path for the package; the C++ made again for any change in `tools/`; the launcher asked for the disc image the script knew; `--package` on a new system failed only at the end.
+Misled: on 22.04's old Mesa `PS2X_GS_RENDERER=native-vk` has no exact mode and shows half-drawn pictures, on Windows too (`PS2X_NATIVE_TEST_NO_INTERLOCK=1`); without the variable such a system gets the built-in renderer, which is right. GTK opens on WSLg's own
+screen unless `GDK_BACKEND=x11`. Two builds at a time left the PC 0.4 GB of memory: one at a time.
+**The build folders were removed afterwards, on the owner's word**: only `build/clang/bin` (the playable game with its saves) is left. `build_windows.bat` brings the rest back.
+**Twelfth session (2026-12-23): automatic and faster dialogue**, asked for by the owner: SELECT for automatic lines, R2 held for three times the speed. [dialogue.md](dialogue.md) has how it works. In release `v0.7.0-karma.2`.
 Checked with `play_plan.py`: about 20 lines without a voice and two windows of two pages went on alone (Asch's story); SELECT on and off, and kept in the ini; R2 on and off with its mark; in Luke's room a voiced line, whose voice ended 33 fields after the text
 and whose page went at 57. That line first stayed for good: 5 had been taken for "playing" and is the player's end (fixed).
 Not checked: a long voiced conversation, talking to people in a town, a question, the launcher's switch and `Dialogue = 0` in the running game, R2's speed with a clock, frame times with and without it, a real pad. The mark is drawn by the native renderer only.
