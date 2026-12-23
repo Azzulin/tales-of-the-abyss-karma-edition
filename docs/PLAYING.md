@@ -82,6 +82,7 @@ Without the launcher, add the lines you want to `toa.ini`, next to the game, und
 | `Music = 0` | the game's own music everywhere, and no Music page in the journal. Your lists are kept |
 | `Achievements = 0` | no achievements, even when you are signed in |
 | `QuickMenu = 0` | F1, and SELECT + START, open the settings directly |
+| `Dialogue = 0` | every line of a scene waits for the button; SELECT and R2 are the game's own there |
 | `KarmaTitle = 0` | the game's own title screen (also in the settings over the game) |
 
 - **Saves work either way.** A quest you began is where you left it when you turn it on again.
@@ -91,6 +92,9 @@ Without the launcher, add the lines you want to `toa.ini`, next to the game, und
 
 ## Skipping, autosave and the title menu
 
+- **Automatic lines**: tap SELECT during a scene or a talk, and the lines go on by themselves: after the voice, or after the time it
+  takes to read them. Tap it again to turn this off. The game remembers it. Questions still wait for your answer.
+- **Faster scenes**: hold R2 during a scene or a talk to play it three times as fast, without sound.
 - **Skip a cutscene or movie**: hold Triangle for two seconds. A ring fills; letting go early cancels it. Choices and battles
   still wait for you.
 - **Autosave**: the game saves by itself in save No. 50 after you enter a new area, at most once every two minutes, and right

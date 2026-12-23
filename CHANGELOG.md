@@ -2,6 +2,14 @@
 
 The versions named `karma` are Karma Edition's; the others are those of Tales of the Abyss: Rebirth PC, which it is based on.
 
+## Unreleased
+
+### Added
+- Automatic lines: tap SELECT in a scene or a talk and the lines go on by themselves, after the voice or after the time it takes to
+  read them. Tap again to turn it off.
+- Faster scenes: hold R2 in a scene or a talk to play it three times as fast, without sound.
+- Both are optional: Settings > Karma Edition > Automatic and faster dialogue, or `Dialogue = 0` in `toa.ini`.
+
 ## 0.7.0-karma.1 - 2026-12-22
 
 Karma Edition is now based on Rebirth PC 0.7.0: everything under 0.6.0, 0.6.1 and 0.7.0 below is in it, with these

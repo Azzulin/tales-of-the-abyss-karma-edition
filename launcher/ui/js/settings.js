@@ -236,6 +236,7 @@ const KARMA = [
   ['Game.Journal', 'Journal', 'L3 opens it where you can walk: what is next, side quests, the Synopsis and music.'],
   ['Game.Music', 'Your own music', 'Plays the tracks you chose on the journal\'s Music page. Off: the game\'s own music everywhere.'],
   ['Game.QuickMenu', 'Quick menu', 'F1, or SELECT and START held, opens achievements, journal, music, save state and settings. Off: the settings only.'],
+  ['Game.Dialogue', 'Automatic and faster dialogue', 'In scenes, SELECT makes the lines go on by themselves and holding R2 plays three times as fast. Off: every line waits for the button.'],
   ['Game.KarmaTitle', 'Title screen', 'Luke and Asch by night. Off: the game\'s own title screen.'],
 ];
 function karmaRows() {

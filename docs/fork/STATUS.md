@@ -1,10 +1,19 @@
 # Fork status
 
-Updated 2026-12-22, eleventh session in this fork. Upstream base: `939e834` (v0.7.0). The map of the documents, features, buttons, switches and tools: [README.md](README.md).
+Updated 2026-12-23, twelfth session in this fork. Upstream base: `939e834` (v0.7.0). The map of the documents, features, buttons, switches and tools: [README.md](README.md).
 
 ## Resume here
 
 `build/clang/bin/toa.exe` is the newest build (all commits included). **Nothing is half done.** **Next: the owner signs in to RetroAchievements in the launcher and plays**; one real unlock is what is missing. Everything below waits for the owner to play it; what they find comes first, then "Next".
+**Twelfth session (2026-12-23): automatic and faster dialogue**, asked for by the owner: SELECT for automatic lines, R2 held for three times the speed. [dialogue.md](dialogue.md) has how it works. Not in a release yet.
+Checked with `play_plan.py`: about 20 lines without a voice and two windows of two pages went on alone (Asch's story); SELECT on and off, and kept in the ini; R2 on and off with its mark; in Luke's room a voiced line, whose voice ended 33 fields after the text
+and whose page went at 57. That line first stayed for good: 5 had been taken for "playing" and is the player's end (fixed).
+Not checked: a long voiced conversation, talking to people in a town, a question, the launcher's switch and `Dialogue = 0` in the running game, R2's speed with a clock, frame times with and without it, a real pad. The mark is drawn by the native renderer only.
+Loading times were not measured on the owner's PC; the numbers told are upstream's.
+Found, not fixed (0.7.0-karma.1 has it too): holding Triangle in the prologue's movie (`AS_002.sfd`) logs "movie: Start (the game's own skip)" and the movie goes on; a real START ends it. The START that `cutscene_skip.cpp` puts in is the place to look.
+Misled: `PS2X_MEMCARD=0` stops the start at "Checking memory card" when no state is loaded (`PS2X_MEMCARD_DIR` with an empty folder works); a state saved in Luke's room loaded with the leader not answering the pad, not looked into; walking
+through the game to look for voiced scenes took far too long, and **the owner asked for no more of it**: one short scene, then hand it over to be played.
+
 **Eleventh session (2026-12-22): Rebirth PC 0.7.0 merged** (from 0.5.0), asked for by the owner. Release `v0.7.0-karma.1`.
 Upstream's 0.6.0 to 0.7.0 bring the autosave and Continue, New Game+, skipping scenes, volumes, more cheats, the save import and side-quest notes. Decided where the two sides meet:
 - the fork's `side_quests` is `src/quest_journal.*` now, because upstream has a `src/side_quests.*` of its own. Its notes stay off while our markers are on;

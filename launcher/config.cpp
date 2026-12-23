@@ -184,6 +184,8 @@ namespace toa::config
             {"Game", "Music", "1"},
             {"Game", "Achievements", "1"},
             {"Game", "QuickMenu", "1"},
+            {"Game", "Dialogue", "1"},
+            {"Game", "DialogueAuto", "0"}, // 1: automatic lines are on; the game writes it when SELECT switches them in a scene. No row in the page
             {"Game", "KarmaTitle", "1"},
             {"Game", "Guide", "1"}, // the older key for Markers and Journal together; only read
             {"Game", "Autosave", "on"},       // on | off: a game save into slot 50 after map changes (toa.exe: TOA_AUTOSAVE). No row in the page: toa.ini takes a hand-written off
@@ -337,7 +339,7 @@ namespace toa::config
         if (section == "Game" && key == "FreeRun")
             return oneOf(value, {"0", "1", "original"});
         if (section == "Game" && (key == "KarmaEdition" || key == "Party" || key == "MirrorQuest" || key == "AschStory" || key == "LegrettaStory" ||
-                                  key == "Markers" || key == "Journal" || key == "Music" || key == "Achievements" || key == "QuickMenu" || key == "KarmaTitle" || key == "Guide"))
+                                  key == "Markers" || key == "Journal" || key == "Music" || key == "Achievements" || key == "QuickMenu" || key == "Dialogue" || key == "DialogueAuto" || key == "KarmaTitle" || key == "Guide"))
             return oneOf(value, {"0", "1"});
         if (section == "Game" && key == "SideQuestMarkers")
             return oneOf(value, {"off", "missable", "all"});

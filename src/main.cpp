@@ -10,6 +10,7 @@
 #include "fmv/fmv.h"
 #include "cri_audio/cri_audio.h"
 #include "ee_native.h"
+#include "dialogue_flow.h"
 #include "fast_load.h"
 #include "undub_talk.h"
 #include "state_image.h"
@@ -819,6 +820,8 @@ namespace
             leaveOut("TOA_MUSIC", on("Music"));
             leaveOut("TOA_ACHIEVEMENTS", on("Achievements"));
             leaveOut("TOA_QUICK_MENU", on("QuickMenu"));
+            leaveOut("TOA_DIALOGUE", on("Dialogue"));
+            setDefault("TOA_DIALOGUE_AUTO", get("Game", "DialogueAuto")); // 1: automatic lines are on; the game writes it when the player switches them
             if (!karma)
                 std::fprintf(stderr, "[karma] off: the game as Rebirth PC plays it\n");
         }
@@ -1306,6 +1309,7 @@ int main(int argc, char *argv[])
 #if defined(TOA_HOST_UI)
         toaHostUiInstall(); // ImGui on the SDL3 window when the native renderer presents there (n3 S5b)
         toa::battle_roster::installUi();
+        toa::dialogue_flow::installUi(panelStart.ini);
         toa::guide::installUi(); // after the settings panel: the journal passes on what is not its own
         toa::quick_menu::installUi(panelStart.renderer.starts_with("native-")); // in front of both
 #endif
@@ -1391,6 +1395,7 @@ int main(int argc, char *argv[])
         toa::script_events::install(runtime); // new events in the game's maps (docs/fork/script-events.md)
         toa::guide::install(runtime, dataDir); // the story's next place and the journal; after field60, whose frame hook it wraps
         toa::music_player::install(runtime, dataDir); // the player's own choice of music (docs/fork/music-player.md); outermost on the frame: its call may be interrupted
+        toa::dialogue_flow::install(runtime); // lines that go on by themselves, faster scenes (docs/fork/dialogue.md)
         toa::cheats::install(runtime, cheatsSection == settings.end() ? nullptr : &cheatsSection->second, dataDir);
         toa::achievements::install(runtime, exeDir); // RetroAchievements (docs/fork/retroachievements.md); after the cheats, which leave it out
 #ifdef TOA_VU1_PROGRAMS

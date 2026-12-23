@@ -17,14 +17,27 @@ namespace ps2x::ff
 {
     inline std::atomic<bool> g_active{false};  // the fast-forward key is held
     inline std::atomic<bool> g_skip{false};    // a cutscene skip runs (src/cutscene_skip.cpp)
+    inline std::atomic<bool> g_scene{false};   // a scene runs faster (src/dialogue_flow.cpp): kSceneSpeed times, not as fast as it can
     inline std::atomic<bool> g_discard{false}; // the threaded GS drops draw commands (cutscene skip, native only)
 
     inline bool active() noexcept
     {
-        return g_active.load(std::memory_order_relaxed) || g_skip.load(std::memory_order_relaxed);
+        return g_active.load(std::memory_order_relaxed) || g_skip.load(std::memory_order_relaxed) || g_scene.load(std::memory_order_relaxed);
     }
     inline bool skipping() noexcept { return g_skip.load(std::memory_order_relaxed); }
     inline bool discardDraws() noexcept { return g_discard.load(std::memory_order_relaxed); }
+
+    // Only the scene's: the scheduler still waits for real time, a kSceneSpeed-th of a field for each field.
+    inline constexpr int kSceneSpeed = 3;
+    inline bool sceneOnly() noexcept
+    {
+        return g_scene.load(std::memory_order_relaxed) && !g_active.load(std::memory_order_relaxed) && !g_skip.load(std::memory_order_relaxed);
+    }
+    inline void setScene(bool on) noexcept // EE thread
+    {
+        if (g_scene.exchange(on, std::memory_order_acq_rel) != on)
+            std::fprintf(stderr, "[ff] scene %s\n", on ? "on" : "off");
+    }
 
     // The shortest gap between two presents while fast (ms): 16 for the key, 100 for a skip (nothing new is shown).
     inline double presentGapMs() noexcept { return skipping() ? 100.0 : 16.0; }

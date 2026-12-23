@@ -1018,6 +1018,20 @@ bool inEventCutscene(const uint8_t *rdram)
     return s.ready && s.mode == kModeField && !s.loading && !s.title && s.cutscene && !s.choice;
 }
 
+// EE thread, once a game frame.
+Talk talk(const uint8_t *rdram)
+{
+    static uint64_t reads = 0u;
+    static uint32_t quiet = 0u; // game frames since a script last read the pad
+    quiet = g_padReads == reads ? std::min(quiet + 1u, 1000u) : 0u;
+    reads = g_padReads;
+    const Scene s = readScene(rdram);
+    Talk out;
+    out.scene = s.ready && s.mode == kModeField && !s.loading && !s.title && !s.menu && s.busy && !s.choice && quiet >= 30u;
+    out.message = out.scene && s.message;
+    return out;
+}
+
 void install(PS2Runtime &runtime, bool nativeRenderer)
 {
     const char *value = std::getenv("TOA_CUTSCENE_SKIP");

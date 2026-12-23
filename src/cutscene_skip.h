@@ -27,6 +27,14 @@ namespace toa::cutscene_skip
     // title, and no select window is open. Plain talks and shops do not set the bit. For the autosave (src/autosave.cpp); works with the skip off.
     bool inEventCutscene(const uint8_t *rdram);
 
+    // For the lines of talk that go on by themselves (src/dialogue_flow.cpp); works with the skip off. scene: a cutscene or a talk holds
+    // the field, no menu is open, nobody is asked anything and no script reads the pad (puzzles). message: a script waits for a window to close.
+    struct Talk
+    {
+        bool scene = false, message = false;
+    };
+    Talk talk(const uint8_t *rdram);
+
     // A skip runs (EE thread state, read anywhere): the field runs several updates per game frame, so the game's clocks
     // move by more than one frame's worth between two frames.
     bool skipping() noexcept;

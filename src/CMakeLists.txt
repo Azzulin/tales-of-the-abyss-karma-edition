@@ -99,7 +99,7 @@ if(NOT EXISTS "${TOA_GENERATED_DIR}/ee_native/ee_native_gen.inc")
 endif()
 add_executable(toa main.cpp elf_digest.cpp overlays.cpp hle.cpp status.cpp ee_native.cpp se_bank_guard.cpp save_thumb.cpp se_bank_ready.cpp wm_music.cpp cutscene_skip.cpp fast_load.cpp save_commit.cpp autosave.cpp autosave_card.cpp title_labels.cpp ng_plus.cpp title_menu.cpp undub_talk.cpp state_image.cpp skip_intro.cpp field60.cpp cheats.cpp mult_cheats.cpp cpu_check.cpp
     # Karma Edition
-    title_scene.cpp battle_panels.cpp battle_free_run.cpp battle_general.cpp battle_guest.cpp extended_ram.cpp battle_files.cpp battle_roster.cpp script_events.cpp mirror_quest.cpp asch_story.cpp legretta_story.cpp story_memory.cpp music_deck.cpp music_source.cpp music_player.cpp story_index.cpp quest_journal.cpp guide.cpp achievements.cpp ram_guard.cpp
+    title_scene.cpp battle_panels.cpp battle_free_run.cpp battle_general.cpp battle_guest.cpp extended_ram.cpp battle_files.cpp battle_roster.cpp script_events.cpp mirror_quest.cpp asch_story.cpp legretta_story.cpp story_memory.cpp music_deck.cpp music_source.cpp music_player.cpp story_index.cpp quest_journal.cpp guide.cpp achievements.cpp dialogue_flow.cpp ram_guard.cpp
     overlay/port_overlay.cpp overlay/panel_raster.cpp)
 # The in-game settings panel (overlay-1212) writes toa.ini with the launcher's allowlist: the same source in both.
 target_sources(toa PRIVATE "${CMAKE_SOURCE_DIR}/launcher/config.cpp")
@@ -250,7 +250,7 @@ endif()
 # The SDL3 host window's ImGui layer (host_ui.cpp, n3 S5b): while the native renderer presents on that window, the
 # debug panel (F1) and the on-screen text are ImGui's, drawn by the renderer's own overlay pass.
 if(PS2X_ENABLE_DEBUG_UI AND TARGET rlImGui AND TARGET toa_render_backend AND TARGET SDL3::SDL3-shared)
-    target_sources(toa PRIVATE host_ui.cpp battle_roster_ui.cpp guide_ui.cpp quick_menu.cpp)
+    target_sources(toa PRIVATE host_ui.cpp battle_roster_ui.cpp guide_ui.cpp quick_menu.cpp dialogue_flow_ui.cpp)
     target_link_libraries(toa PRIVATE SDL3::SDL3-shared)
     target_compile_definitions(toa PRIVATE TOA_HOST_UI=1)
 endif()

@@ -2821,6 +2821,8 @@ void EeScheduler::processDueDeadlines()
             auto now = std::chrono::steady_clock::now();
             // Fast-forward: a due deadline is never waited for in real time.
             const bool fastForward = ps2x::ff::active();
+            // A scene's own fast-forward has a speed: its vblanks wait until that part of a field after the last one.
+            const auto vblankFloor = ps2x::ff::sceneOnly() ? std::max(now, m_pacingRefTime + vblankPeriod() / ps2x::ff::kSceneSpeed) : now;
             bool vblankDue = false;
             for (const ScheduledEvent &item : m_deadlines)
             {
@@ -2828,7 +2830,8 @@ void EeScheduler::processDueDeadlines()
                     (pacingDeadline == std::chrono::steady_clock::time_point{} ||
                      item.hostDeadline < pacingDeadline))
                 {
-                    pacingDeadline = fastForward ? std::min(item.hostDeadline, now) : item.hostDeadline;
+                    pacingDeadline = !fastForward ? item.hostDeadline
+                                                  : std::min(item.hostDeadline, item.event.type == EeEventType::VBlankStart ? vblankFloor : now);
                 }
                 vblankDue |= item.deadlineCycle <= m_eeCycle && item.event.type == EeEventType::VBlankStart;
             }
@@ -3260,6 +3263,7 @@ void EeScheduler::waitForEvent()
 
     uint64_t deadlineCycle = 0u;
     auto hostDeadline = std::chrono::steady_clock::time_point::max();
+    bool vblankNext = false;
     if (!m_deadlines.empty())
     {
         const auto next = std::min_element(m_deadlines.begin(), m_deadlines.end(),
@@ -3273,6 +3277,7 @@ void EeScheduler::waitForEvent()
                                            });
         deadlineCycle = next->deadlineCycle;
         hostDeadline = next->hostDeadline;
+        vblankNext = next->event.type == EeEventType::VBlankStart;
     }
     if (hasTimerDeadline)
     {
@@ -3281,11 +3286,15 @@ void EeScheduler::waitForEvent()
         {
             deadlineCycle = m_eeCycle + timerCycles;
             hostDeadline = timerHostDeadline;
+            vblankNext = false;
         }
     }
 
     if (ps2x::ff::active())
-        hostDeadline = std::min(hostDeadline, std::chrono::steady_clock::now());
+    {
+        const auto now = std::chrono::steady_clock::now();
+        hostDeadline = std::min(hostDeadline, vblankNext && ps2x::ff::sceneOnly() ? std::max(now, m_pacingRefTime + vblankPeriod() / ps2x::ff::kSceneSpeed) : now);
+    }
     const auto waitStart = std::chrono::steady_clock::now();
     const bool signaled = m_eventCv.wait_until(lock, hostDeadline, [this]()
                                                { return !m_events.empty() || ps2x::asyncvif::dmaEndReady() ||

@@ -20,6 +20,7 @@ failed. This page is the map. Updated 2026-12-22 (Rebirth PC 0.7.0 merged).
 | One's own choice of music | journal, page Music: the game's tracks and one's own MP3, OGG, FLAC, WAV, for exploring, the world map, battles | [music-player.md](music-player.md) |
 | Achievements | RetroAchievements, casual mode, after a sign-in in the launcher | [retroachievements.md](retroachievements.md) |
 | Quick menu | **F1**, or **SELECT + START** held for a second: achievements, journal, music, save state, settings | [retroachievements.md](retroachievements.md) |
+| Automatic and faster dialogue | **SELECT** in a scene: lines go on by themselves; **R2** held: three times as fast | [dialogue.md](dialogue.md) |
 | 128 MB of EE RAM | nothing to see: what the roster and new events live in | [battle-roster.md](battle-roster.md) |
 | HUD and 2D at 16:9 | no specks, no letters out of place, the battle's opening over the whole width | STATUS.md |
 
@@ -30,7 +31,7 @@ Ideas put aside: [fof-design.md](fof-design.md) (elements for the melee fighters
 
 | File | What |
 |---|---|
-| `toa.ini` | the settings; `[Game]`: `KarmaEdition` (0: nothing of the fork), `Party`, `FreeRun`, `MirrorQuest`, `AschStory`, `LegrettaStory`, `Markers`, `Journal`, `Music`, `Achievements`, `QuickMenu`, `KarmaTitle` (0 turns one off; [PLAYING.md](../PLAYING.md#turning-the-new-features-off)). `Guide = 0` is the older key for markers and journal, `FreeRun = original` for `FreeRun = 0` |
+| `toa.ini` | the settings; `[Game]`: `KarmaEdition` (0: nothing of the fork), `Party`, `FreeRun`, `MirrorQuest`, `AschStory`, `LegrettaStory`, `Markers`, `Journal`, `Music`, `Achievements`, `QuickMenu`, `Dialogue`, `KarmaTitle` (0 turns one off; [PLAYING.md](../PLAYING.md#turning-the-new-features-off)). `Guide = 0` is the older key for markers and journal, `FreeRun = original` for `FreeRun = 0` |
 | `music/`, `music.ini`, `music-loudness.txt` | one's own files, the lists, what was measured (may be deleted) |
 | `guide.idx` | the index of the story's scripts, made from the disc in about 7 s (may be deleted) |
 | `retroachievements.dat` | the RetroAchievements name and token, encrypted for this Windows user (deleted by Sign out) |
@@ -47,6 +48,7 @@ Ideas put aside: [fof-design.md](fof-design.md) (elements for the melee fighters
 | `TOA_GUIDE=0`, `TOA_GUIDE_LOG=1`, `TOA_GUIDE_RECOUNT=s` | markers and journal; the side quests counted from the start again and again, s seconds apart (to measure what it costs) |
 | `TOA_MUSIC=0`, `TOA_MUSIC_LOG=1`, `TOA_MUSIC_FILE=file` | the music; another file than the player's `music.ini` |
 | `TOA_ACHIEVEMENTS=0`, `TOA_ACHIEVEMENTS_LOG=1`, `TOA_RA_HOST=http://127.0.0.1:PORT`, `TOA_QUICK_MENU=0` | achievements off, what they cost, a stand-in server; the menu off. A run with test switches follows no achievements without `TOA_RA_HOST` |
+| `TOA_DIALOGUE=0`, `TOA_DIALOGUE_AUTO=1`, `TOA_DIALOGUE_LOG=1` | automatic and faster dialogue off; automatic lines on from the start; how long each page stays |
 | `TOA_EVENTS_LOG=1` | new events in the maps |
 | `TOA_ASCH_TEST=N`, `TOA_ASCH_FIGHT=win` or `lose`, `TOA_ASCH_LOG=1`, `TOA_ASCH_STRENGTH=0`, `TOA_ASCH_WHERE=FILE` | Asch's side story: start it at stage N (asch-story.md), its battles won or lost quickly, log them, Asch as his record has him, the leader's place for `play_plan.py walk` |
 | `TOA_LEGRETTA_TEST=N` | Legretta's side story from stage N (legretta-story.md); the other `TOA_ASCH_` ones serve it too |
