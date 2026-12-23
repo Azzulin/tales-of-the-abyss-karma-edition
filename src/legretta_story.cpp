@@ -155,6 +155,7 @@ Function sheet()
     s.say(kTear, "But it isn't addressed to me.\nI don't think it's addressed to anyone.");
     shot(s, at(kLukeHere, 25, 220));
     s.think("(Something Legretta wrote,\nand never meant to send...)");
+    s.unfinished();
     s.choice("Read it with her\nLeave it for now");
     s.set(kAnswer, Scene::chosen());
     s.either(

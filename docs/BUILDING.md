@@ -3,8 +3,43 @@
 You can build the same program as the release from this repository and your own disc image. Nothing from the game is in
 the repository: the recompiler reads the game's program from your disc.
 
-**The short version is the seven steps below.** The rest of this page is reference: [how the build works](#how-the-build-works),
+**One command does it all**, on [Windows](#windows-in-one-command) and on [Linux and Steam Deck](#linux-and-steam-deck-in-one-command). The same
+[step by step on Windows](#step-by-step-on-windows) follows, for when you want to do it by hand. The rest of this page is reference: [how the build works](#how-the-build-works),
 [Visual Studio's compiler alone](#build), [Linux machines](#on-a-linux-machine) and [test switches](#runtime-switches).
+
+## Windows in one command
+
+You need Windows 10 or 11 (64-bit), 16 GB of memory (8 GB works, slower), about 12 GB of free disk space besides Visual Studio, and a disc image
+(`.iso`) of the USA release (SLUS-21386) from your own disc. An undubbed image made from it works too.
+
+1. Get the source into a short path such as `C:\karma`: `git clone https://github.com/Azzulin/tales-of-the-abyss-karma-edition.git C:\karma`, or
+   **Code > Download ZIP** on the repository's page.
+2. Double-click `build_windows.bat` in that folder and choose your disc image. (Or: `build_windows.bat "D:\path\to\image.iso"`.)
+
+It installs what is missing with winget after asking you (Python, CMake, the C++ tools of Visual Studio 2022), downloads the compiler into the folder,
+and ends with the path of the launcher, `build\clang\bin\toa_launcher.exe`. If it stops, or you stop it, start it again: it goes on from where it was.
+After a `git pull`, start it again too; only what changed is made anew. The options are at the top of `tools\build_windows.ps1`: `-Jobs 2` for a PC
+that runs out of memory, `-Package 0.7.0-karma.2` for a zip like the release.
+
+## Linux and Steam Deck in one command
+
+You need a 64-bit Intel or AMD system, 16 GB of memory (8 GB works, slower) and about 12 GB of free disk space.
+
+```sh
+git clone https://github.com/Azzulin/tales-of-the-abyss-karma-edition.git karma
+cd karma
+./build_linux.sh "/path/to/Tales of the Abyss (USA).iso"
+```
+
+On Ubuntu, Debian, Fedora, Arch and what is based on them it installs the packages it needs (through `sudo`), downloads the compiler and CMake into the
+folder and ends with `build/linux/bin`: start `toa_launcher` there. Run it again after a stop or a `git pull`.
+
+**On a Steam Deck**, and wherever you cannot or do not want to install packages, add `--container`: everything happens in an Ubuntu 22.04 container
+(podman, which SteamOS has, or docker). Then run `build/linux/bin/steam-deck.sh`, which adds the game to Steam. On another PC, copy `build/linux/bin` to
+the Deck, or make the release's archive with `--package 0.7.0-karma.2`. A copy built with `--container` or on Ubuntu 22.04 runs on every newer system; one
+built directly on a newer system needs that system or a newer one.
+
+On Windows the same script works in WSL 2 (`wsl --install`). Clone into the Linux home folder there, not under `/mnt/c`.
 
 ## Step by step on Windows
 
@@ -116,7 +151,7 @@ Only what changed is compiled, usually in a minute or two. Run step 5 again firs
 ### Make a zip like the release
 
 ```bat
-powershell -ExecutionPolicy Bypass -File tools\package_release.ps1 -Version 0.7.0-karma.1 -Bin build\clang\bin -SourceUrl https://github.com/you/your-fork
+powershell -ExecutionPolicy Bypass -File tools\package_release.ps1 -Version 0.7.0-karma.2 -Bin build\clang\bin -SourceUrl https://github.com/you/your-fork
 ```
 
 It writes `dist\TalesOfTheAbyssKarmaEdition-<version>-win.zip` and `dist\SHA256SUMS.txt`. The version needs its own section
@@ -292,13 +327,20 @@ sh tools/linux_sysroot.sh                      # build/sysroot-jammy (about 1.3 
 cmake -S . -B build/linux-release -G Ninja -DCMAKE_BUILD_TYPE=Release -DTOA_TOOLS_ONLY=OFF -DTOA_LINUX_LAUNCHER=ON \
       -DCMAKE_TOOLCHAIN_FILE=cmake/toolchain-linux-jammy.cmake
 cmake --build build/linux-release --target toa toa_launcher
-bash tools/package_release_linux.sh --version <x.y.z> --build build/linux-release \
-     --build-jp build/linux-release-jp --docs <dir> --source <url>
+bash tools/package_release_linux.sh --version <x.y.z-karma.n> --build build/linux-release --source <url>
 ```
 
-The package holds both games, so build the Japanese release first (above). The script strips the programs and
-refuses one that needs a newer glibc than 2.35, the shared libstdc++, a library outside its list or a path of
-the build machine.
+The package has `toa_jp` too when `--build-jp` names a folder that holds it. The script strips the programs and refuses one that needs a
+newer glibc than 2.35, the shared libstdc++, a library outside its list or a path of the build machine.
+
+**On Windows, in WSL 2** (how 0.7.0-karma.2 was made, about 35 minutes with 8 jobs and 11 GB for WSL). An Ubuntu 22.04 is its own sysroot, so docker is not needed:
+
+1. `wsl --import karma-build <folder> <rootfs.tar.gz> --version 2`, with the image from <https://cloud-images.ubuntu.com/wsl/jammy/current/>.
+2. In it, the packages listed in `tools/linux_sysroot.sh` (with its PPA for g++ 14), and `ninja-build git file binutils zstd curl`; CMake 3.28 or later in
+   `/opt/cmake`; LLVM 23.1.3 for Linux in `/opt/llvm` (`zstd -dc --long=31 <archive> | tar -x`); shaderc's four headers in `/usr/local/include/shaderc`.
+3. Copy the repository and `generated/` to a folder inside Linux, not under `/mnt/c`, where compiling is slow and the scripts may have Windows line ends.
+4. `export TOA_JAMMY_SYSROOT=/`, then the `cmake` commands above with `-DTOA_LLVM_ROOT=/opt/llvm`, and the package script.
+5. `wsl --unregister karma-build` deletes it all.
 
 ### VU1 microprograms
 

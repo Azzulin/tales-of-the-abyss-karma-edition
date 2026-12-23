@@ -91,6 +91,7 @@ Function logbook()
     s.think("(That's the same day the Outer Lands\ncame down. That's when he helped me...)");
     shot(s, atLuke(50, 280));
     s.think("(He never said a word about it.\nWhat happened to you out there, Asch?)");
+    s.unfinished();
     s.choice("Reach out through the link\nNot now");
     s.set(kAnswer, Scene::chosen());
     s.when(script_scene::differs(se::variable(kAnswer), 0), [&] {

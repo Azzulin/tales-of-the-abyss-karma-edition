@@ -1,5 +1,8 @@
 # Side story: "A Bullet for Vandesdelca"
 
+> **Work in progress** (the owner, 2026-12-23): still being written and developed, not the final result; here to show that new content can be
+> added to the game. `Scene::unfinished()` in `src/script_scene.h` says so before the choice that begins it. Take it out when the story is done.
+
 Since 2026-12-22, asked for by the owner: how Giselle Oslo came to Van to kill him and stayed as Legretta. Played as her, a contained memory as
 [asch-story.md](asch-story.md)'s: when it ends the game is as it was. `src/legretta_story.*` (the scenes), on `src/story_memory.*` (the memory, shared with
 Asch's story), `src/battle_guest.*` (her in battle, [god-generals.md](god-generals.md)), `src/script_scene.h` and [script-events.md](script-events.md).

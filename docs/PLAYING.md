@@ -42,6 +42,8 @@ These are the defaults. The launcher's **Controls** page changes them.
   hall in Sheridan.
 - **A Bullet for Vandesdelca** (Legretta) opens late in the story, once you have read Legretta's letter: speak with Tear in
   Yulia City's garden.
+- These two stories (Asch's and Legretta's) are **work in progress**: still being written and developed, not the final result. They
+  are there to show that new content can be added to the game. The game says so before each one begins.
 - After a side story the game is as it was before it. Save before you start one.
 - **Your own music**: put MP3, Ogg, FLAC or WAV files in `music\` next to the game, then choose them on the journal's
   page Music.
@@ -114,8 +116,8 @@ once. `toa.exe` alone reads the same `toa.ini`.
 While you play, F1 (fn + F1 on most Mac keyboards), or SELECT + START held for a second, opens the quick menu
 over the game; **Settings** in it changes the picture and more. The game waits while it is open.
 
-Without the launcher (Steam Deck and other SteamOS handhelds under Proton, which has no WebView2): add `toa.exe` to
-your library and start it. On its first start, when there is no `disc\` folder yet, it sets itself up from your disc
+Without the launcher (no WebView2; on a Steam Deck use the Linux version instead, [INSTALL.md](INSTALL.md#steam-deck)): start `toa.exe`.
+On its first start, when there is no `disc\` folder yet, it sets itself up from your disc
 image the way the launcher does: it takes `Tales of the Abyss (USA).iso` or the one USA disc image (`.iso`) in its
 folder, else it asks for the file. It copies the 11 files the game starts from into `disc\` and writes the image's
 path into `toa.ini` (`[Game] Iso`). `toa.exe --iso <image.iso>` picks the image yourself. For the Japanese disc, start
@@ -123,8 +125,8 @@ path into `toa.ini` (`[Game] Iso`). `toa.exe --iso <image.iso>` picks the image 
 
 ## Other discs and systems
 
-The next three sections describe Rebirth PC. **Karma Edition is released for Windows and the USA disc only.** They matter only if you build
-the game for them yourself, which was not tried with Karma Edition.
+Karma Edition is released for **Windows, Linux and Steam Deck**, for the USA disc. The sections about the Japanese disc and macOS describe
+Rebirth PC: they matter only if you build the game for them yourself, which was not tried with Karma Edition.
 
 ### Japanese disc (Windows and Linux, experimental)
 
@@ -135,16 +137,19 @@ texts and voices are those of your disc. Both discs can share one game folder:
 - 11 of the built-in cheats work. Your own `.pnach` files must be made for this disc (AA5EC3A3).
 - Widescreen has 16:9 only for now.
 
-### Linux (experimental)
+### Linux and Steam Deck (experimental)
+
+How to install: [INSTALL.md](INSTALL.md#linux). Everything Karma Edition adds is in the Linux version too, except the achievements
+(Windows only for now).
 
 `toa_launcher` is the launcher, with the same pages as on Windows; `toa` next to it is the game, which also starts
-alone with the same `toa.ini` (`toa_jp` for the Japanese disc).
+alone with the same `toa.ini`.
 Keep the whole folder together and writable: `toa.ini`, `savedata/`, `logs/` and the
 disc files (`disc/`, copied by the launcher from your disc image) are written there. The log of the last run is
 `logs/last_run.log`. `toa_launcher --play` starts the game at once; Tools > Desktop shortcuts makes `.desktop`
 files for that and for the launcher (GNOME may ask you to "Allow Launching" one the first time).
 
-No WebKitGTK (SteamOS, for example): run `./toa` instead. On its first start it sets itself up from the disc image
+No WebKitGTK (SteamOS, for example): run `./steam-deck.sh` once, or `./toa` instead. On its first start it sets itself up from the disc image
 (`.iso`) in its folder, as on Windows; with none there it says where to put it (or start `./toa --iso <image.iso>`).
 
 It needs an x86-64 Linux with glibc 2.35 or newer, a Vulkan driver and these packages:

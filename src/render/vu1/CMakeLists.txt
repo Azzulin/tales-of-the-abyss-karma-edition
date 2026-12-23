@@ -4,12 +4,16 @@
 # the test tool vu1_gpu_check (VU1 runs recorded in the game through the shader against the compiled VU1 code) and
 # vu1_softfloat_test. Added by src/CMakeLists.txt
 # where toa_vu1 (the compiled VU1 programs) exists.
+# A test of the port's authors, and compiling its shaders can take 11 GB of memory: only when asked for.
+option(TOA_VU1_GPU "Linux: PS2X_VU1_GPU=verify, VU1 programs as a compute shader against the compiled ones" OFF)
+if(NOT TOA_VU1_GPU)
+    return()
+endif()
 if(NOT CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
     message(STATUS "toa_vu1_gpu: shaders are compiled by DXC's Linux build only (cmake/deps.cmake); left out")
     return()
 endif()
-FetchContent_MakeAvailable(dxc) # the archive has no CMakeLists.txt: this only unpacks it
-set(vu1_dxc "${dxc_SOURCE_DIR}/bin/dxc")
+toa_dxc_command(vu1_dxc)
 
 set(vu1_shader "${CMAKE_CURRENT_SOURCE_DIR}/vu1_exec.hlsl")
 set(vu1_skin_shader "${CMAKE_CURRENT_SOURCE_DIR}/vu1_skin.hlsl")
@@ -21,19 +25,19 @@ set(vu1_shader_deps "${vu1_shader}" "${vu1_skin_shader}" "${CMAKE_CURRENT_SOURCE
 set(vu1_shader_dir "${CMAKE_CURRENT_BINARY_DIR}/shaders")
 file(MAKE_DIRECTORY "${vu1_shader_dir}")
 add_custom_command(OUTPUT "${vu1_shader_dir}/vu1_exec_spirv.h"
-    COMMAND "${vu1_dxc}" -nologo -T cs_6_0 -E main -spirv -fspv-target-env=vulkan1.1 -Fh "${vu1_shader_dir}/vu1_exec_spirv.h"
+    COMMAND ${vu1_dxc} -nologo -T cs_6_0 -E main -spirv -fspv-target-env=vulkan1.1 -Fh "${vu1_shader_dir}/vu1_exec_spirv.h"
             -Vn kVu1ExecSpirv "${vu1_shader}"
     DEPENDS ${vu1_shader_deps} VERBATIM COMMENT "DXC vu1_exec (SPIR-V)")
 add_custom_command(OUTPUT "${vu1_shader_dir}/vu1_exec_dxil.h"
-    COMMAND "${vu1_dxc}" -nologo -T cs_6_0 -E main -Wno-ignored-attributes -Fh "${vu1_shader_dir}/vu1_exec_dxil.h"
+    COMMAND ${vu1_dxc} -nologo -T cs_6_0 -E main -Wno-ignored-attributes -Fh "${vu1_shader_dir}/vu1_exec_dxil.h"
             -Vn kVu1ExecDxil "${vu1_shader}"
     DEPENDS ${vu1_shader_deps} VERBATIM COMMENT "DXC vu1_exec (DXIL)")
 add_custom_command(OUTPUT "${vu1_shader_dir}/vu1_skin_spirv.h"
-    COMMAND "${vu1_dxc}" -nologo -T cs_6_0 -E main -spirv -fspv-target-env=vulkan1.1 -Fh "${vu1_shader_dir}/vu1_skin_spirv.h"
+    COMMAND ${vu1_dxc} -nologo -T cs_6_0 -E main -spirv -fspv-target-env=vulkan1.1 -Fh "${vu1_shader_dir}/vu1_skin_spirv.h"
             -Vn kVu1SkinSpirv "${vu1_skin_shader}"
     DEPENDS ${vu1_shader_deps} VERBATIM COMMENT "DXC vu1_skin (SPIR-V)")
 add_custom_command(OUTPUT "${vu1_shader_dir}/vu1_skin_dxil.h"
-    COMMAND "${vu1_dxc}" -nologo -T cs_6_0 -E main -Wno-ignored-attributes -Fh "${vu1_shader_dir}/vu1_skin_dxil.h"
+    COMMAND ${vu1_dxc} -nologo -T cs_6_0 -E main -Wno-ignored-attributes -Fh "${vu1_shader_dir}/vu1_skin_dxil.h"
             -Vn kVu1SkinDxil "${vu1_skin_shader}"
     DEPENDS ${vu1_shader_deps} VERBATIM COMMENT "DXC vu1_skin (DXIL)")
 

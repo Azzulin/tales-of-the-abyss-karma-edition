@@ -94,17 +94,12 @@ if(toa_render_prebuilt)
     function(toa_render_shader name profile entry variable)
     endfunction()
 else()
-    FetchContent_MakeAvailable(dxc) # the archive has no CMakeLists.txt: this only unpacks it
-    if(CMAKE_HOST_WIN32)
-        set(TOA_DXC "${dxc_SOURCE_DIR}/bin/x64/dxc.exe") # the Windows release's layout
-    else()
-        set(TOA_DXC "${dxc_SOURCE_DIR}/bin/dxc")
-    endif()
+    toa_dxc_command(TOA_DXC)
     set(shader_dir "${CMAKE_CURRENT_BINARY_DIR}/shaders")
     file(MAKE_DIRECTORY "${shader_dir}")
     function(toa_render_shader name profile entry variable)
         add_custom_command(OUTPUT "${shader_dir}/${name}.h"
-            COMMAND "${TOA_DXC}" -nologo -T ${profile} -E ${entry} ${ARGN} -Fh "${shader_dir}/${name}.h" -Vn ${variable} "${shader}"
+            COMMAND ${TOA_DXC} -nologo -T ${profile} -E ${entry} ${ARGN} -Fh "${shader_dir}/${name}.h" -Vn ${variable} "${shader}"
             DEPENDS "${shader}" VERBATIM
             COMMENT "DXC ${name}")
         set(shader_headers ${shader_headers} "${shader_dir}/${name}.h" PARENT_SCOPE)

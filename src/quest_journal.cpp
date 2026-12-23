@@ -520,7 +520,8 @@ private:
     Quest asch() const
     {
         static constexpr const char *kAbout = "In Sheridan, the Albiore III's flight log shows that Asch flew to the Radiation Gate on the day the Outer "
-                                              "Lands descended. Through the link, Luke can live that day as Asch did, alone.";
+                                              "Lands descended. Through the link, Luke can live that day as Asch did, alone. "
+                                              "(Work in progress: this story is still being written and is not final.)";
         static const Text log = {0u, 0u, 0u, "The Sword at the Radiation Gate", "A memory of Asch's (played as Asch, alone)",
                                  "Read the flight log in the engineers' hall in Sheridan.", kAbout};
         Quest q;
@@ -542,7 +543,8 @@ private:
     Quest legretta() const
     {
         static constexpr const char *kAbout = "Behind the lid of Tear's pendant is another sheet in Legretta's hand, addressed to no one. It tells how "
-                                              "Giselle Oslo came to Van Grants to kill him, and what became of the bullet.";
+                                              "Giselle Oslo came to Van Grants to kill him, and what became of the bullet. "
+                                              "(Work in progress: this story is still being written and is not final.)";
         static const Text sheet = {0u, 0u, 0u, "A Bullet for Vandesdelca", "A memory of Legretta's (played as Legretta)",
                                    "Speak with Tear among the selenias, in Yulia City's garden.", kAbout};
         Quest q;

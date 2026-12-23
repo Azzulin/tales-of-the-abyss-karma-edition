@@ -1153,9 +1153,9 @@ namespace
             error = "This account has no Desktop folder.";
             return std::nullopt;
         }
-        const fs::path target = fs::path(desktopDir) / (play ? "tales-of-the-abyss.desktop" : "tales-of-the-abyss-launcher.desktop");
+        const fs::path target = fs::path(desktopDir) / (play ? "tales-of-the-abyss-karma-edition.desktop" : "tales-of-the-abyss-karma-edition-launcher.desktop");
         std::string text = "[Desktop Entry]\nType=Application\nVersion=1.0\n";
-        text += std::string("Name=") + (play ? "Tales of the Abyss" : "Tales of the Abyss Launcher") + "\n";
+        text += std::string("Name=") + (play ? "Tales of the Abyss Karma Edition" : "Tales of the Abyss Karma Edition Launcher") + "\n";
         text += "Exec=" + execArgument(utf8(launcherExe())) + (play ? " --play" : "") + "\n";
         text += "Path=" + desktopString(utf8(g.exeDir)) + "\n";
         if (fileInfo(g.exeDir / "toa.png").exists)
@@ -2388,7 +2388,7 @@ namespace
     {
         std::fprintf(stderr, "toa_launcher: %s\n", text.c_str());
         GtkWidget *dialog = gtk_message_dialog_new(g.window, GTK_DIALOG_MODAL, GTK_MESSAGE_ERROR, GTK_BUTTONS_CLOSE, "%s",
-                                                   "Tales of the Abyss");
+                                                   "Tales of the Abyss Karma Edition");
         gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(dialog), "%s", text.c_str());
         gtk_dialog_run(GTK_DIALOG(dialog));
         gtk_widget_destroy(dialog);
@@ -2514,7 +2514,7 @@ namespace
             int width = 0, height = 0;
             initialSize(width, height);
             g.window = GTK_WINDOW(gtk_application_window_new(g_app));
-            gtk_window_set_title(g.window, "Tales of the Abyss");
+            gtk_window_set_title(g.window, "Tales of the Abyss Karma Edition");
             gtk_window_set_default_size(g.window, width, height);
             gtk_window_set_position(g.window, GTK_WIN_POS_CENTER);
             GdkGeometry minimum{};

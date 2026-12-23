@@ -26,6 +26,7 @@ What Karma Edition adds        Pad            Keyboard
   Mirror Resonance             R3             G      in battle, once Luke has learned it
   Settings over the game       SELECT+START   F1     (hold the two buttons for a second)
 In the journal and the settings, the keyboard uses the arrow keys, Enter and Esc.
+The stories of Asch and Legretta are work in progress: still being written, not the final result.
 Start of the side quest that teaches Mirror Resonance: the sword in Luke's room. PLAYING.md has the rest.
 
 Reporting a problem: {SOURCE}/issues

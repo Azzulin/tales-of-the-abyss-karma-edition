@@ -2,13 +2,20 @@
 
 The versions named `karma` are Karma Edition's; the others are those of Tales of the Abyss: Rebirth PC, which it is based on.
 
-## Unreleased
+## 0.7.0-karma.2 - 2026-12-23
 
 ### Added
+- **Linux and Steam Deck**, in one download that runs without Proton. Experimental: it was tried on a virtual machine with a software
+  renderer, not on a real Deck or graphics card. No achievements there yet. See docs/INSTALL.md.
 - Automatic lines: tap SELECT in a scene or a talk and the lines go on by themselves, after the voice or after the time it takes to
   read them. Tap again to turn it off.
 - Faster scenes: hold R2 in a scene or a talk to play it three times as fast, without sound.
 - Both are optional: Settings > Karma Edition > Automatic and faster dialogue, or `Dialogue = 0` in `toa.ini`.
+- Building your own copy is one command now: `build_windows.bat` or `build_linux.sh` and your disc image. See docs/BUILDING.md.
+
+### Changed
+- The side stories of Asch and Legretta say before they begin, in the journal and in the launcher that they are work in progress: still
+  being written, not the final result, and there to show that new content can be added to the game.
 
 ## 0.7.0-karma.1 - 2026-12-22
 

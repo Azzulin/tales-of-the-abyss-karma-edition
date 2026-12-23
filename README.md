@@ -1,6 +1,6 @@
 # Tales of the Abyss Karma Edition
 
-*Tales of the Abyss* (PlayStation 2, 2006) as a native Windows program, with new battle features, new side stories,
+*Tales of the Abyss* (PlayStation 2, 2006) as a native program for Windows, Linux and Steam Deck, with new battle features, new side stories,
 quest markers, a journal and your own music. The game's program is recompiled to C++ ahead of time: there is no
 emulator and no BIOS.
 
@@ -21,7 +21,10 @@ emulator and no BIOS.
 > [**LostTheCodeInside**](https://github.com/LostTheCodeInside). Karma Edition adds to it. It is based on version
 > **0.7.0** of that project. See [Credits](#credits).
 
-## Install in five steps
+## Install in five steps (Windows)
+
+Linux and Steam Deck: [docs/INSTALL.md](docs/INSTALL.md#linux). It is one download for both,
+`TalesOfTheAbyssKarmaEdition-<version>-linux-steamdeck.tar.gz`, and it runs without Proton. **Experimental.**
 
 1. Download `TalesOfTheAbyssKarmaEdition-<version>-win.zip` from the
    [latest release](https://github.com/Azzulin/tales-of-the-abyss-karma-edition/releases/latest).
@@ -54,6 +57,11 @@ everything off at once: then the game plays as in Rebirth PC. Your saves work ei
 ### New stories
 
 These are fan-made. The texts are in English, without voice acting.
+
+> [!WARNING]
+> **Work in progress.** *The Sword at the Radiation Gate* (Asch) and *A Bullet for Vandesdelca* (Legretta) are still being written
+> and developed. They are **not the final result**: they are here to show that new content can be added to the game. Scenes,
+> texts and battles will change. The game says so too before each one begins.
 
 | | |
 |---|---|
@@ -97,10 +105,11 @@ This is an **early version**. It was tested on one Windows 11 PC, with an NVIDIA
 graphics, using an undubbed image made from the USA disc.
 
 **Not tested yet:** Windows 10, AMD graphics cards, a physical controller on the new features, an unmodified USA image,
-Steam Deck, and a whole playthrough. The new stories and quests were tested scene by scene. Keep more than one save.
+a real Steam Deck or Linux graphics card, and a whole playthrough. The Linux version was started and looked at on a virtual machine
+with a software renderer only. The new stories and quests were tested scene by scene. Keep more than one save.
 
-**Not included:** Linux and macOS packages, and the Japanese disc. The code for them comes from Rebirth PC and was not
-built or tested here.
+**Not included:** macOS and the Japanese disc. The code for them comes from Rebirth PC and was not built or tested here. On Linux and Steam
+Deck there are no achievements yet.
 
 ### Reporting a problem
 
@@ -110,15 +119,21 @@ this version to Rebirth PC, PCSX2 or PS2Recomp.
 
 ## Build your own
 
-Everything in the release can be built from this repository and your own disc image: about 45 minutes on a 6-core
-laptop, after the tools are installed. The step-by-step guide is [docs/BUILDING.md](docs/BUILDING.md).
+Everything in the release can be built from this repository and your own disc image, with one command: about 45 minutes on a 6-core
+laptop, after the tools are installed. It installs the tools it needs and can be started again after a stop. The guide is [docs/BUILDING.md](docs/BUILDING.md).
+
+Windows:
 
 ```bat
 git clone https://github.com/Azzulin/tales-of-the-abyss-karma-edition.git C:\karma
-cd C:\karma
-set DISC=D:\path\to\your\image.iso
-build.bat generate
-tools\clang_build_windows.bat
+C:\karma\build_windows.bat "D:\path\to\your\image.iso"
+```
+
+Linux (on a Steam Deck add `--container`):
+
+```sh
+git clone https://github.com/Azzulin/tales-of-the-abyss-karma-edition.git karma
+./karma/build_linux.sh "/path/to/your/image.iso"
 ```
 
 How the code is organised, and how new battles, scenes and quests are made:

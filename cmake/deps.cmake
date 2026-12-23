@@ -68,6 +68,7 @@ else()
         https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.9.2609/linux_dxc_2026_09_28.x86_x64.tar.gz
         96faadc7f5c282d2ffda49804beb4c3ee38127bc252b723234e3c5cdf7aa39a1)
 endif()
+include("${CMAKE_CURRENT_LIST_DIR}/dxc_host.cmake")
 
 # native movies (src/fmv/, finding 010): libmpeg2 0.5.1 (GPL-2.0-or-later), the MPEG-1/2 video decoder, built as a
 # static library from its C sources (src/fmv/fmv_core.cmake). Debian's copy of the release archive: upstream's own

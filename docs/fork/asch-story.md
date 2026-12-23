@@ -1,5 +1,8 @@
 # Side story: "The Sword at the Radiation Gate"
 
+> **Work in progress** (the owner, 2026-12-23): still being written and developed, not the final result; here to show that new content can be
+> added to the game. `Scene::unfinished()` in `src/script_scene.h` says so before the choice that begins it. Take it out when the story is done.
+
 Since 2026-12-21, asked for by the owner: how Asch came to hold the Sword of Lorelei, which the game only tells. Played as Asch, alone; a
 contained memory: when it ends, the game is as it was before it began. `src/asch_story.*`, on [script-events.md](script-events.md) and
 `src/script_scene.h` (the scenes' commands, shared with [mirror-quest.md](mirror-quest.md)).

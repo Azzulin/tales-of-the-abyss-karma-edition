@@ -97,6 +97,12 @@ struct Scene : Function
     void voice(int32_t who, const char *text) { command(0x453u, {0, 7, 6, name(who), text}), closed(); } // in the other's head
     void lorelei(const char *text) { command(0x453u, {0, 0, 6, "", text}), closed(); }                  // as the game's own
     void note(const char *text) { command(0x453u, {0, 0, 3 | 128, "", text}), closed(); }
+    // Before the choice that begins a side story whose writing is not finished (the owner, 2026-12-23).
+    void unfinished()
+    {
+        note("KARMA EDITION -- WORK IN PROGRESS\nThis new story is still being written.\nIt is not the final version.\f"
+             "It shows that new content can be added\nto the game. Scenes, texts and battles\nwill change in later versions.");
+    }
     // Two or three answers, one to a line; chosen() is the index of the one taken.
     void choice(const char *answers) { command(0x455u, {0, 2, 0, 1, answers}); }
     static Value chosen() { return se::command(0x42Au, {0}); }
